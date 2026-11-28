@@ -184,7 +184,8 @@ flowchart TD
 | the worktree's .git link / the clone's git config was changed | A session tried to change where git looks or what it runs. The factory stops entirely. Read the session log, fix or delete `runs/<target>/repo`, then start again. `runs/<target>/upstream.git` is the factory's own clone; no agent can write it. |
 | **Factory did not start:** issue text was edited / issue title was changed after it was approved | An issue someone else opened was edited after you labelled it (by anyone, you included), or someone else renamed it, so the factory did not run it. Re-read it, remove the label to approve it again. |
 | stopped by you | You pressed `k` in the footer and stopped the session. The worktree is kept as it was. Remove the label to start it again. |
-| timed out / max_turns / usage limit / spent its budget | Remove the label when you want it to continue. A budget stop comes from `maxBudgetUsd`. After a usage limit, `npm run start:local <target>` goes on with a local model. |
+| no new step for 25 min (last: ⚙ npm test) | The session started nothing new for `sessionIdleMin`: it was stuck, most likely on the last step it names (a command that waits on the network, say). Read the session log, sharpen the issue if needed, remove the label. |
+| timed out / max_turns / usage limit / spent its budget | Remove the label when you want it to continue. `timed out after 120 min` is `sessionTimeoutMin`: the session kept working that long. A budget stop comes from `maxBudgetUsd`. After a usage limit, `npm run start:local <target>` goes on with a local model. |
 
 Nothing is ever retried on its own. In the terminal, a stop is a ⏸ `parked:` line.
 
@@ -232,7 +233,9 @@ To add a repo, follow *Getting started*. Missing `agent:*` labels are created on
 | `confidenceThreshold` | 70 | the gate score an issue needs before it is built |
 | `maxTurns` | 150 | turns per agent session, unless `turns` sets one for its type |
 | `turns` | `{ gate: 30, review: 60, explore: 80, implement: 80 }` | turns per session type; fix, rework and merge get `maxTurns` |
-| `sessionTimeoutMin` | 45 | minutes per agent session |
+| `commandMaxMin` | 20 | the longest time limit an agent may ask for on one command (Claude Code's `BASH_MAX_TIMEOUT_MS`); a command over it is ended and the agent is told it timed out. A target with slow tests (Playwright) can raise it |
+| `sessionIdleMin` | 25 | minutes without a new step before a session is stopped as stuck. Must be above `commandMaxMin`, since a running command shows no new step; the factory refuses to start otherwise |
+| `sessionTimeoutMin` | 120 | minutes per agent session in all, for one that keeps stepping without end |
 | `checkTimeoutMin` | 15 | minutes per setup or check command |
 | `model` | `opus` | every session except the gate and the first draft of simple issues |
 | `gateModel` | `sonnet` | the gate (it only reads and scores); unset, the gate uses `model` |

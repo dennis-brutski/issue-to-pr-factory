@@ -159,6 +159,11 @@ describe('stop labels', () => {
     assert.equal(failed({ code: null, timedOut: true, stderr: '', stdout: '' }), 'timed out / max turns / usage limit');
   });
 
+  test('a session with no new step is labelled no new step, apart from a timed-out one', () => {
+    const reason = interpret({ code: null, timedOut: false, idle: true, stderr: '', stdout: '' }, 120, { idleMin: 25, lastStep: '⚙ npm test' }).reason;
+    assert.equal(label(reasons.stepFailed('implement', reason)), 'no new step');
+  });
+
   test('a session that spent its budget is labelled budget cap', () => {
     assert.equal(failed(session({ is_error: true, terminal_reason: 'budget_exhausted', total_cost_usd: 2 })), 'budget cap');
   });
