@@ -38,6 +38,18 @@ test('maxParallelChecks that is not a whole number of at least 1 is refused', as
   const r = root({ one: 'export default { repo: \'a/b\', baseBranch: \'main\', maxParallelChecks: undefined };\n' });
   await assert.rejects(loadSettings('one', { factoryRoot: r }), /maxParallelChecks must be a whole number of at least 1, not undefined/);
 });
+test('a target whose sessionIdleMin is not above its command ceiling is refused, with a line that says why', async () => {
+  for (const [idle, max] of [[20, 20], [15, 20], [25, 30]]) {
+    const r = root({ one: target({ sessionIdleMin: idle, commandMaxMin: max }) });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }),
+      new RegExp(`sessionIdleMin \\(${idle}\\) must be above commandMaxMin \\(${max}\\): a command that runs prints no new step`), `${idle} ≤ ${max}`);
+  }
+});
+test('a target may raise both limits together', async () => {
+  const cfg = await loadSettings('one', { factoryRoot: root({ one: target({ commandMaxMin: 40, sessionIdleMin: 45 }) }) });
+  assert.equal(cfg.commandMaxMin, 40);
+  assert.equal(cfg.sessionIdleMin, 45);
+});
 test('no argument runs the only target', async () => {
   const r = root({ one: target() });
   assert.equal((await loadSettings(undefined, { factoryRoot: r })).target, 'one');
