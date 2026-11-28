@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { tempDir } from '../fakes/tmp.mjs';
+import { config } from '../../config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const FAKES_BIN = join(HERE, 'fakes', 'bin');
@@ -58,15 +59,19 @@ function builtOrigin(seed) {
 // Setup makes node_modules, so a test can see whether setup ran.
 const SETUP = [['node', ['-e', "require('fs').mkdirSync('node_modules', { recursive: true })"]]];
 
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) {
+// The factory makes its labels on GitHub at every start when they are missing; a world has them
+// already, so a start does not run one fake gh per label. labels: false starts without them.
+const LABELS = [...Object.values(config.triggers), ...Object.values(config.states)];
+
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true } = {}) {
   const dir = tempDir('factory-world-');
   const origin = join(dir, 'origin.git');
   const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
   // origin.git, and seed: a clone of it that tests commit in to land work on master.
   cpSync(builtOrigin(seed), dir, { recursive: true });
 
-  writeFileSync(ghState, JSON.stringify({ login: OWNER, nextNumber: 1, items: [], calls: [] }));
+  writeFileSync(ghState, JSON.stringify({ login: OWNER, nextNumber: 1, items: [], calls: [], ...(labels && { repoLabels: LABELS }) }));
   writeFileSync(script, '{}'); writeFileSync(log, '');
   const settingsFile = join(dir, `${name}.mjs`);
   const runDir = join(dir, 'run');
