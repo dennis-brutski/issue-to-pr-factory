@@ -554,12 +554,12 @@ test('an implement run on a dirty worktree commits the left work first, then run
   assert.ok(logs.includes('#1 kept uncommitted work from a stopped run as f00dfee'));
   assert.deepEqual(d.pushed, ['factory/issue-1']);
 });
-test('the implement session is told the newest commit is unfinished work from a stopped run', async () => {
+test('the implement session is told the kept commit is unfinished work from a stopped run', async () => {
   const { d } = dirtyImplement();
   await runItem(issue, 'implement', d.deps, 4201);
   const [g, impl] = d.agentCalls;
   assert.match(impl.prompt, /## Why the last run stopped/);
-  assert.match(impl.prompt, /newest commit, f00dfee, is unfinished work from a stopped run/);
+  assert.match(impl.prompt, /Commit f00dfee is unfinished work from a stopped run/);
   assert.match(impl.prompt, /not trust/);
   assert.doesNotMatch(g.prompt, /unfinished work from a stopped run/); // the gate judges fresh
 });
@@ -570,6 +570,17 @@ test('the note on kept work comes next to the last stop reason', async () => {
   const impl = d.agentCalls[1];
   assert.match(impl.prompt, /usage limit/);
   assert.match(impl.prompt, /unfinished work from a stopped run/);
+});
+test('the note names the kept commit by its sha, not as the newest: the base merge comes after it', async () => {
+  const { d, order } = dirtyImplement();
+  let head = 'f00dfeed'.repeat(5);
+  d.deps.ws.mergeBase = async () => { order.push('merge'); head = 'beefcafe'.repeat(5); return 'clean'; };
+  d.deps.ws.headInfo = async () => ({ sha: head });
+  await runItem(issue, 'implement', d.deps, 4201);
+  assert.deepEqual(order, ['keep', 'merge', 'setup']);
+  const impl = d.agentCalls[1];
+  assert.match(impl.prompt, /Commit f00dfee is unfinished work from a stopped run/);
+  assert.doesNotMatch(impl.prompt, /newest commit/);
 });
 test('an implement run whose tree has only sandbox leftovers makes no commit and says nothing', async () => {
   const { d, logs } = dirtyImplement();
