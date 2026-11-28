@@ -147,6 +147,17 @@ test('k, a number and Enter stop only that session', noColour((t) => {
   s.live.close();
 }));
 
+test('keys that arrive together in one chunk are each taken, as a paste or a slow link sends them', noColour((t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const s = term();
+  s.log('#228 implement session started');
+  s.key('k');
+  s.key('228\r');
+  assert.deepEqual(s.stopped, [228]);
+  assert.match(s.out.writes.at(-1), /\nstopping #228\u001b\[2A\r$/);
+  s.live.close();
+}));
+
 test('Esc cancels and says so; the note goes after a few seconds', noColour((t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const s = term();
