@@ -3,6 +3,8 @@
 
 Review the diff of this branch against the base commit `{{baseSha}}`: run `git diff {{baseSha}}...HEAD`. Use that commit, not a remote-tracking ref such as the one for `{{base}}`, which may have moved. Do not change any file.
 
+Do not run the full test suite or the checks; the factory runs them after the review. Judge whether a test would fail without the change by reading the test and the diff. If you must run something, run only the test files the branch adds or changes, one at a time, with the project's command for a single test file.
+
 {{rules}}
 
 Check, in this order: does it do what the issue asks and nothing else; is every behaviour change covered by a test that would fail without it; does it follow `AGENTS.md`; are there bugs, missed edge cases or leftovers.

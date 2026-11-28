@@ -11,7 +11,7 @@ Use these skills (Skill tool): `factory:receiving-code-review`, `factory:systema
 Where a skill says to ask your human partner: you cannot ask. Stop, report `incomplete`, and put the question in `detail`.
 Where a skill lists exceptions that need your human partner's permission (configuration, generated code): use your judgement, and say in `summary` what you did without a test.
 
-{{lastStop}}Run these checks before you finish; all must pass:
+{{lastStop}}While you work, run only the test files concerned. Run these checks once, at the end, before you report `complete`; all must pass:
 {{checks}}
 
 ## What to report
