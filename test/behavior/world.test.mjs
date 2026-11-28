@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
 import { config } from '../../config.mjs';
-import { world, FAKES_BIN, FAKE_BWRAP_BIN } from './world.mjs';
+import { world, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
 
 const ok = (summary) => ({ status: 'complete', summary, detail: '' });
@@ -67,4 +67,13 @@ test('the stand-in bwrap runs the command in --chdir with only the --setenv vari
   } finally { delete process.env.FACTORY_SENTINEL_SECRET; }
   assert.equal((await run(bwrap, ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-net', 'true'])).code, 0, 'passes the sandbox probe');
   assert.equal((await run(bwrap, ['--', 'sh', '-c', 'exit 3'])).code, 3, 'keeps the exit code');
+});
+
+test('until waits past a short per-call wait: on a busy machine every wait holds for at least 2 minutes', async () => {
+  const w = await world();
+  try {
+    const ready = Date.now() + 500;
+    await w.until(() => Date.now() > ready, 100, 'a slow condition');
+    assert.equal(UNTIL_FLOOR_MS, 120_000);
+  } finally { w.close(); }
 });
