@@ -426,3 +426,12 @@ describe('startup warnings', () => {
     assert.ok(warnings.includes(`- \`\` warning: ${drift} \`\` — `), 'drift warning');
   });
 });
+
+test('the README tells about the live footer, the long-step lines and k to stop a session', () => {
+  const howItWorks = README.slice(at('## How a run works'), at('## When it stops'));
+  assert.match(howItWorks, /\*\*Live footer:\*\*/);
+  assert.match(howItWorks, /⏳ 2m on:/);
+  assert.match(howItWorks, /`k`/);
+  const stops = README.slice(at('## When it stops'), at('## Targets'));
+  assert.match(stops, /^\| stopped by you \|/m);
+});

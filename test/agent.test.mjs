@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildArgs, interpret, agentSettings } from '../lib/agent.mjs';
+import { buildArgs, interpret, agentSettings, stepOf } from '../lib/agent.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { stopLabel } from '../stats.mjs';
@@ -109,7 +109,7 @@ test('runAgent passes on only allowlisted variables, plus the target env and git
   const bin = tempDir('env-claude-'), dump = join(bin, 'env.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = { ...process.env };
@@ -186,7 +186,7 @@ test('runAgent turns off Claude Code\'s memory', async () => {
   const bin = tempDir('trim-claude-'), dump = join(bin, 'env.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = process.env.PATH;
@@ -207,7 +207,7 @@ async function maxTurnsOf(session, cfg) {
   const bin = tempDir('turns-claude-'), dump = join(bin, 'args.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.argv.slice(2)));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = process.env.PATH;
@@ -233,3 +233,117 @@ test('a session type without its own turn limit uses maxTurns', async () =>
 
 test('the default turn limits per session type', () =>
   assert.deepEqual(config.turns, { gate: 30, review: 60, explore: 80, implement: 80 }));
+
+// The real CLI with --output-format stream-json --verbose: one JSON object per line, the result last.
+const stream = (...events) => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+const init = { type: 'system', subtype: 'init', session_id: 's1', cwd: '/w', tools: ['Bash'] };
+const toolUse = (name, input) => ({ type: 'assistant', session_id: 's1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name, input }] } });
+const toolResult = { type: 'user', session_id: 's1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } };
+const resultLine = { type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', session_id: 's1', result: 'done', structured_output: { status: 'complete' } };
+
+test('buildArgs asks for the stream of events, which needs --verbose', () => {
+  const a = buildArgs(base);
+  assert.equal(a[a.indexOf('--output-format') + 1], 'stream-json');
+  assert.ok(a.includes('--verbose'));
+  assert.ok(!a.includes('json'));
+});
+
+test('interpret reads the last result line of a stream', () => {
+  const r = interpret({ code: 0, timedOut: false, stderr: '', stdout: stream(init, toolUse('Bash', { command: 'ls' }), toolResult, resultLine) });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.output, { status: 'complete' });
+  assert.equal(r.sessionId, 's1');
+});
+
+test('interpret: a stream that ends without a result line is a failure that shows the output', () => {
+  const r = interpret({ code: null, timedOut: false, stderr: 'killed', stdout: stream(init, toolUse('Bash', { command: 'ls' })) });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /failed \(exit null\): killed/);
+});
+
+test('interpret: a session stopped by hand says so, whatever it printed', () => {
+  const r = interpret({ code: null, timedOut: false, stopped: true, stderr: '', stdout: stream(init) }, 45);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'stopped by you');
+  assert.equal(r.stopped, true);
+});
+
+test('stepOf maps the stream to steps, paths relative to the worktree', () => {
+  const w = '/r/worktrees/issue-7';
+  assert.equal(stepOf(init, w), '🧠 thinking');
+  assert.equal(stepOf(toolResult, w), '🧠 thinking');
+  assert.equal(stepOf(toolUse('Bash', { command: 'npm test\nnpm run lint', description: 'x' }), w), '⚙ npm test');
+  assert.equal(stepOf(toolUse('Read', { file_path: `${w}/lib/a.mjs` }), w), '📖 lib/a.mjs');
+  assert.equal(stepOf(toolUse('Read', { file_path: '/etc/hosts' }), w), '📖 /etc/hosts');
+  assert.equal(stepOf(toolUse('Grep', { pattern: 'runAgent', path: w }), w), '📖 runAgent');
+  assert.equal(stepOf(toolUse('Glob', { pattern: 'test/**/*.mjs' }), w), '📖 test/**/*.mjs');
+  assert.equal(stepOf(toolUse('Edit', { file_path: `${w}/lib/stages.mjs` }), w), '✏ lib/stages.mjs');
+  assert.equal(stepOf(toolUse('Write', { file_path: `${w}/new.mjs` }), w), '✏ new.mjs');
+  assert.equal(stepOf(toolUse('NotebookEdit', { notebook_path: `${w}/n.ipynb` }), w), '✏ n.ipynb');
+  assert.equal(stepOf(toolUse('Skill', { skill: 'x' }), w), '🔧 Skill');
+  assert.equal(stepOf(toolUse('Bash', {}), w), '⚙ ');
+});
+
+test('stepOf gives nothing for events that are not a step', () => {
+  for (const e of [resultLine, { type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } }, { type: 'user', message: { content: 'plain' } }, null, 'x', { type: 'system', subtype: 'other' }])
+    assert.equal(stepOf(e, '/w'), null, JSON.stringify(e));
+});
+
+test('stepOf takes the last tool call of a message', () => {
+  const e = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/w/a' } }, { type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } };
+  assert.equal(stepOf(e, '/w'), '⚙ ls');
+});
+
+test('stepOf strips escape codes and control characters, and cuts long text', () => {
+  const evil = 'echo \x1b]0;owned\x07hi\x1b[2J\x1b[1A\x07\x08\x9b31m‮done';
+  const s = stepOf(toolUse('Bash', { command: evil }), '/w');
+  assert.equal(s, '⚙ echo hi31mdone');
+  assert.doesNotMatch(s, /[\x00-\x1f\x7f-\x9f]/);
+  const long = stepOf(toolUse('Bash', { command: 'x'.repeat(500) }), '/w');
+  assert.equal([...long].length, 2 + 100);
+  assert.ok(long.endsWith('…'));
+  assert.equal(stepOf(toolUse('\x1b[31mEvil', {}), '/w'), '🔧 Evil');
+});
+
+test('runAgent hands each step to onStep and writes the whole stream to the log', async () => {
+  const { writeFileSync, readFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { runAgent } = await import('../lib/agent.mjs');
+  const bin = tempDir('stream-claude-'), logFile = join(bin, 'logs', 's.json');
+  const out = stream(init, toolUse('Bash', { command: 'npm test' }), toolResult, resultLine);
+  writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
+process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(out)}));
+`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const steps = [];
+    const r = await runAgent({ cwd: bin, prompt: 'p', schema: { type: 'object' }, cfg: config, port: 4201, logFile, onStep: (s) => steps.push(s) });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(steps, ['🧠 thinking', '⚙ npm test', '🧠 thinking']);
+    assert.ok(readFileSync(logFile, 'utf8').startsWith(out));
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+test('runAgent stops the session when its signal is aborted', async () => {
+  const { writeFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { runAgent } = await import('../lib/agent.mjs');
+  const bin = tempDir('stop-claude-');
+  writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
+process.stdin.resume(); process.stdin.on('end', () => { console.log(${JSON.stringify(JSON.stringify(init))}); setTimeout(() => {}, 60000); });
+`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const ac = new AbortController();
+    const r = await runAgent({ cwd: bin, prompt: 'p', schema: { type: 'object' }, cfg: config, port: 4201, signal: ac.signal, onStep: () => ac.abort() });
+    assert.equal(r.reason, 'stopped by you');
+  } finally {
+    process.env.PATH = saved;
+  }
+});

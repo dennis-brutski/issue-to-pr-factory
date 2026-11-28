@@ -22,6 +22,13 @@ const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
 const step = (script[issue] ?? []).shift();
 if (!step || step.session !== session) die(`expected ${step?.session ?? 'nothing'} for #${issue}, got ${session}`);
 writeFileSync(scriptFile, JSON.stringify(script));
+// The stream the real CLI writes with --output-format stream-json --verbose: an init line, the tool calls, the result line last.
+const event = (e) => process.stdout.write(`${JSON.stringify({ session_id: 'fake', ...e })}\n`);
+event({ type: 'system', subtype: 'init', cwd, tools: ['Bash', 'Read', 'Edit', 'Write'] });
+for (const [i, command] of (step.commands ?? []).entries()) { // what the session runs; a delayMs below falls on the last one
+  event({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } });
+  if (i < step.commands.length - 1) event({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } });
+}
 
 if (step.testConcerns) step.output = { ...step.output, test_concerns: step.testConcerns }; // what a review found in the test changes
 if (step.testChanges) step.output = { ...step.output, test_changes: step.testChanges }; // existing tests a work session changed

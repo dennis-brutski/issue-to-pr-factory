@@ -133,7 +133,7 @@ describe('session usage', () => {
       const dir = join(w.runDir, 'logs', 'issue-4');
       mkdirSync(dir, { recursive: true });
       const at = Date.parse('2026-11-10T10:00:00Z');
-      const json = JSON.stringify({ num_turns: 12, usage: { input_tokens: 1000, cache_read_input_tokens: 3000, output_tokens: 2500 }, total_cost_usd: 1.5, permission_denials: [{}], terminal_reason: 'max_turns' });
+      const json = JSON.stringify({ type: 'result', num_turns: 12, usage: { input_tokens: 1000, cache_read_input_tokens: 3000, output_tokens: 2500 }, total_cost_usd: 1.5, permission_denials: [{}], terminal_reason: 'max_turns' });
       writeFileSync(join(dir, `${at}-1-implement.json`), `${json}\n--- stderr ---\n`);
       writeFileSync(join(dir, `${at + 1}-2-review.json`), 'Killed\n--- stderr ---\n');
       const r = await stats(w);

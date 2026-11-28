@@ -2411,3 +2411,108 @@ describe('tests that pass without the change', () => {
     assert.deepEqual(d.pushed, []);
   });
 });
+
+describe('live steps and stopping by hand', () => {
+  // A runAgent that starts one step, then waits until the test lets it end.
+  function held(result = ok({ confidence: 40, questions: ['Which?'] })) {
+    let reached, finish;
+    const started = new Promise((r) => { reached = r; });
+    const runAgent = (a) => new Promise((resolve) => {
+      finish = (r = result) => resolve(r);
+      reached(a); // first: on code without onStep the test fails at once instead of waiting forever
+      a.onStep('⚙ node test/conn.test.mjs');
+    });
+    return { runAgent, started, finish: (r) => finish(r) };
+  }
+  const flush = () => new Promise((r) => setImmediate(r));
+
+  test('each step of a session is logged as a step line', async () => {
+    const logs = [];
+    const d = fakes({});
+    d.deps.log = (m) => logs.push(m);
+    d.deps.runAgent = async (a) => { a.onStep('🧠 thinking'); a.onStep('⚙ npm test'); return gate(40); };
+    await runItem(issue, 'implement', d.deps, 4201);
+    assert.deepEqual(logs.filter((m) => m.includes(' step: ')), ['#1 gate step: 🧠 thinking', '#1 gate step: ⚙ npm test']);
+  });
+
+  test('a step that runs long is logged at 2 minutes, then every 5, until the step changes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const logs = [];
+    const d = fakes({});
+    d.deps.log = (m) => logs.push(m);
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    const a = await h.started;
+    const long = () => logs.filter((m) => m.includes('⏳'));
+    t.mock.timers.tick(119_000);
+    assert.deepEqual(long(), []);
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(long(), ['#1 gate · ⏳ 2m on: ⚙ node test/conn.test.mjs']);
+    t.mock.timers.tick(300_000);
+    t.mock.timers.tick(300_000);
+    assert.deepEqual(long().slice(1), ['#1 gate · ⏳ 7m on: ⚙ node test/conn.test.mjs', '#1 gate · ⏳ 12m on: ⚙ node test/conn.test.mjs']);
+    a.onStep('🧠 thinking'); // a new step starts the count again
+    t.mock.timers.tick(60_000);
+    assert.equal(long().length, 3);
+    t.mock.timers.tick(60_000);
+    assert.equal(long().at(-1), '#1 gate · ⏳ 2m on: 🧠 thinking');
+    h.finish();
+    await done;
+    t.mock.timers.tick(3_600_000);
+    assert.equal(long().length, 4, 'no long-step line after the session ended');
+  });
+
+  test('cfg.longStepMs sets the times, for tests', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const logs = [];
+    const d = fakes({});
+    d.deps.cfg = { ...d.deps.cfg, longStepMs: [1000, 1000] };
+    d.deps.log = (m) => logs.push(m);
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    await h.started;
+    t.mock.timers.tick(1_000);
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(logs.filter((m) => m.includes('⏳')), ['#1 gate · ⏳ 1s on: ⚙ node test/conn.test.mjs', '#1 gate · ⏳ 2s on: ⚙ node test/conn.test.mjs']);
+    h.finish();
+    await done;
+  });
+
+  test('a session can be stopped through deps.stoppers; the run parks with "stopped by you"', async () => {
+    const d = fakes({});
+    d.deps.stoppers = new Map();
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    const a = await h.started;
+    assert.equal(a.signal.aborted, false);
+    d.deps.stoppers.get(1)();
+    assert.equal(a.signal.aborted, true);
+    h.finish({ ok: false, output: null, reason: 'stopped by you', sessionId: null, stopped: true });
+    const r = await done;
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /stopped by you during the gate session/i);
+    assert.match(d.comments[0], /stopped by you during the gate session/i);
+    assert.equal(stopLabel(d.comments[0]), 'stopped by you');
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+    assert.equal(d.deps.stoppers.size, 0, 'no stopper left once the session ended');
+  });
+
+  test('stopping one issue leaves the other issue\'s session alone', async () => {
+    const stoppers = new Map();
+    const one = fakes({}), two = fakes({});
+    const h1 = held(), h2 = held();
+    Object.assign(one.deps, { stoppers, runAgent: h1.runAgent });
+    Object.assign(two.deps, { stoppers, runAgent: h2.runAgent });
+    const d1 = runItem(issue, 'implement', one.deps, 4201), d2 = runItem({ ...issue, number: 2 }, 'implement', two.deps, 4202);
+    const [a1, a2] = await Promise.all([h1.started, h2.started]);
+    stoppers.get(2)();
+    await flush();
+    assert.equal(a1.signal.aborted, false);
+    assert.equal(a2.signal.aborted, true);
+    h1.finish(); h2.finish();
+    await Promise.all([d1, d2]);
+  });
+});

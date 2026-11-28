@@ -212,6 +212,7 @@ describe('stop labels', () => {
 // Sample arguments for every reason function. A new reason without a sample fails the first test.
 const SAMPLES = {
   stepFailed: ['implement', 'something new went wrong'],
+  stoppedByYou: ['implement'],
   readOnlyChanged: ['gate'],
   worktreeDirty: ['runs/demo/worktrees/issue-1'],
   conflictsWithBase: ['factory/issue-1', 'main', 'runs/demo/worktrees/issue-1'],

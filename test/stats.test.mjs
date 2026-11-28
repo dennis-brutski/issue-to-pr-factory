@@ -355,7 +355,7 @@ describe('session usage', () => {
     assert.match(quiet, /\n {2}stopped early: none\n {2}tool calls refused: 0$/);
   });
 
-  const result = (extra = {}) => JSON.stringify({ num_turns: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 }, total_cost_usd: 0.25, permission_denials: [], terminal_reason: 'completed', ...extra });
+  const result = (extra = {}) => JSON.stringify({ type: 'result', num_turns: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 }, total_cost_usd: 0.25, permission_denials: [], terminal_reason: 'completed', ...extra });
 
   test('agentUseSection reads the log folders of a run', () => {
     const root = tempDir('stats-usage-');

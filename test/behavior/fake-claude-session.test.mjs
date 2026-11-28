@@ -51,3 +51,24 @@ test('a reworded prompt runs through the fake claude', async () => {
   const [call] = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual([call.issue, call.session], [9, 'review']);
 });
+
+test('the fake writes a stream like the real CLI: its steps reach onStep and the result line counts', async () => {
+  const root = tempDir('fake-claude-stream-'), dir = join(root, 'worktrees', 'issue-9');
+  mkdirSync(dir, { recursive: true });
+  await run('git', ['init', '-q', dir]);
+  const script = join(root, 'script.json'), log = join(root, 'log.jsonl'), logFile = join(root, 'logs', 's.json');
+  const output = { verdict: 'clean', findings: [] };
+  writeFileSync(script, JSON.stringify({ 9: [{ session: 'review', output, commands: ['npm test', 'npm run lint'] }] }));
+  writeFileSync(log, '');
+  if (!process.env.PATH.startsWith(FAKES_BIN)) process.env.PATH = `${FAKES_BIN}:${process.env.PATH}`;
+  const steps = [];
+  const cfg = { ...config, maxTurns: 1, sessionTimeoutMin: 1 };
+  const r = await runAgent({ cwd: dir, prompt: renderPrompt('review', { ...vars, number: 9 }), schema: { type: 'object' }, cfg, logFile,
+    env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, onStep: (s) => steps.push(s) });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.output, output);
+  assert.deepEqual(steps, ['🧠 thinking', '⚙ npm test', '🧠 thinking', '⚙ npm run lint']);
+  const lines = readFileSync(logFile, 'utf8').split('\n--- stderr ---')[0].split('\n');
+  assert.equal(JSON.parse(lines[0]).subtype, 'init');
+  assert.equal(JSON.parse(lines.at(-1)).type, 'result');
+});
