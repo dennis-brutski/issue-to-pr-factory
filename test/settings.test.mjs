@@ -24,6 +24,12 @@ test('a name loads targets/<name>.mjs and sets runs/<name>', async () => {
   assert.equal(cfg.runDir, join(r, 'runs', 'one'));
   assert.deepEqual(cfg.triggers, config.triggers);
 });
+test('one check run at a time by default; a target or local.mjs may allow more', async () => {
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).maxParallelChecks, 1);
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target({ maxParallelChecks: 3 }) }) })).maxParallelChecks, 3);
+  const local = "export default { owner: 'alex', maxParallelChecks: 2 };\n";
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }, local) })).maxParallelChecks, 2);
+});
 test('no argument runs the only target', async () => {
   const r = root({ one: target() });
   assert.equal((await loadSettings(undefined, { factoryRoot: r })).target, 'one');
