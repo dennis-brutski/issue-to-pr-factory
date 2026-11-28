@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { world } from './world.mjs';
+import { world, LOCK_WAIT_MS } from './world.mjs';
 import { ok, gate, clean, implement, settled, factoryComments, toPullRequest } from './steps.mjs';
 
 // Edits an item's body on the fake GitHub, with the same lock and atomic write as the fake gh.
 function setBody(w, n, body) {
-  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + 5000;
+  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
       if (e.code !== 'EEXIST' || Date.now() > end) throw e;

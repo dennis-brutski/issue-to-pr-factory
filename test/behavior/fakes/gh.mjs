@@ -27,7 +27,8 @@ const now = () => new Date().toISOString();
 
 // One writer at a time: the factory runs gh from parallel item runs.
 const lockFile = `${file}.lock`;
-const deadline = Date.now() + 5000;
+// Long enough to hold on a busy machine: LOCK_WAIT_MS in world.mjs, written out so each gh call stays light.
+const deadline = Date.now() + 120_000;
 for (;;) {
   try { closeSync(openSync(lockFile, 'wx')); lock = lockFile; break; } catch (e) {
     if (e.code !== 'EEXIST' || Date.now() > deadline) die(`fake gh: cannot lock state: ${e.message}`, 2);
