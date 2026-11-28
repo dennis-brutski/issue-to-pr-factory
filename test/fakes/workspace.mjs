@@ -39,6 +39,7 @@ export function fakeWorkspace(over = {}, root = '/f') {
     mergeResolved: async () => true,
     push: async () => {},
     preparePush: async () => ({ sha: 'abc', reattached: false }),
+    keepLeftovers: async () => null,
     testsOnBase: async (_dir, _sha, _testDirs, _run) => null,
     inCopy: async (dir, fn) => fn(dir),
     removeLeftoverCopies: () => {},
