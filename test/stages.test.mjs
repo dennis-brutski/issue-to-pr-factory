@@ -524,13 +524,68 @@ test('a changed clone config after an agent session parks and never pushes', asy
   assert.match(d.comments.at(-1), /credential\.helper/);
 });
 // That the real workspace checks before every git command: test/workspace-guard.test.mjs.
-test('a worktree left dirty by a killed run parks before the first session, saying so', async () => {
+test('a worktree left dirty by a killed run parks explore before the first session, saying so', async () => {
+  const d = fakes({ agent: [explore(true, true)], clean: false });
+  const r = await runItem(issue, 'explore', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.equal(d.agentCalls.length, 0);
+  assert.match(d.comments[0], /uncommitted changes/);
+  assert.match(d.comments[0], /worktrees\/issue-1/);
+});
+// An implement run keeps what a stopped run left as a commit, before the base merge and setup, and goes on.
+function dirtyImplement(o = {}) {
+  const d = fakes({ agent: [gate(90), work(), review()], ...o });
+  const logs = [], order = [];
+  let dirty = true;
+  d.deps.log = (m) => logs.push(m);
+  d.deps.ws.isClean = async () => !dirty;
+  d.deps.ws.keepLeftovers = async () => { order.push('keep'); dirty = false; return 'f00dfeed'.repeat(5); };
+  d.deps.ws.mergeBase = async () => { order.push('merge'); return 'clean'; };
+  const setup = d.deps.runSetup;
+  d.deps.runSetup = async (...a) => { order.push('setup'); return setup(...a); };
+  return { d, logs, order };
+}
+test('an implement run on a dirty worktree commits the left work first, then runs the gate', async () => {
+  const { d, logs, order } = dirtyImplement();
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'done');
+  assert.deepEqual(order, ['keep', 'merge', 'setup']);
+  assert.equal(d.agentCalls[0].session, 'gate');
+  assert.ok(logs.includes('#1 kept uncommitted work from a stopped run as f00dfee'));
+  assert.deepEqual(d.pushed, ['factory/issue-1']);
+});
+test('the implement session is told the newest commit is unfinished work from a stopped run', async () => {
+  const { d } = dirtyImplement();
+  await runItem(issue, 'implement', d.deps, 4201);
+  const [g, impl] = d.agentCalls;
+  assert.match(impl.prompt, /## Why the last run stopped/);
+  assert.match(impl.prompt, /newest commit, f00dfee, is unfinished work from a stopped run/);
+  assert.match(impl.prompt, /not trust/);
+  assert.doesNotMatch(g.prompt, /unfinished work from a stopped run/); // the gate judges fresh
+});
+test('the note on kept work comes next to the last stop reason', async () => {
+  const { d } = dirtyImplement();
+  const item = { ...issue, comments: [{ author: 'dennis-brutski', body: stopped('implement', 'The implement session failed: usage limit', 'agent:needs-human', null, 'agent:review'), at: T2 }] };
+  await runItem(item, 'implement', d.deps, 4201);
+  const impl = d.agentCalls[1];
+  assert.match(impl.prompt, /usage limit/);
+  assert.match(impl.prompt, /unfinished work from a stopped run/);
+});
+test('an implement run whose tree has only sandbox leftovers makes no commit and says nothing', async () => {
+  const { d, logs } = dirtyImplement();
+  d.deps.ws.keepLeftovers = async () => null;
+  d.deps.ws.isClean = async () => true;
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'done');
+  assert.ok(!logs.some((l) => /kept uncommitted work/.test(l)));
+  assert.doesNotMatch(d.agentCalls[1].prompt, /unfinished work from a stopped run/);
+});
+test('an implement run parks as before when the left work could not be kept (a half-done merge)', async () => {
   const d = fakes({ agent: [gate(90)], clean: false });
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.equal(r.outcome, 'parked');
   assert.equal(d.agentCalls.length, 0);
   assert.match(d.comments[0], /uncommitted changes/);
-  assert.match(d.comments[0], /worktrees\/issue-1/);
 });
 test('a branch that already changes a protected file parks before setup, in every stage', async () => {
   /** @type {[typeof issue, string][]} */

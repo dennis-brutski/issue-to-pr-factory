@@ -285,6 +285,15 @@ describe('worktrees and branches', () => {
     assert.equal(await ws.mergeResolved(dir), true);
     assert.equal((await ws.headInfo(dir)).sha, before);
   });
+  test('keepLeftovers leaves a half-done merge alone: it would commit its conflict markers', async () => {
+    const { dir } = await ws.ensureWorktree(root, 7, 'master'); await commitFile(dir, 'a.txt', 'mine\n');
+    const before = (await ws.headInfo(dir)).sha;
+    await commitFile(seed, 'a.txt', 'theirs\n'); await git(seed, 'push', '-q', 'origin', 'master');
+    assert.equal(await ws.mergeBase(dir, 'master'), 'conflict');
+    assert.equal(await ws.keepLeftovers(dir), null);
+    assert.equal((await ws.headInfo(dir)).sha, before);
+    assert.equal(await ws.mergeResolved(dir), false);
+  });
 });
 
 // preparePush puts a worktree whose HEAD an agent detached back on its branch, but only when HEAD builds on it.
