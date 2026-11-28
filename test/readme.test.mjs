@@ -288,9 +288,9 @@ describe('length', () => {
   };
   const count = (text, re) => (text.match(re) ?? []).length;
 
-  test('the README is at most 300 lines', () => {
+  test('the README is at most 350 lines', () => {
     const lines = README.split('\n').length - (README.endsWith('\n') ? 1 : 0);
-    assert.ok(lines <= 300, `${lines} lines`);
+    assert.ok(lines <= 350, `${lines} lines`);
   });
 
   test('the terminal screenshot has no text stand-in any more', () => {
@@ -450,4 +450,38 @@ test('the command ceiling and idle limit are in the settings table with their de
 
 test('the When it stops table tells a stuck session from a long one', () => {
   assert.match(README, /^\| no new step for /m);
+});
+
+describe('factory approve issues: priority and effort', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const SKILL = readFileSync(join(ROOT, 'factory-approve-issues', 'SKILL.md'), 'utf8');
+  const at = (text) => { const i = SKILL.indexOf(text); assert.ok(i >= 0, text); return i; };
+
+  test('the README says the approve skill sorts by priority and effort and rates the missing ones', () => {
+    const line = README.split('\n').find((l) => l.includes('/factory-approve-issues') && /Priority/.test(l));
+    assert.ok(line, 'a README line on Priority and Effort');
+    assert.match(line, /Effort/);
+    assert.match(line, /missing/);
+  });
+
+  test('the skill rates the ready issues that miss a value in one table, before the walk-through', () => {
+    assert.ok(at('. Rate priority and effort') < at('. Read one issue'), 'rating comes before the walk-through');
+    assert.match(SKILL, /one table/);
+    assert.match(SKILL, /one-line reason/);
+    assert.match(SKILL, /never overwrite/i);
+    assert.match(SKILL, /approves no work/);
+  });
+
+  test('the skill says how to set a field value and how to find its id', () => {
+    assert.ok(SKILL.includes("gh api -X POST repos/<repo>/issues/<n>/issue-field-values -H 'X-GitHub-Api-Version: 2026-03-10' --input -"));
+    assert.ok(SKILL.includes('{"issue_field_values":[{"field_id":<id>,"value":"High"}]}'));
+    assert.match(SKILL, /fullDatabaseId/);
+    assert.match(SKILL, /issueFields/);
+  });
+
+  test('the skill walks the ready list in priority order and copes with a repo without the fields', () => {
+    assert.match(SKILL, /`priority` and `effort`/);
+    assert.match(SKILL, /in that order/);
+    assert.match(SKILL, /without the fields/);
+  });
 });

@@ -30,12 +30,55 @@ node <factoryDir>/ready.mjs --current    # when currentTargetOnly is true; run i
 
 It prints JSON, one entry per target: `ready` (issues nothing holds back) and `skipped` (with a
 `reason`: a factory label, waits for an open issue or blocked-by link, open sub-issues, an open
-pull request). An entry with `error` could not be read: say so. `--current` outside a target exits 1
+pull request). Every entry has `priority` (Urgent, High, Medium, Low) and `effort` (High, Medium, Low)
+from GitHub's issue fields, each `null` when unset. `ready` comes sorted: priority Urgent first, then
+no priority; within one priority Effort Low first, then no effort; then the lower number.
+An entry with `error` could not be read: say so. `--current` outside a target exits 1
 with "this folder is not a target": say so and stop.
 
 Say how many are ready and skipped, per target. List the skipped in one line each with the reason.
 
-## 2. Read one issue
+## 2. Rate priority and effort
+
+Before the walk-through, rate the ready issues that miss a `priority` or an `effort`. For each, read
+the issue and the code it touches (as in step 3), then show **one table** for all of them, with a
+one-line reason each:
+
+```
+| Issue | Priority | Effort | Why |
+|---|---|---|---|
+| job-search #87 · Clean up findings | Medium | (has High) | Nothing breaks without it; many files, but each change is small |
+| job-search #91 · Undo loses the cursor | High | Low | Users lose work; one function in editor.mjs |
+
+approve all / edit rows / skip?
+```
+
+- Rate only the missing values; show a value the issue already has as `(has <value>)`. Never overwrite
+  a value the owner did not ask to change.
+- The owner approves the whole table or edits rows; show it again after an edit and wait.
+- Setting a field approves no work: it labels nothing. Labelling stays one issue at a time, in step 5.
+
+Set each approved value, one call per issue:
+
+```sh
+echo '{"issue_field_values":[{"field_id":<id>,"value":"High"}]}' |
+  gh api -X POST repos/<repo>/issues/<n>/issue-field-values -H 'X-GitHub-Api-Version: 2026-03-10' --input -
+```
+
+Put both fields of one issue in the same `issue_field_values` list. `field_id` is the field's
+`fullDatabaseId`; look it up once per repo:
+
+```sh
+gh api graphql -f owner=<owner> -f name=<name> -f query='query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) { issueFields(first: 20) { nodes { ... on IssueFieldSingleSelect { name fullDatabaseId } } } } }'
+```
+
+A repo without the fields (no `Priority` or `Effort` in that list): say once that they are missing,
+skip this step for that repo, and go on as before.
+
+Then show the ready list again with `priority` and `effort` on each line, and walk it in that order.
+
+## 3. Read one issue
 
 ```sh
 gh issue view <n> -R <repo> --json title,body,labels,comments
@@ -52,12 +95,12 @@ Read the code it names or touches in the target's checkout (the issue's repo clo
 | **leave** | Too big, unclear in its goal, or not wanted now. Say why in one line. |
 | **close** | Done already, such as a tracking issue whose sub-issues are all closed. Draft a one-line closing comment. |
 
-## 3. Show it
+## 4. Show it
 
-Group by target, then by recommendation, implement first. One issue at a time:
+Group by target, then go down the ready list in its order (priority, then effort). One issue at a time:
 
 ```
-job-search #87 · Duplication and dead code: clean up findings
+job-search #87 · Duplication and dead code: clean up findings · Medium priority, High effort
 Recommend: sharpen first — no list of which findings, no test to show it's done
 Draft: <the exact text added to the issue>
 Then: gh issue edit 87 -R <repo> --body-file <file>
@@ -66,7 +109,7 @@ Then: gh issue edit 87 -R <repo> --body-file <file>
 approve / implement as is / explore / edit / skip?
 ```
 
-## 4. Act, only on approval of that item
+## 5. Act, only on approval of that item
 
 - **implement / explore:** `gh issue edit <n> -R <repo> --add-label agent:implement` (or `agent:explore`).
 - **sharpen first:** edit the issue first (`--body-file` with the whole new body), then add the label.
@@ -74,9 +117,9 @@ approve / implement as is / explore / edit / skip?
 - **close:** `gh issue close <n> -R <repo> --comment <text>`.
 - **"edit":** take the owner's changes, show the result again, wait. **"skip"** and **leave:** touch nothing.
 
-## 5. End
+## 6. End
 
-One line each: labelled, sharpened and labelled, closed, left, skipped, with links.
+One line each: labelled, sharpened and labelled, closed, left, skipped, with links. Then the fields set, if any.
 
 ## Mistakes to avoid
 
@@ -84,3 +127,4 @@ One line each: labelled, sharpened and labelled, closed, left, skipped, with lin
 - Labelling before the edit is in place.
 - Labelling an issue `ready.mjs` skipped: the factory would only wait or stop on it. Say what holds it back instead.
 - A comment or edit that starts with 🏭: the factory skips its own comments.
+- Overwriting a priority or effort the issue already has, or taking a set field as approval to label.
