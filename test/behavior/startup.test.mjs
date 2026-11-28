@@ -23,7 +23,7 @@ test('the start line names the factory version', async () => {
 });
 
 test('startup creates missing labels and warns about drift', async () => {
-  const w = await world({ settings: { testDirs: ['test/', 'spec/'] } });
+  const w = await world({ labels: false, settings: { testDirs: ['test/', 'spec/'] } });
   try {
     const f = w.start();
     await w.until(() => polls(f) >= 1, 10000, 'a poll');

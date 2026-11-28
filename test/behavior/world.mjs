@@ -1,10 +1,11 @@
 // A throwaway world for running the real factory: a local bare repo as origin,
 // a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs) first on PATH.
-import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync, cpSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { tempDir } from '../fakes/tmp.mjs';
+import { config } from '../../config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const FAKES_BIN = join(HERE, 'fakes', 'bin');
@@ -25,8 +26,6 @@ export const LOCK_WAIT_MS = 120_000;
 const SEED = {
   'package.json': JSON.stringify({ name: 'demo', version: '1.0.0', private: true, type: 'module', scripts: {
     test: 'node --test', e2e: 'node -e ""',
-    // npm ci runs this, so node_modules appearing proves setup ran (a project without dependencies gets none otherwise).
-    prepare: "node -e \"require('fs').mkdirSync('node_modules', { recursive: true })\"",
   } }, null, 2) + '\n',
   'package-lock.json': JSON.stringify({ name: 'demo', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'demo', version: '1.0.0' } } }, null, 2) + '\n',
   '.gitignore': 'node_modules/\n',
@@ -34,26 +33,51 @@ const SEED = {
   'test/a.test.js': "import { test } from 'node:test';\ntest('a', () => {});\n",
 };
 
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) {
-  const dir = tempDir('factory-world-');
-  const origin = join(dir, 'origin.git'), work = join(dir, 'seed');
-  const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...ID, ...args], { encoding: 'utf8' }).trim();
+// Each seed's origin is built once per test file; every world gets its own copy of it.
+const origins = new Map();
+let originsDir = null;
+/** @returns {number} how many origin repos this test file has built */
+export const originsBuilt = () => origins.size;
 
+function builtOrigin(seed) {
+  const key = JSON.stringify(seed);
+  if (origins.has(key)) return origins.get(key);
+  originsDir ??= tempDir('factory-origins-');
+  const dir = join(originsDir, String(origins.size)), origin = join(dir, 'origin.git'), work = join(dir, 'seed');
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...ID, ...args], { encoding: 'utf8' }).trim();
   execFileSync('git', ['init', '-q', '--bare', '-b', 'master', origin]);
   execFileSync('git', ['init', '-q', '-b', 'master', work]);
   for (const [path, content] of Object.entries(seed)) { mkdirSync(dirname(join(work, path)), { recursive: true }); writeFileSync(join(work, path), content); }
   git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'init');
-  git(work, 'remote', 'add', 'origin', origin); git(work, 'push', '-q', 'origin', 'master');
+  // Relative, so it points at each copy's own origin (git -C seed resolves it from the seed folder).
+  git(work, 'remote', 'add', 'origin', '../origin.git'); git(work, 'push', '-q', 'origin', 'master');
+  origins.set(key, dir);
+  return dir;
+}
 
-  writeFileSync(ghState, JSON.stringify({ login: OWNER, nextNumber: 1, items: [], calls: [] }));
+// The fake project sets up and checks with node itself: npm would only add its own node processes.
+// Setup makes node_modules, so a test can see whether setup ran.
+const SETUP = [['node', ['-e', "require('fs').mkdirSync('node_modules', { recursive: true })"]]];
+
+// The factory makes its labels on GitHub at every start when they are missing; a world has them
+// already, so a start does not run one fake gh per label. labels: false starts without them.
+const LABELS = [...Object.values(config.triggers), ...Object.values(config.states)];
+
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true } = {}) {
+  const dir = tempDir('factory-world-');
+  const origin = join(dir, 'origin.git');
+  const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
+  // origin.git, and seed: a clone of it that tests commit in to land work on master.
+  cpSync(builtOrigin(seed), dir, { recursive: true });
+
+  writeFileSync(ghState, JSON.stringify({ login: OWNER, nextNumber: 1, items: [], calls: [], ...(labels && { repoLabels: LABELS }) }));
   writeFileSync(script, '{}'); writeFileSync(log, '');
   const settingsFile = join(dir, `${name}.mjs`);
   const runDir = join(dir, 'run');
   // The factory's Claude login folder: empty, so behaviour tests never use the real login or reach the network.
   const claudeConfig = join(dir, 'claude-config'); mkdirSync(claudeConfig);
-  writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: [['npm', ['ci']]], checks: [['npm', ['test']]], setupWrite: ['{runDir}/npm-cache'], env: { npm_config_cache: '{runDir}/npm-cache', FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, ...settings })};\n`);
+  writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: SETUP, checks: [['node', ['--test']]], env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, ...settings })};\n`);
 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
   // Same lock and atomic write as the fake gh, which may be writing at the same moment.
@@ -117,8 +141,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) 
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
       const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig,
-          npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' },
+          CLAUDE_CONFIG_DIR: claudeConfig },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';

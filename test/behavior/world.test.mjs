@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
 import { config } from '../../config.mjs';
-import { world, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
+import { execFileSync } from 'node:child_process';
+import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
 
 const ok = (summary) => ({ status: 'complete', summary, detail: '' });
@@ -69,6 +70,28 @@ test('the stand-in bwrap runs the command in --chdir with only the --setenv vari
   assert.equal((await run(bwrap, ['--', 'sh', '-c', 'exit 3'])).code, 3, 'keeps the exit code');
 });
 
+test('worlds with the same seed build one origin and each get their own copy of it', async () => {
+  const seed = { 'a.txt': 'shared\n' }, built = originsBuilt();
+  const w1 = await world({ seed }), w2 = await world({ seed });
+  try {
+    assert.equal(originsBuilt(), built + 1);
+    const git = (w, ...args) => execFileSync('git', ['--git-dir', w.origin, ...args], { encoding: 'utf8' }).trim();
+    assert.equal(git(w2, 'show', 'master:a.txt'), 'shared');
+    assert.equal(git(w1, 'rev-parse', 'master'), git(w2, 'rev-parse', 'master'));
+    git(w1, 'update-ref', 'refs/heads/only-in-1', 'master');
+    assert.notEqual(w1.branch('only-in-1'), null);
+    assert.equal(w2.branch('only-in-1'), null, 'the copies do not share refs');
+    execFileSync('git', ['-C', join(w2.dir, 'seed'), 'push', '-q', 'origin', 'master:from-seed-2']);
+    assert.notEqual(w2.branch('from-seed-2'), null, "a push from a world's seed lands in its own origin");
+    assert.equal(w1.branch('from-seed-2'), null);
+    const w3 = await world({ seed: { 'a.txt': 'other\n' } });
+    try {
+      assert.equal(originsBuilt(), built + 2, 'another seed builds its own origin');
+      assert.equal(git(w3, 'show', 'master:a.txt'), 'other');
+    } finally { w3.close(); }
+  } finally { w1.close(); w2.close(); }
+});
+
 test('until waits past a short per-call wait: on a busy machine every wait holds for at least 2 minutes', async () => {
   const w = await world();
   try {
@@ -76,4 +99,13 @@ test('until waits past a short per-call wait: on a busy machine every wait holds
     await w.until(() => Date.now() > ready, 100, 'a slow condition');
     assert.equal(UNTIL_FLOOR_MS, 120_000);
   } finally { w.close(); }
+});
+
+test("a world's GitHub already has the factory's labels, so a start makes none; labels: false starts without them", async () => {
+  const all = [...Object.values(config.triggers), ...Object.values(config.states)].sort();
+  const w = await world(), bare = await world({ labels: false });
+  try {
+    assert.deepEqual([...w.state().repoLabels].sort(), all);
+    assert.equal(bare.state().repoLabels, undefined);
+  } finally { w.close(); bare.close(); }
 });
