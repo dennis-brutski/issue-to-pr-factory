@@ -442,3 +442,12 @@ test('the README tells about the live footer, the long-step lines and k to stop 
   const stops = README.slice(at('## When it stops'), at('## Targets'));
   assert.match(stops, /^\| stopped by you \|/m);
 });
+
+test('the command ceiling and idle limit are in the settings table with their defaults', () => {
+  for (const key of ['commandMaxMin', 'sessionIdleMin'])
+    assert.match(README, new RegExp(`^\\| \`${key}\` \\| ${config[key]} \\|`, 'm'), key);
+});
+
+test('the When it stops table tells a stuck session from a long one', () => {
+  assert.match(README, /^\| no new step for /m);
+});

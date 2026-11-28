@@ -45,3 +45,31 @@ test('without a signal nothing is stopped', async () => {
   const [cmd, args] = node('');
   assert.equal((await run(cmd, args)).stopped, false);
 });
+
+// A child that starts a grandchild, prints its pid, then prints nothing more.
+const quietAfterPid = node(`const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  console.log(c.pid); setTimeout(() => {}, 60000);`);
+
+test('no stdout line for idleMs kills the whole process group and says it went idle', async () => {
+  let grandchild;
+  const r = await run(...quietAfterPid, { idleMs: 300, onLine: (l) => { grandchild = Number(l); } });
+  assert.equal(r.idle, true);
+  assert.equal(r.timedOut, false);
+  await new Promise((res) => setTimeout(res, 100));
+  assert.throws(() => process.kill(grandchild, 0), /ESRCH/, 'the grandchild is gone too');
+});
+
+test('each stdout line starts the idle time again, so a program that keeps printing runs past it', async () => {
+  const [cmd, args] = node("let n = 0; const t = setInterval(() => { console.log(n); if (++n === 8) clearInterval(t); }, 100)");
+  const r = await run(cmd, args, { idleMs: 300, onLine: () => {} });
+  assert.equal(r.idle, false);
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout.split('\n').length, 9);
+});
+
+test('the total timeout still ends a program that keeps printing', async () => {
+  const [cmd, args] = node("setInterval(() => console.log('x'), 50)");
+  const r = await run(cmd, args, { idleMs: 300, timeoutMs: 600, onLine: () => {} });
+  assert.equal(r.timedOut, true);
+  assert.equal(r.idle, false);
+});
