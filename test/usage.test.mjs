@@ -25,7 +25,7 @@ test('usageOf reads text without a stderr part', () => {
 test('usageOf leaves out missing fields', () => {
   const u = usageOf(`${JSON.stringify({ type: 'result', is_error: false, structured_output: {} })}\n--- stderr ---\n\n`);
   assert.deepEqual(u, { turns: undefined, durationMs: undefined, costUsd: undefined, tokensIn: undefined, cachedIn: undefined, tokensOut: undefined, models: [], denials: 0, reason: undefined });
-  assert.equal(usageOf('{"num_turns": 2, "usage": {"input_tokens": 5}}').tokensIn, 5);
+  assert.equal(usageOf('{"type": "result", "num_turns": 2, "usage": {"input_tokens": 5}}').tokensIn, 5);
 });
 
 test('usageOf is null for stdout that is not JSON', () => {

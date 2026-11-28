@@ -109,7 +109,7 @@ test('runAgent passes on only allowlisted variables, plus the target env and git
   const bin = tempDir('env-claude-'), dump = join(bin, 'env.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = { ...process.env };
@@ -186,7 +186,7 @@ test('runAgent turns off Claude Code\'s memory', async () => {
   const bin = tempDir('trim-claude-'), dump = join(bin, 'env.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = process.env.PATH;
@@ -207,7 +207,7 @@ async function maxTurnsOf(session, cfg) {
   const bin = tempDir('turns-claude-'), dump = join(bin, 'args.json');
   writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
 require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.argv.slice(2)));
-process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ terminal_reason: 'completed', is_error: false, structured_output: {} })));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = process.env.PATH;
