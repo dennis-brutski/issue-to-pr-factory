@@ -10,3 +10,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **setupHosts**: the hosts a target's setup may reach, on port 443, through the factory's proxy (`lib/proxy.mjs`); setup has no other network. `null`, the default, means the full network, with a warning at startup.
 
 **step**: what an agent session does right now, read from claude's event stream (`stepOf` in `lib/agent.mjs`): a command, a read, an edit, another tool, or the model's turn. Logged as `#n <session> step: …`; the screen never prints those lines, it shows the newest one per session in the live footer (`lib/live.mjs`).
+
+**maxParallelChecks**: how many check runs (the checks, the held-out checks, the `testFiles` runs on the base) the factory's parallel runs may start at once; the others wait for a free slot (`lib/slots.mjs`). 1 by default, in `lib/settings.mjs`.

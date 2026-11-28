@@ -15,6 +15,12 @@ const BINS = bwrapWorks ? FAKES_BIN : `${FAKES_BIN}:${FAKE_BWRAP_BIN}`;
 const FACTORY = join(HERE, '..', '..', 'factory.mjs');
 const OWNER = 'dennis-brutski';
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+// On a busy machine (several npm test runs at once) a test that takes 6s alone can take well over 20s.
+// So every wait holds for at least this long; a per-call wait only matters when it is longer.
+// A passing test is just as fast: until returns as soon as its condition holds.
+export const UNTIL_FLOOR_MS = 120_000;
+// How long a write waits for the fake GitHub state's lock, here and in fakes/gh.mjs.
+export const LOCK_WAIT_MS = 120_000;
 
 const SEED = {
   'package.json': JSON.stringify({ name: 'demo', version: '1.0.0', private: true, type: 'module', scripts: {
@@ -71,7 +77,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
   // Same lock and atomic write as the fake gh, which may be writing at the same moment.
   const change = (fn) => {
-    const lock = `${ghState}.lock`, end = Date.now() + 5000;
+    const lock = `${ghState}.lock`, end = Date.now() + LOCK_WAIT_MS;
     for (;;) {
       try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
         if (e.code !== 'EEXIST' || Date.now() > end) throw e;
@@ -141,8 +147,8 @@ export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) 
       const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); resolve(code ?? sig); }));
       return { proc, output: () => out, signal: (sig) => proc.kill(sig), exited };
     },
-    async until(fn, ms = 20000, what = 'condition') {
-      const end = Date.now() + ms;
+    async until(fn, ms = UNTIL_FLOOR_MS, what = 'condition') {
+      const end = Date.now() + Math.max(ms, UNTIL_FLOOR_MS);
       for (;;) {
         if (await fn()) return;
         if (Date.now() > end) throw new Error(`timed out waiting for ${what}\n--- factory output ---\n${outputs.map((o) => o()).join('\n---\n').slice(-3000)}`);

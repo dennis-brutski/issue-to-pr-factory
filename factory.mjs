@@ -11,6 +11,7 @@ import { runAgent } from './lib/agent.mjs';
 import { planUsage } from './lib/plan.mjs';
 import { runChecks, runSetup, runTestFiles } from './lib/checks.mjs';
 import { runItem } from './lib/stages.mjs';
+import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, acquireLock, preflight, pollLine } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
@@ -37,7 +38,8 @@ const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), 
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers,
+// Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
+const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, checkSlots: slots(cfg.maxParallelChecks),
   planUsage: () => planUsage({ url: cfg.planUsageUrl }) };
 
 let release;

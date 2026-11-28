@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from '../config.mjs';
+import { DEFAULTS } from '../lib/settings.mjs';
 import { driftWarnings, setupNetworkWarning } from '../lib/startup.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -57,6 +58,12 @@ test('the config table gives the defaults config.mjs has', () => {
     assert.match(README, new RegExp(`^\\| \`${key}\` \\| ${config[key]} \\|`, 'm'), key);
   for (const key of ['model', 'gateModel', 'simpleModel'])
     assert.match(README, new RegExp(`^\\| \`${key}\` \\| \`${config[key]}\` \\|`, 'm'), key);
+});
+
+test('maxParallelChecks is in the settings table with the default lib/settings.mjs gives, and in the glossary', () => {
+  assert.match(README, new RegExp(`^\\| \`maxParallelChecks\` \\| ${DEFAULTS.maxParallelChecks} \\|`, 'm'));
+  const glossary = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'GLOSSARY.md'), 'utf8');
+  assert.match(glossary, /^\*\*maxParallelChecks\*\*:/m);
 });
 
 test('runtimeRead is in the Targets table', () => {

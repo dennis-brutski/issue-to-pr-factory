@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { world } from './world.mjs';
+import { world, LOCK_WAIT_MS } from './world.mjs';
 import { ok, factoryComments, polls, toPullRequest } from './steps.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 
 // What GitHub says about the pull request; written under the fake gh's lock, as world.mjs does.
 function setMergeable(w, n, mergeable) {
-  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + 5000;
+  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
       if (e.code !== 'EEXIST' || Date.now() > end) throw e;

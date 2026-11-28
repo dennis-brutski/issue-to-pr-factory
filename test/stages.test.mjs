@@ -2516,3 +2516,39 @@ describe('live steps and stopping by hand', () => {
     await Promise.all([d1, d2]);
   });
 });
+
+// Check runs take turns across the factory's runs: each one goes through deps.checkSlots.
+describe('check runs take turns', () => {
+  // A checkSlots that is always full: it says so, then runs the check, noting what ran inside.
+  const full = (d) => {
+    d.inSlot = [];
+    d.deps.checkSlots = async (fn, onWait) => { onWait(); d.inSlot.push('start'); const r = await fn(); d.inSlot.push('end'); return r; };
+    d.lines = []; d.deps.log = (l) => d.lines.push(l);
+    return d;
+  };
+
+  test('the checks run in a slot, and a wait for one is logged', async () => {
+    const d = full(fakes({ agent: [gate(90), work(), review()] }));
+    d.deps.cfg = { ...d.deps.cfg, maxParallelChecks: 1 };
+    const runChecks = d.deps.runChecks;
+    d.deps.runChecks = async (...a) => { d.inSlot.push('checks'); return runChecks(...a); };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.inSlot, ['start', 'checks', 'end']);
+    assert.ok(d.lines.includes('#1 waits for a free check slot (1 at a time)'), d.lines.join('\n'));
+  });
+
+  test('the test files run on the base in a slot of their own', async () => {
+    const d = full(fakes({ agent: [gate(90), work(), review()] }));
+    d.deps.cfg = { ...d.deps.cfg, testFiles: [['node', ['--test', '{files}']]] };
+    d.deps.ws.testsOnBase = async (dir, sha, testDirs, run) => run(['test/undo.test.js']);
+    d.deps.runTestFiles = async () => { d.inSlot.push('testFiles'); return { passed: [], timedOut: null }; };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.inSlot, ['start', 'end', 'start', 'testFiles', 'end']);
+  });
+
+  test('a failed check run frees its slot and parks', async () => {
+    const d = full(fakes({ agent: [gate(90), work(), review()], checks: { ok: false, failed: 'npm test', output: 'boom' } }));
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.deepEqual(d.inSlot, ['start', 'end']);
+  });
+});

@@ -6,7 +6,7 @@ import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
 import { config } from '../../config.mjs';
 import { execFileSync } from 'node:child_process';
-import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN } from './world.mjs';
+import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
 
 const ok = (summary) => ({ status: 'complete', summary, detail: '' });
@@ -90,4 +90,13 @@ test('worlds with the same seed build one origin and each get their own copy of 
       assert.equal(git(w3, 'show', 'master:a.txt'), 'other');
     } finally { w3.close(); }
   } finally { w1.close(); w2.close(); }
+});
+
+test('until waits past a short per-call wait: on a busy machine every wait holds for at least 2 minutes', async () => {
+  const w = await world();
+  try {
+    const ready = Date.now() + 500;
+    await w.until(() => Date.now() > ready, 100, 'a slow condition');
+    assert.equal(UNTIL_FLOOR_MS, 120_000);
+  } finally { w.close(); }
 });
