@@ -1,6 +1,6 @@
 // A throwaway world for running the real factory: a local bare repo as origin,
 // a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs) first on PATH.
-import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync, cpSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -28,18 +28,35 @@ const SEED = {
   'test/a.test.js': "import { test } from 'node:test';\ntest('a', () => {});\n",
 };
 
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) {
-  const dir = tempDir('factory-world-');
-  const origin = join(dir, 'origin.git'), work = join(dir, 'seed');
-  const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...ID, ...args], { encoding: 'utf8' }).trim();
+// Each seed's origin is built once per test file; every world gets its own copy of it.
+const origins = new Map();
+let originsDir = null;
+/** @returns {number} how many origin repos this test file has built */
+export const originsBuilt = () => origins.size;
 
+function builtOrigin(seed) {
+  const key = JSON.stringify(seed);
+  if (origins.has(key)) return origins.get(key);
+  originsDir ??= tempDir('factory-origins-');
+  const dir = join(originsDir, String(origins.size)), origin = join(dir, 'origin.git'), work = join(dir, 'seed');
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...ID, ...args], { encoding: 'utf8' }).trim();
   execFileSync('git', ['init', '-q', '--bare', '-b', 'master', origin]);
   execFileSync('git', ['init', '-q', '-b', 'master', work]);
   for (const [path, content] of Object.entries(seed)) { mkdirSync(dirname(join(work, path)), { recursive: true }); writeFileSync(join(work, path), content); }
   git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', 'init');
-  git(work, 'remote', 'add', 'origin', origin); git(work, 'push', '-q', 'origin', 'master');
+  // Relative, so it points at each copy's own origin (git -C seed resolves it from the seed folder).
+  git(work, 'remote', 'add', 'origin', '../origin.git'); git(work, 'push', '-q', 'origin', 'master');
+  origins.set(key, dir);
+  return dir;
+}
+
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) {
+  const dir = tempDir('factory-world-');
+  const origin = join(dir, 'origin.git');
+  const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
+  // origin.git, and seed: a clone of it that tests commit in to land work on master.
+  cpSync(builtOrigin(seed), dir, { recursive: true });
 
   writeFileSync(ghState, JSON.stringify({ login: OWNER, nextNumber: 1, items: [], calls: [] }));
   writeFileSync(script, '{}'); writeFileSync(log, '');
