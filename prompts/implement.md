@@ -13,7 +13,7 @@ Where a skill lists exceptions that need your human partner's permission (config
 
 1. Read the issue and the code it concerns. Write yourself a short plan.
 2. Work test-first, as `factory:test-driven-development` says.
-3. Run these checks before you finish; all must pass:
+3. While you work, run only the test files concerned. Run these checks once, at the end, before you report `complete`; all must pass:
 {{checks}}
 
 ## What to report
