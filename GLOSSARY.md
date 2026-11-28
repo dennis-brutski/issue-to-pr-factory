@@ -8,3 +8,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **pinned base**: the base branch's commit, asked from GitHub once at the start of one verify and used for every judgement in it, so a base that moves meanwhile cannot mix two answers.
 
 **setupHosts**: the hosts a target's setup may reach, on port 443, through the factory's proxy (`lib/proxy.mjs`); setup has no other network. `null`, the default, means the full network, with a warning at startup.
+
+**step**: what an agent session does right now, read from claude's event stream (`stepOf` in `lib/agent.mjs`): a command, a read, an edit, another tool, or the model's turn. Logged as `#n <session> step: …`; the screen never prints those lines, it shows the newest one per session in the live footer (`lib/live.mjs`).

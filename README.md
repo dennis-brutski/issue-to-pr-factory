@@ -156,6 +156,14 @@ flowchart TD
   **When CI fails:** on every poll the factory looks at its own open pull requests (`factory/issue-<n>`) with auto-merge on. When CI on one of them has finished and failed, it turns auto-merge off, comments on the pull request with a link to the failed run, adds `agent:needs-human`, and the terminal shows it as a stop: `CI failed on <url>; auto-merge is off`. It does this once: the next poll sees auto-merge off and leaves the pull request alone. It never starts a fix by itself. Pending or passing CI, and pull requests without auto-merge, are left alone.
 - **Retry:** the steps that change code (`implement`, `fix`, `rework`, `merge`) are told why the last run stopped: the newest "Factory stopped" comment since the last commit, marked as information. Gate, review and explore judge without it.
 - **Brakes:** what stops a push or makes the pull request a draft is under *Confinement and brakes*.
+- **Live footer:** on a terminal, a footer under the scrolling log has one line per running session: the issue, the session, how long it has run, the step it is on (`⚙` a command, `📖` a read or search, `✏` an edit, `🔧` another tool, `🧠` the model's turn) and how long that step has run. From 2 minutes on one step, the step time turns yellow with a `⚠`. When the output is piped or written to a file, or with `NO_COLOR` or a dumb terminal, there is no footer.
+
+  ```
+  #218 implement  4m 47s │ ⚙ npm test                        2m 10s
+  #228 implement 23m 02s │ ⚙ node test/conn.test.mjs   ⚠  19m 40s
+  ```
+- **Long steps:** a step that runs for 2 minutes leaves a yellow line in the log, and again every 5 minutes while it runs, on a terminal and in a file alike: `#228 │   implement · ⏳ 2m on: ⚙ node test/conn.test.mjs`.
+- **Stopping one session:** press `k`, type the issue number, Enter (Esc cancels). The factory kills that session and everything it started; the run stops with `stopped by you`, and other issues go on. While the footer can show, the terminal is in raw mode: Ctrl-C still works as below, and the terminal goes back to normal on exit.
 
 ## When it stops (`agent:needs-human`)
 | The comment says | What to do |
@@ -175,6 +183,7 @@ flowchart TD
 | commits must not carry attribution lines / the branch adds what looks like a secret | An agent added a co-author or similar trailer, or an API key, token or private key. Reword the commits or remove the secret in the worktree, remove the label. |
 | the worktree's .git link / the clone's git config was changed | A session tried to change where git looks or what it runs. The factory stops entirely. Read the session log, fix or delete `runs/<target>/repo`, then start again. `runs/<target>/upstream.git` is the factory's own clone; no agent can write it. |
 | **Factory did not start:** issue text was edited / issue title was changed after it was approved | An issue someone else opened was edited after you labelled it (by anyone, you included), or someone else renamed it, so the factory did not run it. Re-read it, remove the label to approve it again. |
+| stopped by you | You pressed `k` in the footer and stopped the session. The worktree is kept as it was. Remove the label to start it again. |
 | timed out / max_turns / usage limit / spent its budget | Remove the label when you want it to continue. A budget stop comes from `maxBudgetUsd`. After a usage limit, `npm run start:local <target>` goes on with a local model. |
 
 Nothing is ever retried on its own. In the terminal, a stop is a ⏸ `parked:` line.
