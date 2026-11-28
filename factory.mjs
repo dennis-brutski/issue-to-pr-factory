@@ -15,6 +15,7 @@ import { recover, tick, cleanup, acquireLock, preflight, pollLine } from './lib/
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
+import { terminalLog } from './lib/live.mjs';
 /** @import { Config } from './lib/settings.mjs' */
 
 const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { icon, tone } = look(msg); console.error(paint(`${icon} ${msg}`, tone, process.stderr)); };
@@ -27,11 +28,16 @@ try { args = parseFactoryArgs(process.argv.slice(2)); cfg = await loadSettings(a
 const root = cfg.runDir;
 const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // checks the clone before each git command
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: cfg.pollSec });
-const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) console.log(line); };
+// The running sessions' stop functions (lib/stages.mjs), for `k` in the footer.
+const stoppers = new Map();
+// On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
+const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stoppers, onInterrupt: process.emit.bind(process, 'SIGINT') });
+process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
+const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit,
+const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers,
   planUsage: () => planUsage({ url: cfg.planUsageUrl }) };
 
 let release;
@@ -84,8 +90,10 @@ try {
   await Promise.all(running.values());
   log('stopped');
 } catch (e) {
+  out.close();
   cannotRun(e.message);
   process.exitCode = 1;
 } finally {
+  out.close();
   release();
 }
