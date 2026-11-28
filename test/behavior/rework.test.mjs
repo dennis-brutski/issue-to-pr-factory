@@ -16,7 +16,7 @@ test('failing checks park with the output and push nothing', async () => {
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     const park = factoryComments(w, n).at(-1).body;
-    assert.match(park, /npm test/);
+    assert.match(park, /`node --test` failed/);
     assert.match(park, /boom/);
     assert.equal(w.branch(`factory/issue-${n}`), null);
     assert.equal(w.pr(), undefined);

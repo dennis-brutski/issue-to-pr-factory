@@ -19,8 +19,6 @@ const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 const SEED = {
   'package.json': JSON.stringify({ name: 'demo', version: '1.0.0', private: true, type: 'module', scripts: {
     test: 'node --test', e2e: 'node -e ""',
-    // npm ci runs this, so node_modules appearing proves setup ran (a project without dependencies gets none otherwise).
-    prepare: "node -e \"require('fs').mkdirSync('node_modules', { recursive: true })\"",
   } }, null, 2) + '\n',
   'package-lock.json': JSON.stringify({ name: 'demo', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'demo', version: '1.0.0' } } }, null, 2) + '\n',
   '.gitignore': 'node_modules/\n',
@@ -50,6 +48,10 @@ function builtOrigin(seed) {
   return dir;
 }
 
+// The fake project sets up and checks with node itself: npm would only add its own node processes.
+// Setup makes node_modules, so a test can see whether setup ran.
+const SETUP = [['node', ['-e', "require('fs').mkdirSync('node_modules', { recursive: true })"]]];
+
 /** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string }} [opts] */
 export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) {
   const dir = tempDir('factory-world-');
@@ -64,7 +66,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) 
   const runDir = join(dir, 'run');
   // The factory's Claude login folder: empty, so behaviour tests never use the real login or reach the network.
   const claudeConfig = join(dir, 'claude-config'); mkdirSync(claudeConfig);
-  writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: [['npm', ['ci']]], checks: [['npm', ['test']]], setupWrite: ['{runDir}/npm-cache'], env: { npm_config_cache: '{runDir}/npm-cache', FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, ...settings })};\n`);
+  writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: SETUP, checks: [['node', ['--test']]], env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, ...settings })};\n`);
 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
   // Same lock and atomic write as the fake gh, which may be writing at the same moment.
@@ -128,8 +130,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo' } = {}) 
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
       const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig,
-          npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' },
+          CLAUDE_CONFIG_DIR: claudeConfig },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';

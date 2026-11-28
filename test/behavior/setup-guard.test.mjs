@@ -17,7 +17,7 @@ test('a branch that changed a protected file in an earlier run parks before setu
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the first park');
     assert.match(factoryComments(w, n).at(-1).body, /Ran out of ideas/);
 
-    // npm ci's prepare script makes node_modules: gone now, it shows whether setup runs again.
+    // The world's setup makes node_modules: gone now, it shows whether setup runs again.
     const dir = join(w.runDir, 'worktrees', `issue-${n}`);
     assert.ok(existsSync(join(dir, 'node_modules')), 'setup ran in run 1');
     rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
