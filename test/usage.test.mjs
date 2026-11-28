@@ -110,3 +110,13 @@ test('planLine gives nothing for plan usage with no known window', () => {
   assert.equal(planLine({}), '');
   assert.equal(planLine({ fiveHourResetsAt: Date.parse('2026-11-24T14:30:00Z') }), '');
 });
+
+test('usageOf reads the result line at the end of a stream log', () => {
+  const events = [{ type: 'system', subtype: 'init' }, { type: 'assistant', message: { content: [] } }].map((e) => JSON.stringify(e));
+  assert.equal(usageOf(`${events.join('\n')}\n${real}\n\n--- stderr ---\nwarning\n`).turns, 4);
+});
+
+test('usageOf is null for a stream without a result line (killed, timed out)', () => {
+  const events = [{ type: 'system', subtype: 'init' }, { type: 'assistant', message: { content: [] } }].map((e) => JSON.stringify(e));
+  assert.equal(usageOf(`${events.join('\n')}\n--- stderr ---\n`), null);
+});

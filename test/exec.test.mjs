@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../lib/exec.mjs';
 
+/** @type {(code: string) => [string, string[]]} */
 const node = (code) => [process.execPath, ['-e', code]];
 
 test('onLine gets each stdout line as it arrives, and stdout is still whole', async () => {
