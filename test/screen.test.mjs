@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
-import { screen } from '../lib/screen.mjs';
+import { screen, cells, fit } from '../lib/screen.mjs';
 
 const ESC = '\u001b[';
 const T = '12:00:00';
@@ -632,3 +632,119 @@ test('other parked stops get no write-up link', () => noColour(() => {
   assert.equal(show(T, '#41 explore parked: The worktree has changes.'), `${T}  #41 │ ⏸ explore parked: The worktree has changes.`);
   assert.equal(show(T, `#41 implement parked: ${DECISION}`), `${T}  #41 │ ⏸ implement parked: ${DECISION}`);
 }));
+
+describe('live steps', () => {
+  const MIN = 60_000;
+
+  test('step lines are never printed, on a terminal or off it', () => noColour(() => {
+    for (const columns of [undefined, 100]) {
+      const { show } = setup({ columns });
+      assert.equal(show(T, '#228 implement step: ⚙ node test/conn.test.mjs'), null);
+    }
+  }));
+
+  test('a long-step line is shown like a session line, in yellow', () => noColour(() => {
+    assert.equal(setup().show(T, '#228 implement · ⏳ 2m on: ⚙ node x'), `${T}  #228 │ implement  · ⏳ 2m on: ⚙ node x`);
+    assert.equal(setup({ columns: 100 }).show(T, '#228 implement · ⏳ 2m on: ⚙ node x'), `${T}  #228 │   implement  · ⏳ 2m on: ⚙ node x`);
+    withColour(() => assert.match(setup({ columns: 100 }).show(T, '#228 implement · ⏳ 7m on: ⚙ node x'), /\u001b\[33m {2}implement {2}· ⏳ 7m on/));
+  }));
+
+  test('the footer shows each running session with its time, its step and the step\'s time', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#221 implement session started');
+    clock.set(4 * MIN + 47_000 - 130_000);
+    show(T, '#221 implement step: ⚙ npm test');
+    clock.set(4 * MIN + 47_000);
+    const [row] = show.footer();
+    assert.match(row, /^#221 implement {2}4m 47s │ ⚙ npm test +⚠ {2}2m 10s$/);
+    assert.ok([...row].length <= 79, row);
+  }));
+
+  test('the warning shows from 2 minutes on one step, not before', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 gate session started');
+    show(T, '#9 gate step: 🧠 thinking');
+    clock.set(2 * MIN - 1000);
+    assert.doesNotMatch(show.footer()[0], /⚠/);
+    assert.match(show.footer()[0], / 1m 59s$/);
+    clock.set(2 * MIN);
+    assert.match(show.footer()[0], /⚠ {2}2m 00s$/);
+    withColour(() => {
+      const s = setup({ columns: 80 });
+      s.show(T, '#9 gate session started'); s.show(T, '#9 gate step: 🧠 thinking');
+      s.clock.set(3 * MIN);
+      assert.match(s.show.footer()[0], /\u001b\[33m⚠ {2}3m 00s\u001b\[39m$/);
+    });
+  }));
+
+  test('a session without a step yet shows only its time', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 gate session started');
+    clock.set(35_000);
+    assert.equal(show.footer()[0], '#9  gate          35s │ ');
+  }));
+
+  test('the footer is sorted by issue number and loses a session when it ends or its run stops', () => noColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#228 implement session started');
+    show(T, '#3 gate session started');
+    show(T, '#41 review session started');
+    assert.deepEqual(show.footer().map((r) => r.split(' ')[0]), ['#3', '#41', '#228']);
+    show(T, '#3 gate session ended · 2 turns');
+    show(T, '#228 implement parked: The implement step failed: timed out after 45 min');
+    assert.deepEqual(show.footer().map((r) => r.split(' ')[0]), ['#41']);
+    show(T, '#41 review done: ok');
+    assert.deepEqual(show.footer(), []);
+  }));
+
+  test('every footer line fits the terminal, however narrow', () => noColour(() => {
+    for (const columns of [12, 30, 50, 80]) {
+      const { show, clock } = setup({ columns });
+      show(T, '#228 implement session started');
+      show(T, `#228 implement step: ⚙ ${'x'.repeat(200)}`);
+      show(T, '#229 implement session started');
+      show(T, '#229 implement step: 📖 文字文字文字文字文字文字文字文字文字文字文字文字文字文字');
+      clock.set(20 * MIN);
+      for (const row of show.footer()) assert.ok(cells(row) <= columns - 1, `${columns}: ${row}`);
+    }
+  }));
+
+  test('the footer uses the width it is given, so a resize takes effect on the next draw', () => noColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#9 gate session started');
+    show(T, `#9 gate step: ⚙ ${'x'.repeat(200)}`);
+    assert.ok(cells(show.footer(40)[0]) <= 39);
+    assert.ok(cells(show.footer(120)[0]) > 100);
+  }));
+
+  test('off a terminal there is no footer', () => noColour(() => {
+    const { show } = setup();
+    show(T, '#9 gate session started');
+    show(T, '#9 gate step: ⚙ npm test');
+    assert.deepEqual(show.footer(), []);
+  }));
+
+  test('the footer tints the issue tag as the log does', () => withColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#9 gate session started');
+    const tag = show(T, '#9 gate session ended').match(/^.*?(\u001b\[\d+m#9 *\u001b\[\d+m)/)[1];
+    show(T, '#9 gate session started');
+    assert.ok(show.footer()[0].startsWith(tag), JSON.stringify(show.footer()[0]));
+  }));
+
+  test('cells counts wide characters as two columns', () => {
+    assert.equal(cells('ab'), 2);
+    assert.equal(cells('文字'), 4);
+    assert.equal(cells('📖 x'), 4);
+    assert.equal(cells('⏳'), 2);
+    assert.equal(cells('⚙️'), 1);
+    assert.equal(cells(`${ESC}33mab${ESC}39m`), 2, 'escape codes take no room');
+  });
+
+  test('fit cuts text to a width in columns, with an ellipsis', () => {
+    assert.equal(fit('abcdef', 4), 'abc…');
+    assert.equal(fit('abc', 4), 'abc');
+    assert.equal(fit('文字文字', 5), '文字…');
+    assert.equal(fit('abc', 0), '');
+  });
+});
