@@ -209,3 +209,27 @@ describe('explore write-up section', () => {
     assert.equal(read('prompts/implement.md').split('\n')[0], '<!-- session: implement -->');
   });
 });
+
+// Full test runs are slow: the review leaves them to the factory, and the code sessions run them once, at the end.
+describe('when sessions run the tests', () => {
+  const vars = { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', findings: 'F', baseSha: 'b'.repeat(40) };
+  const cfg = { checks: [['npm', ['test']]] };
+
+  test('the review prompt says not to run the full suite or the checks', () => {
+    const p = renderPrompt('review', vars, cfg);
+    assert.match(p, /Do not run the full test suite or the checks; the factory runs them after the review/);
+  });
+  test('the review judges whether a test would fail without the change by reading it', () => {
+    assert.match(renderPrompt('review', vars, cfg), /by reading the test and the diff/);
+  });
+  test('the review runs at most the test files the branch adds or changes, one at a time', () => {
+    assert.match(renderPrompt('review', vars, cfg), /only the test files the branch adds or changes, one at a time/);
+  });
+  for (const name of ['implement', 'fix', 'rework', 'merge']) {
+    test(`${name} runs only the test files concerned while working, and the full checks once at the end`, () => {
+      const p = renderPrompt(name, vars, cfg);
+      assert.match(p, /While you work, run only the test files concerned\./, name);
+      assert.match(p, /Run these checks once, at the end, before you report `complete`; all must pass:\n- `npm test`/, name);
+    });
+  }
+});
