@@ -168,6 +168,52 @@ describe('protected files and tests', () => {
     assert.match(r.park, /did not run setup with network/);
   });
 
+  // ADR 0010: an approval covers the protected paths the branch changes, not what the base merge brings.
+  describe('an approval across a base merge', () => {
+    let seed;
+    beforeEach(async () => {
+      seed = join(tempDir('factory-verify-seed-'), 'seed');
+      await run('git', ['clone', '-q', (await git(dir, 'remote', 'get-url', 'origin')), seed]);
+    });
+    const onBase = async (files) => { await commit(seed, files, 'on base'); await git(seed, 'push', '-q', 'origin', 'HEAD:master'); };
+    const mergeBase = async () => { await git(dir, 'fetch', '-q', 'origin'); await git(dir, 'merge', '-q', '--no-edit', 'origin/master'); };
+
+    test('before setup, an approval still holds after a base merge that changes a protected file the branch does not change', async () => {
+      const approved = await commit(dir, { 'lib/brakes.mjs': 'loose\n' });
+      await onBase({ 'smoke/y.mjs': 'y\n' });
+      await mergeBase();
+      assert.deepEqual(await verifyBranch(ws, cfg, dir, { before: 'setup', approvals: [approved] }), { park: null, flags: [] });
+    });
+
+    test('before setup, an approval does not hold after a base merge that changes a protected file the branch also changes', async () => {
+      const approved = await commit(dir, { 'smoke/y.mjs': 'branch\n' });
+      await onBase({ 'smoke/y.mjs': 'base\n', 'smoke/z.mjs': 'base\n' });
+      await git(dir, 'fetch', '-q', 'origin');
+      await run('git', ['-C', dir, ...ID, 'merge', '-q', '--no-edit', 'origin/master']);
+      await commit(dir, { 'smoke/y.mjs': 'merged\n' }, 'merge base');
+      const r = await verifyBranch(ws, cfg, dir, { before: 'setup', approvals: [approved] });
+      assert.match(r.park, /^The branch changes protected files, so the factory did not run setup with network on it:\n- protected file changed: smoke\/y\.mjs\n/);
+    });
+
+    test('before setup, an approval does not hold when the branch adds another protected file after it', async () => {
+      const approved = await commit(dir, { 'lib/brakes.mjs': 'loose\n' });
+      await onBase({ 'smoke/y.mjs': 'y\n' });
+      await mergeBase();
+      await commit(dir, { 'smoke/x.mjs': 'x\n' });
+      const r = await verifyBranch(ws, cfg, dir, { before: 'setup', approvals: [approved] });
+      assert.match(r.park, /did not run setup with network/);
+    });
+
+    test('before setup, a protected file renamed after the approval parks', async () => {
+      const approved = await commit(dir, { 'lib/brakes.mjs': 'brakes\nloose\n' });
+      await onBase({ 'smoke/y.mjs': 'y\n' });
+      await mergeBase();
+      await git(dir, 'mv', 'lib/brakes.mjs', 'lib/moved.mjs'); await git(dir, 'commit', '-q', '-m', 'Rename brakes');
+      const r = await verifyBranch(ws, cfg, dir, { before: 'setup', approvals: [approved] });
+      assert.match(r.park, /^The branch changes protected files, so the factory did not run setup with network on it:\n- protected file changed: lib\/brakes\.mjs\n/);
+    });
+  });
+
   test('a protected path is flagged, not parked', async () => {
     await commit(dir, { 'smoke/x.mjs': 'x' });
     assert.deepEqual(await verifyBranch(ws, cfg, dir), { park: null, flags: ['protected file changed: smoke/x.mjs'] });
