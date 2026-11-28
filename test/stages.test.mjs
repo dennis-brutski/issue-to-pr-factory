@@ -2419,8 +2419,8 @@ describe('live steps and stopping by hand', () => {
     const started = new Promise((r) => { reached = r; });
     const runAgent = (a) => new Promise((resolve) => {
       finish = (r = result) => resolve(r);
+      reached(a); // first: on code without onStep the test fails at once instead of waiting forever
       a.onStep('⚙ node test/conn.test.mjs');
-      reached(a);
     });
     return { runAgent, started, finish: (r) => finish(r) };
   }
