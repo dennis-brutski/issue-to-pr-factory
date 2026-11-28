@@ -1,6 +1,6 @@
 # 7. The owner may approve setup for one commit that changes protected files
 
-Date: 2026-11-26 · Status: accepted · Adds to [ADR 0004](0004-issues-may-list-protected-files-as-a-draft.md)
+Date: 2026-11-26 · Status: accepted · Adds to [ADR 0004](0004-issues-may-list-protected-files-as-a-draft.md) · Partly replaced by [ADR 0010](0010-an-approval-ignores-protected-changes-from-the-base.md)
 
 ## Context
 
