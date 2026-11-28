@@ -21,7 +21,9 @@ export const config = {
   confidenceThreshold: 70,
   maxTurns: 150,
   turns: { gate: 30, review: 60, explore: 80, implement: 80 }, // turns per session type; a type not listed gets maxTurns
-  sessionTimeoutMin: 45,
+  commandMaxMin: 20, // the longest time limit an agent may ask for on one command (Claude Code's BASH_MAX_TIMEOUT_MS)
+  sessionIdleMin: 25, // a session with no new step for this long is stopped; must be above commandMaxMin, since a running command shows no step
+  sessionTimeoutMin: 120, // the outer ceiling for a session that keeps stepping
   maxBudgetUsd: null, // per agent session, Claude Code's estimate; null = no cap. Set yours in local.mjs
   checkTimeoutMin: 15,
   model: 'opus', // explicit: agents ignore ~/.claude/settings.json, and the CLI default (Fable) needs usage credits on Pro

@@ -347,3 +347,90 @@ process.stdin.resume(); process.stdin.on('end', () => { console.log(${JSON.strin
     process.env.PATH = saved;
   }
 });
+
+// A fake claude in its own folder, first on PATH while fn runs. script: the body of a node program.
+async function withFakeClaude(prefix, script, fn) {
+  const { writeFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const bin = tempDir(prefix);
+  writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node\n${script}\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = { ...process.env };
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  try { return await fn(bin); } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+}
+const DONE = "console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} }))";
+
+async function sessionEnv(cfg) {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { runAgent } = await import('../lib/agent.mjs');
+  return withFakeClaude('cmd-max-claude-', `require('fs').writeFileSync(require('path').join(__dirname, 'env.json'), JSON.stringify(process.env));
+process.stdin.resume(); process.stdin.on('end', () => ${DONE});`, async (bin) => {
+    process.env.BASH_DEFAULT_TIMEOUT_MS = '1000';
+    const r = await runAgent({ cwd: bin, prompt: 'p', schema: { type: 'object' }, cfg, port: 4201 });
+    assert.equal(r.ok, true, r.reason);
+    return JSON.parse(readFileSync(join(bin, 'env.json'), 'utf8'));
+  });
+}
+
+test('runAgent gives the session the command ceiling in milliseconds, and no default command limit', async () => {
+  const env = await sessionEnv(config);
+  assert.equal(env.BASH_MAX_TIMEOUT_MS, String(config.commandMaxMin * 60_000));
+  assert.equal(env.BASH_DEFAULT_TIMEOUT_MS, undefined);
+});
+
+test('a target\'s own command ceiling wins', async () =>
+  assert.equal((await sessionEnv({ ...config, commandMaxMin: 45 })).BASH_MAX_TIMEOUT_MS, '2700000'));
+
+test('the default limits: 20 min per command, 25 min without a new step, 120 min per session', () => {
+  assert.equal(config.commandMaxMin, 20);
+  assert.equal(config.sessionIdleMin, 25);
+  assert.equal(config.sessionTimeoutMin, 120);
+});
+
+// A fake session: init, then `steps` npm test calls `everyMs` apart; then it either ends or waits.
+const stepping = (steps, everyMs, end) => `const say = (e) => console.log(JSON.stringify(e));
+say({ type: 'system', subtype: 'init', session_id: 's1' });
+let n = 0;
+const t = setInterval(() => {
+  say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } });
+  if (++n < ${steps}) return;
+  clearInterval(t);
+  ${end}
+}, ${everyMs});`;
+const hang = `const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  require('fs').writeFileSync(require('path').join(__dirname, 'grandchild'), String(c.pid)); setTimeout(() => {}, 60000);`;
+
+async function session(script, limits) {
+  const { runAgent } = await import('../lib/agent.mjs');
+  return withFakeClaude('idle-claude-', script, async (bin) =>
+    ({ bin, r: await runAgent({ cwd: bin, prompt: 'p', schema: { type: 'object' }, cfg: { ...config, ...limits }, port: 4201 }) }));
+}
+
+test('a session that keeps stepping runs past sessionIdleMin', async () => {
+  const { r } = await session(stepping(10, 100, DONE), { sessionIdleMin: 0.005, sessionTimeoutMin: 1 }); // 300 ms idle, 1 s of steps
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('a session with no new step for sessionIdleMin is stopped, its process group killed, and the reason names the limit and the last step', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { bin, r } = await session(stepping(2, 50, hang), { sessionIdleMin: 0.005, sessionTimeoutMin: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'no new step for 0.005 min (last: ⚙ npm test)');
+  await new Promise((res) => setTimeout(res, 100));
+  assert.throws(() => process.kill(Number(readFileSync(join(bin, 'grandchild'), 'utf8')), 0), /ESRCH/, 'the grandchild is gone too');
+});
+
+test('sessionTimeoutMin still stops a session that keeps stepping, with its own reason', async () => {
+  const { r } = await session(stepping(1e6, 50, ''), { sessionIdleMin: 0.005, sessionTimeoutMin: 0.01 }); // 600 ms in all
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'timed out after 0.01 min');
+});
+
+test('interpret: an idle session without any step says so', () =>
+  assert.equal(interpret({ code: null, stdout: '', stderr: '', timedOut: false, idle: true }, 120, { idleMin: 25 }).reason, 'no new step for 25 min'));
