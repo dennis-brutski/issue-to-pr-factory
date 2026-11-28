@@ -200,7 +200,7 @@ test('a target without runtimeRead or sandboxRead builds its read list without t
   // Spreading a missing list throws before bwrap starts; whether bwrap itself works here does not matter.
   const dir = tempDir('confine-');
   const r = await runConfined('true', [], { dir, cfg: /** @type {Config} */ ({}), port: 4201, network: false, timeoutMs: 10_000 });
-  assert.deepEqual(Object.keys(r).sort(), ['code', 'stderr', 'stdout', 'timedOut']);
+  assert.deepEqual(Object.keys(r).sort(), ['code', 'stderr', 'stdout', 'stopped', 'timedOut']);
 });
 
 // Setup with setupHosts: no network of its own, only the factory's proxy through a bridge (ADR 0008).
