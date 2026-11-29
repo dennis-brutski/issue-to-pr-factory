@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { render, parse, addTestChanges } from '../lib/pr-body.mjs';
+import { render, parse, addTestChanges, fit } from '../lib/pr-body.mjs';
 
 const one = { file: 'test/a.test.js', test: 'a', reason: 'renamed' };
 const two = { file: 'test/b.test.js', test: 'b', reason: 'removed with the old flag' };
@@ -138,5 +138,36 @@ describe('addTestChanges', () => {
     const body = render({ ...parts, warnings: ['w'], testsThatChange: ['test/a.test.js'], notes: ['n'], testChanges: [one] });
     assert.equal(addTestChanges(body, [two]), render({ ...parts, warnings: ['w'], testsThatChange: ['test/a.test.js'], notes: ['n'], testChanges: [one, two] }));
     assert.deepEqual(parse(addTestChanges(body, [two])), parse(body));
+  });
+});
+
+describe('fit', () => {
+  test('a body within the limit is left as it is', () => {
+    const body = render(parts);
+    assert.equal(fit(body, 1000), body);
+  });
+
+  test('an overlong summary is cut, and what the factory reads back survives', () => {
+    const body = render({ ...parts, testsThatChange: ['test/a.test.js'], summary: 'x'.repeat(5000) });
+    const cut = fit(body, 1000);
+    assert.ok(cut.length <= 1000, `${cut.length} characters`);
+    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'] });
+    assert.ok(cut.endsWith('## Checks\n\n✅ `npm test`\n\nAll passed.\n\n---\n🏭 Built by the factory'));
+    assert.match(cut, /Cut here: the text was too long/);
+  });
+
+  test('a summary cut inside a code block closes the block, so the checks are not shown as code', () => {
+    const cut = fit(render({ ...parts, summary: `\`\`\`\n${'z'.repeat(5000)}\n\`\`\`` }), 1000);
+    assert.ok(cut.length <= 1000, `${cut.length} characters`);
+    assert.equal((cut.slice(0, cut.indexOf('## Checks')).match(/```/g) ?? []).length % 2, 0);
+  });
+
+  test('overlong warnings above "Closes" are cut too, and stay quoted', () => {
+    const body = render({ ...parts, warnings: ['w'.repeat(5000)], summary: 'y'.repeat(5000) });
+    const cut = fit(body, 1000);
+    assert.ok(cut.length <= 1000, `${cut.length} characters`);
+    assert.equal(parse(cut).issueNumber, 7);
+    for (const line of cut.slice(0, cut.indexOf('\nCloses #7\n')).split('\n').filter(Boolean)) assert.match(line, /^>/);
+    assert.ok(cut.endsWith('---\n🏭 Built by the factory'));
   });
 });
