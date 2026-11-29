@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { run } from '../lib/exec.mjs';
-import { toItems, listPullRequests, listCandidates } from '../lib/github.mjs';
+import { toItems, listPullRequests, listCandidates, listOpenIssues } from '../lib/github.mjs';
 import { config } from '../config.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/graphql-items.json', import.meta.url), 'utf8'));
@@ -129,4 +129,22 @@ test('toItems gives a pull request its url, whether auto-merge is on and its CI 
     [5, null, false, null],
     [6, null, false, null],
   ]);
+});
+
+describe('listOpenIssues', () => {
+  const page = (nodes) => async () => ({ nodes, pageInfo: { hasNextPage: false } });
+  const issue = (number, o = {}) => ({ number, title: `#${number}`, url: `u${number}`, body: '', ...o });
+
+  test('gives each issue its Priority and Effort option names', async () => {
+    const values = { nodes: [{ name: 'High', field: { name: 'Priority' } }, {}, { name: 'Low', field: { name: 'Effort' } },
+      { name: 'Soon', field: { name: 'Other' } }] };
+    const [i] = await listOpenIssues(cfg, page([issue(1, { issueFieldValues: values })]));
+    assert.equal(i.priority, 'High');
+    assert.equal(i.effort, 'Low');
+  });
+
+  test('null for a field without a value, or a repo without the fields', async () => {
+    const issues = await listOpenIssues(cfg, page([issue(1, { issueFieldValues: { nodes: [{ name: 'Urgent', field: { name: 'Priority' } }] } }), issue(2)]));
+    assert.deepEqual(issues.map((i) => [i.priority, i.effort]), [['Urgent', null], [null, null]]);
+  });
 });

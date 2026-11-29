@@ -55,7 +55,16 @@ describe('gh commands', () => {
     assert.deepEqual(issues.map((i) => i.number), [1, 2]);
     assert.deepEqual(issues[0].labels, ['agent:implement']);
     assert.deepEqual(issues[1], { number: 2, title: 'Plain', url: `https://github.com/${cfg.repo}/issues/2`, body: '', labels: [], blockedBy: [],
-      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }] });
+      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }], priority: null, effort: null });
+  });
+  test('listOpenIssues returns the Priority and Effort the issue has', async () => {
+    const s = state();
+    s.items[0].fields = { Priority: 'Urgent', Effort: 'Medium' };
+    s.items.push({ number: 2, kind: 'issue', title: 'Half', body: '', author: 'dennis-brutski', state: 'OPEN', labels: [], labelEvents: [], comments: [],
+      fields: { Effort: 'Low' } });
+    write(s);
+    const issues = await gh.listOpenIssues(cfg);
+    assert.deepEqual(issues.map((i) => [i.number, i.priority, i.effort]), [[1, 'Urgent', 'Medium'], [2, null, 'Low']]);
   });
   test('addLabel, removeLabel and comment change the state', async () => {
     await gh.addLabel(cfg, 1, 'agent:in-progress');

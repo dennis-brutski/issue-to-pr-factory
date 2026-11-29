@@ -274,6 +274,7 @@ The `factory-resolve-stops` Claude Code skill walks you through the stops. It sh
 - It lists the stops with `node stops.mjs [<target> | --current]`, per target, oldest first, with the stop, your answers since and the worktree.
 - For each stop it shows what the issue wants, why the factory stopped, and a proposed reply, hand fix or relabel.
 - Nothing is posted, labelled or committed until you approve that one item (approve / edit / skip). `/factory-approve-issues` ("what can the factory build next") works the same way on the open issues nothing holds back, as `node ready.mjs [<target> | --current]` lists them, and recommends implement, explore, sharpen first, leave or close for each.
+- `/factory-approve-issues` lists the ready issues by GitHub's `Priority` field (Urgent to Low), then `Effort` (Low to High), and first proposes the missing values in one table for you to approve; it never overwrites a value, and a repo without the fields works as before.
 
 ## Files
 - `config.mjs` — shared defaults (see *Settings you change*), labels.

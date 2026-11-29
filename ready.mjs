@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Lists the open issues of each target that are ready for the owner to approve, and the
-// ones held back with why, as JSON for the factory-approve-issues skill.
+// ones held back with why, as JSON for the factory-approve-issues skill. Ready ones come by priority, then effort.
 // node ready.mjs [<target> | --current]
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chooseTargets } from './lib/settings.mjs';
-import { readiness } from './lib/ready.mjs';
+import { readiness, sortReady } from './lib/ready.mjs';
 import { run } from './lib/exec.mjs';
 
-/** @typedef {{ number: number, title: string, url: string }} Ready */
+/** @typedef {{ number: number, title: string, url: string, priority: string | null, effort: string | null }} Ready */
 /** @typedef {{ target: string, repo?: string, ready?: Ready[], skipped?: (Ready & { reason: string })[], error?: string }} Report */
 
 async function reportOf(cfg, gh) {
@@ -17,14 +17,15 @@ async function reportOf(cfg, gh) {
   const ready = [], skipped = [];
   for (const i of issues) {
     const reason = readiness(i, cfg, open);
-    const entry = { number: i.number, title: i.title, url: i.url };
+    const entry = { number: i.number, title: i.title, url: i.url, priority: i.priority, effort: i.effort };
     if (reason) skipped.push({ ...entry, reason }); else ready.push(entry);
   }
-  return { target: cfg.target, repo: cfg.repo, ready, skipped };
+  return { target: cfg.target, repo: cfg.repo, ready: sortReady(ready), skipped };
 }
 
 /**
- * The ready and held-back issues of every target, one named target, or the current folder's target.
+ * The ready and held-back issues of every target, one named target, or the current folder's target,
+ * each with its priority and effort; the ready ones in the order to build them (see sortReady).
  * @param {string[]} argv `[]`, `[<target>]` or `['--current']`
  * @param {{ factoryRoot: string, gh: { listOpenIssues: Function }, remote: () => Promise<string> }} deps
  * @returns {Promise<{ ok: boolean, report: Report[] }>} ok is false when a target could not be read; its entry has `error`
