@@ -65,10 +65,9 @@ describe('review: try to break it', () => {
 const root = join(import.meta.dirname, '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
-test('explore, merge and fix name the skills that fit them', () => {
+test('explore and fix name the skills that fit them', () => {
   const want = {
     explore: ['systematic-debugging'],
-    merge: ['systematic-debugging'],
     fix: ['receiving-code-review'],
   };
   for (const [p, names] of Object.entries(want))
