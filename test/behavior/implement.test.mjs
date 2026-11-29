@@ -1,6 +1,8 @@
 // The factory as a whole program: labelled issues in, pull requests or parks out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { world } from './world.mjs';
 import { gate, clean, implement, polls, factoryComments, settled } from './steps.mjs';
 
@@ -103,6 +105,29 @@ test('agent text in the summary cannot close, notify or fetch, and the pull requ
     assert.doesNotMatch(body, /Fixes #9/);
     assert.doesNotMatch(body, /@someone/);
     assert.doesNotMatch(body, /!\[\]\(/);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('a fork\'s pull request on the same branch name is left alone, and the factory opens its own', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const file = join(w.dir, 'gh.json');
+    const s = JSON.parse(readFileSync(file, 'utf8'));
+    const fork = s.nextNumber++;
+    s.items.push({ number: fork, kind: 'pr', title: 'From a fork', body: 'mine', author: 'mallory', state: 'OPEN', labels: [], labelEvents: [],
+      comments: [], headRefName: `factory/issue-${n}`, headRepo: 'mallory/demo', isDraft: false });
+    writeFileSync(file, JSON.stringify(s));
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    assert.equal(w.item(fork).body, 'mine');
+    const own = w.state().items.filter((i) => i.kind === 'pr' && i.number !== fork);
+    assert.equal(own.length, 1);
+    assert.match(own[0].body, new RegExp(`Closes #${n}`));
+    assert.ok(factoryComments(w, n).some((c) => c.body.includes(`/pull/${own[0].number}`)));
+    assert.ok(!factoryComments(w, n).some((c) => c.body.includes(`/pull/${fork}`)));
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
