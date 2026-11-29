@@ -77,8 +77,8 @@ A repo without the fields (no `Priority` or `Effort` in that list): say once tha
 skip this step for that repo, and go on as before.
 
 Then run `ready.mjs` again (the same command as in step 1), so the issues just rated sort in by their
-new values; the order from step 1 put them last. Show that new ready list with `priority` and
-`effort` on each line, and walk it in that order.
+new values; the order from step 1 put them last. Show that new ready list with
+`priority` and `effort` on each line, and walk it in that order.
 
 ## 3. Read one issue
 
