@@ -170,4 +170,13 @@ describe('fit', () => {
     for (const line of cut.slice(0, cut.indexOf('\nCloses #7\n')).split('\n').filter(Boolean)) assert.match(line, /^>/);
     assert.ok(cut.endsWith('---\n🏭 Built by the factory'));
   });
+
+  test('a body with CRLF line endings, as GitHub\'s web editor leaves it, keeps its footer and what parse reads', () => {
+    const body = render({ ...parts, testsThatChange: ['test/a.test.js'], summary: 'x'.repeat(5000) }).replace(/\n/g, '\r\n');
+    const cut = fit(body, 1000);
+    assert.ok(cut.length <= 1000, `${cut.length} characters`);
+    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'] });
+    assert.ok(cut.endsWith('## Checks\r\n\r\n✅ `npm test`\r\n\r\nAll passed.\r\n\r\n---\r\n🏭 Built by the factory'));
+    assert.match(cut, /Cut here: the text was too long/);
+  });
 });
