@@ -597,6 +597,7 @@ test('an implement run parks as before when the left work could not be kept (a h
   assert.equal(r.outcome, 'parked');
   assert.equal(d.agentCalls.length, 0);
   assert.match(d.comments[0], /uncommitted changes/);
+  assert.match(d.comments[0], /worktrees\/issue-1/);
 });
 test('a branch that already changes a protected file parks before setup, in every stage', async () => {
   /** @type {[typeof issue, string][]} */
