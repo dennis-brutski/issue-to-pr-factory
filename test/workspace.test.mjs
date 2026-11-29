@@ -285,6 +285,15 @@ describe('worktrees and branches', () => {
     assert.equal(await ws.mergeResolved(dir), true);
     assert.equal((await ws.headInfo(dir)).sha, before);
   });
+  test('keepLeftovers leaves a half-done merge alone: it would commit its conflict markers', async () => {
+    const { dir } = await ws.ensureWorktree(root, 7, 'master'); await commitFile(dir, 'a.txt', 'mine\n');
+    const before = (await ws.headInfo(dir)).sha;
+    await commitFile(seed, 'a.txt', 'theirs\n'); await git(seed, 'push', '-q', 'origin', 'master');
+    assert.equal(await ws.mergeBase(dir, 'master'), 'conflict');
+    assert.equal(await ws.keepLeftovers(dir), null);
+    assert.equal((await ws.headInfo(dir)).sha, before);
+    assert.equal(await ws.mergeResolved(dir), false);
+  });
 });
 
 // preparePush puts a worktree whose HEAD an agent detached back on its branch, but only when HEAD builds on it.
@@ -348,6 +357,28 @@ describe('preparing the push', () => {
     assert.deepEqual(await ws.preparePush(dir, 'factory/issue-7'), { sha: await git(dir, 'rev-parse', 'HEAD'), reattached: false });
     assert.ok(!existsSync(join(dir, '.bashrc')));
     assert.ok(!existsSync(join(dir, 'sub/.claude')));
+  });
+
+  test('keepLeftovers commits a changed and a new file as one commit, without sandbox placeholders', async () => {
+    const { dir } = await ws.ensureWorktree(root, 7, 'master');
+    const before = await git(dir, 'rev-parse', 'HEAD');
+    writeFileSync(join(dir, 'a.txt'), 'changed');
+    writeFileSync(join(dir, 'new.txt'), 'new');
+    writeFileSync(join(dir, '.bashrc'), ''); chmodSync(join(dir, '.bashrc'), 0o444);
+    const sha = await ws.keepLeftovers(dir);
+    assert.equal(sha, await git(dir, 'rev-parse', 'HEAD'));
+    assert.equal(await git(dir, 'rev-parse', 'HEAD~1'), before);
+    assert.equal(await git(dir, 'log', '-1', '--format=%B'), 'Keep work left by a stopped run');
+    assert.deepEqual((await git(dir, 'show', '--name-only', '--format=', 'HEAD')).split('\n').sort(), ['a.txt', 'new.txt']);
+    assert.equal(await ws.isClean(dir), true);
+  });
+
+  test('keepLeftovers on a clean tree makes no commit and returns null', async () => {
+    const { dir } = await ws.ensureWorktree(root, 7, 'master');
+    const before = await git(dir, 'rev-parse', 'HEAD');
+    writeFileSync(join(dir, '.bashrc'), ''); chmodSync(join(dir, '.bashrc'), 0o444); // only a leftover: nothing to keep
+    assert.equal(await ws.keepLeftovers(dir), null);
+    assert.equal(await git(dir, 'rev-parse', 'HEAD'), before);
   });
 });
 
@@ -530,6 +561,14 @@ describe('handle guard', () => {
       ['removeWorktree', () => h.removeWorktree(7)], ['ensureClone', () => h.ensureClone()], ['checkClone', () => h.checkClone()]];
     for (const [name, call] of calls)
       await assert.rejects(call, /credential\.helper/, name);
+  });
+
+  test('planted clone config stops keepLeftovers before it commits', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    writeFileSync(join(dir, 'loose.txt'), 'left');
+    await plant();
+    await assert.rejects(() => h.keepLeftovers(dir), /credential\.helper/);
   });
 
   test('config planted after againstBase stops each read of its view', async () => {
