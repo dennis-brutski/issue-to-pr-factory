@@ -107,6 +107,33 @@ describe('gh commands', () => {
     const s = state(); s.items.find((i) => i.number === 2).state = 'MERGED'; write(s);
     assert.equal(await gh.isFinished(cfg, 1), true);
   });
+  test('findPullRequest ignores a pull request from a fork on the same branch name', async () => {
+    const s = state();
+    s.items.push({ number: 2, kind: 'pr', title: 't', body: 'b', author: 'mallory', state: 'OPEN', labels: [], labelEvents: [],
+      comments: [], headRefName: 'factory/issue-1', headRepo: 'mallory/demo', isDraft: false });
+    s.nextNumber = 3; write(s);
+    assert.equal(await gh.findPullRequest(cfg, 'factory/issue-1'), null);
+    await gh.openPullRequest(cfg, { branch: 'factory/issue-1', title: 't', body: 'b', draft: false });
+    assert.equal((await gh.findPullRequest(cfg, 'factory/issue-1')).number, 3);
+  });
+  test('isFinished is not true for a fork\'s closed pull request on the same branch name', async () => {
+    const s = state();
+    s.items.push({ number: 2, kind: 'pr', title: 't', body: 'b', author: 'mallory', state: 'CLOSED', labels: [], labelEvents: [],
+      comments: [], headRefName: 'factory/issue-1', headRepo: 'mallory/demo' });
+    s.nextNumber = 3; write(s);
+    assert.equal(await gh.isFinished(cfg, 1), false);
+  });
+  test('openPullRequest and updatePullRequestBody cut an overlong body within GitHub\'s limit, footer kept', async () => {
+    const body = `Closes #1\n\n## What changed\n\n${'x'.repeat(70_000)}\n\n## Checks\n\nok\n\n---\n🏭 Built by issue-to-pr-factory abc`;
+    const pr = await gh.openPullRequest(cfg, { branch: 'factory/issue-1', title: 't', body, draft: false });
+    const opened = state().items.find((i) => i.number === pr.number).body;
+    assert.ok(opened.length <= 65_536, `${opened.length} characters`);
+    assert.ok(opened.endsWith('---\n🏭 Built by issue-to-pr-factory abc'));
+    await gh.updatePullRequestBody(cfg, pr.number, body);
+    const updated = state().items.find((i) => i.number === pr.number).body;
+    assert.ok(updated.length <= 65_536, `${updated.length} characters`);
+    assert.ok(updated.endsWith('---\n🏭 Built by issue-to-pr-factory abc'));
+  });
   test('authenticatedLogin returns the login', async () => {
     assert.equal(await gh.authenticatedLogin(), 'dennis-brutski');
   });
