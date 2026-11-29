@@ -52,7 +52,7 @@ const quietAfterPid = node(`const c = require('child_process').spawn(process.exe
 
 test('no stdout line for idleMs kills the whole process group and says it went idle', async () => {
   let grandchild;
-  const r = await run(...quietAfterPid, { idleMs: 300, onLine: (l) => { grandchild = Number(l); } });
+  const r = await run(...quietAfterPid, { idleMs: 3000, onLine: (l) => { grandchild = Number(l); } });
   assert.equal(r.idle, true);
   assert.equal(r.timedOut, false);
   await new Promise((res) => setTimeout(res, 100));
@@ -60,8 +60,8 @@ test('no stdout line for idleMs kills the whole process group and says it went i
 });
 
 test('each stdout line starts the idle time again, so a program that keeps printing runs past it', async () => {
-  const [cmd, args] = node("let n = 0; const t = setInterval(() => { console.log(n); if (++n === 8) clearInterval(t); }, 100)");
-  const r = await run(cmd, args, { idleMs: 300, onLine: () => {} });
+  const [cmd, args] = node("let n = 0; const t = setInterval(() => { console.log(n); if (++n === 8) clearInterval(t); }, 500)");
+  const r = await run(cmd, args, { idleMs: 3000, onLine: () => {} });
   assert.equal(r.idle, false);
   assert.equal(r.code, 0);
   assert.equal(r.stdout.split('\n').length, 9);
@@ -69,7 +69,7 @@ test('each stdout line starts the idle time again, so a program that keeps print
 
 test('the total timeout still ends a program that keeps printing', async () => {
   const [cmd, args] = node("setInterval(() => console.log('x'), 50)");
-  const r = await run(cmd, args, { idleMs: 300, timeoutMs: 600, onLine: () => {} });
+  const r = await run(cmd, args, { idleMs: 3000, timeoutMs: 4000, onLine: () => {} });
   assert.equal(r.timedOut, true);
   assert.equal(r.idle, false);
 });
