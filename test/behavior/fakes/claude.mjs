@@ -1,7 +1,7 @@
 // A fake `claude -p` for behaviour tests. It follows a script (FAKE_CLAUDE_SCRIPT,
 // { "<issue>": [step, …] }, consumed in order), logs every call (FAKE_CLAUDE_LOG,
 // JSON lines) and answers like the real CLI's --output-format json.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmSync, chmodSync, openSync, closeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sessionOf } from './session.mjs';
@@ -18,10 +18,19 @@ const scriptFile = process.env.FAKE_CLAUDE_SCRIPT, logFile = process.env.FAKE_CL
 if (!scriptFile || !logFile) die('FAKE_CLAUDE_SCRIPT and FAKE_CLAUDE_LOG must be set');
 appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null })}\n`);
 
+// One reader and writer at a time: parallel runs share the script file.
+const lock = `${scriptFile}.lock`, deadline = Date.now() + 120_000;
+for (;;) {
+  try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
+    if (e.code !== 'EEXIST' || Date.now() > deadline) die(`cannot lock the script: ${e.message}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
 const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
 const step = (script[issue] ?? []).shift();
+if (step?.session === session) writeFileSync(scriptFile, JSON.stringify(script));
+rmSync(lock);
 if (!step || step.session !== session) die(`expected ${step?.session ?? 'nothing'} for #${issue}, got ${session}`);
-writeFileSync(scriptFile, JSON.stringify(script));
 // The stream the real CLI writes with --output-format stream-json --verbose: an init line, the tool calls, the result line last.
 const event = (e) => process.stdout.write(`${JSON.stringify({ session_id: 'fake', ...e })}\n`);
 event({ type: 'system', subtype: 'init', cwd, tools: ['Bash', 'Read', 'Edit', 'Write'] });
