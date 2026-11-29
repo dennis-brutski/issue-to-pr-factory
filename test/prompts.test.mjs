@@ -68,7 +68,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 test('explore, merge and fix name the skills that fit them', () => {
   const want = {
     explore: ['systematic-debugging'],
-    merge: ['verification-before-completion'],
+    merge: ['systematic-debugging'],
     fix: ['receiving-code-review'],
   };
   for (const [p, names] of Object.entries(want))
@@ -97,12 +97,18 @@ test('explore and merge keep their session marker as the first line', () => {
 
 test('each code prompt names its skills', () => {
   const want = {
-    implement: ['test-driven-development', 'verification-before-completion'],
-    fix: ['systematic-debugging', 'verification-before-completion'],
-    rework: ['receiving-code-review', 'systematic-debugging', 'verification-before-completion'],
+    implement: ['test-driven-development'],
+    fix: ['systematic-debugging'],
+    rework: ['receiving-code-review', 'systematic-debugging'],
   };
   for (const [p, names] of Object.entries(want))
     for (const n of names) assert.match(read(`prompts/${p}.md`), new RegExp(`factory:${n}\\b`), `${p}.md names ${n}`);
+});
+
+// verification-before-completion asks for the full test command, which the factory runs itself.
+test('no code prompt names verification-before-completion', () => {
+  for (const p of ['implement', 'fix', 'rework', 'merge'])
+    assert.doesNotMatch(read(`prompts/${p}.md`), /verification-before-completion/, `${p}.md`);
 });
 
 test('every skill a prompt names is vendored', () => {
@@ -210,7 +216,7 @@ describe('explore write-up section', () => {
   });
 });
 
-// Full test runs are slow: the review leaves them to the factory, and the code sessions run them once, at the end.
+// Full test runs are slow: the review and the code sessions leave them to the factory.
 describe('when sessions run the tests', () => {
   const vars = { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', findings: 'F', baseSha: 'b'.repeat(40) };
   const cfg = { checks: [['npm', ['test']]] };
@@ -226,10 +232,25 @@ describe('when sessions run the tests', () => {
     assert.match(renderPrompt('review', vars, cfg), /only the test files the branch adds or changes, one at a time/);
   });
   for (const name of ['implement', 'fix', 'rework', 'merge']) {
-    test(`${name} runs only the test files concerned while working, and the full checks once at the end`, () => {
+    test(`${name} runs only the test files concerned and leaves the full suite to the factory`, () => {
       const p = renderPrompt(name, vars, cfg);
-      assert.match(p, /While you work, run only the test files concerned\./, name);
-      assert.match(p, /Run these checks once, at the end, before you report `complete`; all must pass:\n- `npm test`/, name);
+      assert.match(p, /Do not run the full test suite or the end-to-end tests\. The factory runs every check after you and sends failures back to you:\n- `npm test`\n/, name);
+      assert.match(p, /Run the test files you added or changed, and those your change affects\./, name);
+      assert.match(p, /This overrides any skill that asks you to run the whole suite\./, name);
+      assert.match(p, /Quick checks of the whole project that take seconds, such as a linter or a type check, are fine\./, name);
+      assert.doesNotMatch(p, /Run these checks once|both test commands pass/, name);
+    });
+    test(`${name} reports complete only when the work is committed and the test files concerned pass`, () => {
+      assert.match(renderPrompt(name, vars, cfg), /`status`: `complete` only if .*committed, and the test files concerned pass\./, name);
     });
   }
+});
+
+// The fix session gets review findings or a failed factory check; its prompt covers both.
+test('the fix prompt says a finding may be a failed check, and what to do then', () => {
+  const p = renderPrompt('fix', vars);
+  assert.match(p, /^# Fix the findings for issue #7$/m);
+  assert.match(p, /A reviewer, or the factory's own check run, found the problems below/);
+  assert.match(p, /When a finding is a failed check, find its cause in the output, fix it, and run that test file again\./);
+  assert.equal(read('prompts/fix.md').split('\n')[0], '<!-- session: fix -->');
 });
