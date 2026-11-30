@@ -2717,7 +2717,9 @@ describe('usage limit', () => {
   });
 
   // A rework or merge stopped at the limit may leave uncommitted work; the retry keeps it as a commit, as implement does.
-  for (const [stage, item, sessions] of [['review', pr(), [work()]], ['merge', { ...pr(), labels: ['agent:merge'] }, []]]) {
+  /** @type {[string, typeof issue, ReturnType<typeof ok>[]][]} */
+  const leftRuns = [['review', pr(), [work()]], ['merge', { ...pr(), labels: ['agent:merge'] }, []]];
+  for (const [stage, item, sessions] of leftRuns) {
     test(`a ${stage} run keeps work a stopped run left as a commit, judges it and pushes it`, async () => {
       let dirty = true;
       const order = [];
