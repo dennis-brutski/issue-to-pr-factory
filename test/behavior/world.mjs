@@ -59,12 +59,19 @@ function builtOrigin(seed) {
 // Setup makes node_modules, so a test can see whether setup ran.
 const SETUP = [['node', ['-e', "require('fs').mkdirSync('node_modules', { recursive: true })"]]];
 
+// A home folder of its own hides ~/.gitconfig, so the git identity is passed on, the real one where there is one.
+const homeEnv = (home, env) => {
+  const get = (k) => { try { return execFileSync('git', ['config', '--global', k], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+  return { HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME || get('user.name') || 'Factory Test', GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL || get('user.email') || 'test@example.invalid' };
+};
+
 // The factory makes its labels on GitHub at every start when they are missing; a world has them
 // already, so a start does not run one fake gh per label. labels: false starts without them.
 const LABELS = [...Object.values(config.triggers), ...Object.values(config.states)];
 
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true } = {}) {
+// home: the factory's home folder (HOME), for held-out tests, which must lie in it; the git identity then comes from the environment.
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home } = {}) {
   const dir = tempDir('factory-world-');
   const origin = join(dir, 'origin.git');
   const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
@@ -141,7 +148,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
       const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig },
+          CLAUDE_CONFIG_DIR: claudeConfig, ...(home && homeEnv(home, env)) },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';
