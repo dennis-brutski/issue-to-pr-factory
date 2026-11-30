@@ -326,7 +326,7 @@ test('held-out checks run in the copy, the normal checks in the worktree', async
   const confined = async (cmd, args, opts) => { calls.push([cmd, opts.dir, opts.source ?? null]); return { code: 0, stdout: '', stderr: '', timedOut: false }; };
   const inCopy = async (dir, fn) => { copies.push(dir); return fn('/tmp/copy-1'); };
   const cfg = { ...config, runDir: '/r', heldOutDir: held, checks: [['npm', ['test']]], heldOutChecks: [['node', ['--test', '{heldOut}/']]] };
-  const r = await runChecks('/w', cfg, 4201, undefined, { confined, inCopy });
+  const r = await runChecks('/w', cfg, 4201, undefined, { confined, inCopy, home: tmpdir() });
   assert.deepEqual(r, { ok: true, failed: null, output: '', heldOut: true });
   assert.deepEqual(copies, ['/w']);
   assert.deepEqual(calls, [['npm', '/w', '/w'], ['node', '/w', '/tmp/copy-1']]);
@@ -348,7 +348,7 @@ const heldOutCfg = (step) => ({ ...config, runDir: join(tempDir('run-'), 'run'),
 test('held-out checks that write ignored and tracked files leave the worktree unchanged', real, async () => {
   const { dir, git } = await repoWithIgnored();
   const step = 'mkdir -p node_modules/.cache/x && cp -r {heldOut} node_modules/.cache/x/ && echo two > a.txt && echo z > node_modules/dep/index.js && echo n > new.txt';
-  const r = await runChecks(dir, heldOutCfg(step), 4201);
+  const r = await runChecks(dir, heldOutCfg(step), 4201, undefined, { home: tmpdir() });
   assert.equal(r.ok, true, r.output);
   assert.equal((await git('status', '--porcelain', '--ignored')).stdout, '!! node_modules/\n');
   assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'one\n');
@@ -357,6 +357,6 @@ test('held-out checks that write ignored and tracked files leave the worktree un
 });
 test("inside the held-out checks the working folder has the worktree's path and the ignored files", real, async () => {
   const { dir } = await repoWithIgnored();
-  const r = await runChecks(dir, heldOutCfg(`test "$(pwd)" = '${dir}' && test -f node_modules/dep/index.js && test -f a.txt`), 4201);
+  const r = await runChecks(dir, heldOutCfg(`test "$(pwd)" = '${dir}' && test -f node_modules/dep/index.js && test -f a.txt`), 4201, undefined, { home: tmpdir() });
   assert.equal(r.ok, true, r.output);
 });

@@ -2319,38 +2319,99 @@ test('without simpleModel every issue gets model', () => {
 describe('held-out checks', () => {
   const config = factoryConfig;
 
+  // base stands in for the home folder: the held-out folder must lie in it.
   function setupDirs(script) {
     const base = tempDir('factory-held-');
     const runDir = join(base, 'run'), dir = join(runDir, 'worktrees', 'issue-1'), held = join(base, 'held');
     mkdirSync(dir, { recursive: true }); mkdirSync(held);
     writeFileSync(join(held, 'check.sh'), script);
-    return { dir, held, cfg: { ...config, runDir, checks: [], heldOutDir: held, heldOutChecks: [['sh', ['{heldOut}/check.sh']]] } };
+    return { dir, held, home: base, cfg: { ...config, runDir, checks: [], heldOutDir: held, heldOutChecks: [['sh', ['{heldOut}/check.sh']]] } };
   }
 
   test('held-out checks run after the checks, with their folder readable', real, async () => {
-    const { dir, cfg } = setupDirs('test -d "$PWD" && echo HELD-RAN && exit 1\n');
-    const r = await runChecks(dir, cfg, 4321);
+    const { dir, cfg, home } = setupDirs('test -d "$PWD" && echo HELD-RAN && exit 1\n');
+    const r = await runChecks(dir, cfg, 4321, undefined, { home });
     assert.equal(r.ok, false); assert.equal(r.heldOut, true); assert.match(r.output, /HELD-RAN/);
   });
 
   test('passing held-out checks pass', real, async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
-    assert.equal((await runChecks(dir, cfg, 4321)).ok, true);
+    const { dir, cfg, home } = setupDirs('exit 0\n');
+    assert.equal((await runChecks(dir, cfg, 4321, undefined, { home })).ok, true);
   });
 
   test('a held-out folder inside the run folder is refused: agents can read it there', async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
-    const r = await runChecks(dir, { ...cfg, heldOutDir: join(cfg.runDir, 'held') }, 4321);
+    const { dir, cfg, home } = setupDirs('exit 0\n');
+    const r = await runChecks(dir, { ...cfg, heldOutDir: join(cfg.runDir, 'held') }, 4321, undefined, { home });
     assert.equal(r.ok, false); assert.equal(r.heldOut, undefined); assert.match(r.output, /inside the run folder/);
   });
 
   test('held-out checks without a held-out folder are refused', async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
+    const { dir, cfg, home } = setupDirs('exit 0\n');
     const { heldOutDir, ...noDir } = cfg;
-    assert.deepEqual(await runChecks(dir, noDir, 4321), {
+    assert.deepEqual(await runChecks(dir, noDir, 4321, undefined, { home }), {
       ok: false, failed: 'held-out checks',
-      output: 'heldOutDir must be set and lie outside the run folder, which agents can read (it is inside the run folder or missing).',
+      output: 'heldOutDir must be set: held-out checks need a folder in the home folder that agents and setup cannot read.',
     });
+  });
+
+  // Where the held-out folder may not be: each place agents, setup or checks can read (ADR 0009).
+  /** @param {Partial<import('../lib/settings.mjs').Config>} over @param {string} [home] */
+  async function refusal(over, home = '/home/u') {
+    let ran = false;
+    const confined = async () => { ran = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; };
+    const cfg = { ...config, runDir: '/home/u/runs/t', runtimeRead: ['~/.nvm'], sandboxRead: [], checks: [], heldOutChecks: [['node', ['--test', '{heldOut}/']]], ...over };
+    const r = await runChecks('/w', cfg, 4321, undefined, { confined, inCopy: (d, fn) => fn('/copy'), home });
+    return { ...r, ran };
+  }
+
+  test('a held-out folder outside the home folder is refused: setup and checks see everything but the home folder', async () => {
+    const r = await refusal({ heldOutDir: '/srv/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /srv/held is outside the home folder, which is all that setup and checks cannot read.' });
+  });
+
+  test('the home folder itself is refused as the held-out folder: the readable folders lie in it', async () => {
+    const r = await refusal({ heldOutDir: '~' });
+    assert.equal(r.ok, false); assert.equal(r.ran, false); assert.match(r.output, /outside the home folder/);
+  });
+
+  test('a held-out folder inside a run folder written with ~ is refused', async () => {
+    const r = await refusal({ runDir: '~/runs/t', heldOutDir: '/home/u/runs/t/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/runs/t/held is inside the run folder (runDir ~/runs/t), which agents can read.' });
+  });
+
+  test('a held-out folder written with ~ inside the run folder is refused', async () => {
+    const r = await refusal({ heldOutDir: '~/runs/t/held' });
+    assert.equal(r.ok, false); assert.equal(r.ran, false); assert.match(r.output, /inside the run folder \(runDir/);
+  });
+
+  test('a held-out folder inside a runtimeRead folder is refused', async () => {
+    const r = await refusal({ heldOutDir: '~/.nvm/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/.nvm/held is inside runtimeRead ~/.nvm, which agents, setup and checks can read.' });
+  });
+
+  test('a held-out folder inside a sandboxRead folder is refused', async () => {
+    const r = await refusal({ sandboxRead: ['/home/u/.cache/x'], heldOutDir: '/home/u/.cache/x/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/.cache/x/held is inside sandboxRead /home/u/.cache/x, which agents, setup and checks can read.' });
+  });
+
+  test("a held-out folder inside the factory's skills folder is refused", async () => {
+    const r = await refusal({ skillsDir: '/home/u/factory/skills', heldOutDir: '/home/u/factory/skills/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/factory/skills/held is inside skillsDir /home/u/factory/skills, which agents can read.' });
+  });
+
+  test('a held-out folder in the home folder outside every readable folder is accepted', async () => {
+    const r = await refusal({ skillsDir: '/home/u/factory/skills', sandboxRead: ['~/.cache/x'], heldOutDir: '~/held-out/t' });
+    assert.deepEqual(r, { ok: true, failed: null, output: '', heldOut: true, ran: true });
+  });
+
+  test('a held-out folder whose name only starts like a readable folder is accepted', async () => {
+    const r = await refusal({ heldOutDir: '/home/u/runs/t-held' });
+    assert.equal(r.ok, true); assert.equal(r.ran, true);
   });
 
   test('agents cannot read the held-out folder', () => {
