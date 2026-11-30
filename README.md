@@ -151,6 +151,8 @@ flowchart TD
   - the review was clean, or it had findings, the fix finished and a second review after the fix was clean (the second review always runs after a fix; its findings start no second fix but go into the pull request body under `## Review findings after the fix`);
   - fewer than 100 lines changed (additions + deletions, as GitHub counts them).
 
+  On the factory's own repository, this rule lives in `lib/auto-merge.mjs`, and the gate and review prompts that decide what is `simple` and what is a clean review live in `lib/prompts.mjs` and `prompts/`. All three are protected files, so a pull request that loosens them is a draft and is never auto-merged by the rule it changes.
+
   `agent:review` and `agent:merge` runs never auto-merge: before they push, they turn auto-merge off on the pull request if it is on (`gh pr merge --disable-auto`), so GitHub never merges a change nobody read. Otherwise the terminal line says which one failed (`not auto-merged: …`), with no comment. If GitHub refuses (auto-merge not allowed in the repo settings, or anything else), a comment says why and asks you to merge it by hand; the run still ends `done`. With required checks, GitHub waits for them.
 
   **When CI fails:** on every poll the factory looks at its own open pull requests (`factory/issue-<n>`) with auto-merge on. When CI on one of them has finished and failed, it turns auto-merge off, comments on the pull request with a link to the failed run, adds `agent:needs-human`, and the terminal shows it as a stop: `CI failed on <url>; auto-merge is off`. It does this once: the next poll sees auto-merge off and leaves the pull request alone. It never starts a fix by itself. Pending or passing CI, and pull requests without auto-merge, are left alone.
