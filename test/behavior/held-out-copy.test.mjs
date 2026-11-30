@@ -14,10 +14,11 @@ const bwrapWorks = (() => { try { execFileSync('bwrap', ['--ro-bind', '/', '/', 
 const real = { skip: bwrapWorks ? false : 'bwrap probe failed on this machine' };
 
 test('held-out checks that copy their tests into an ignored folder and edit a tracked file leave the worktree as it was', real, async () => {
-  const held = tempDir('factory-held-out-');
+  const home = tempDir('factory-home-'), held = join(home, 'held-out');
+  mkdirSync(held);
   writeFileSync(join(held, 'ok.test.mjs'), "import { test } from 'node:test';\ntest('held out', () => {});\n");
   const leak = 'mkdir -p node_modules/.cache/x && cp {heldOut}/ok.test.mjs node_modules/.cache/x/ && echo leaked > src/a.js && echo n > new.txt';
-  const w = await world({ settings: { heldOutDir: held, heldOutChecks: [['sh', ['-c', leak]], ['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
+  const w = await world({ home, settings: { heldOutDir: held, heldOutChecks: [['sh', ['-c', leak]], ['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
