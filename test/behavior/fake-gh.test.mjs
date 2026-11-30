@@ -199,6 +199,13 @@ describe('gh commands', () => {
       [[2, 'pr', 'factory/issue-2', 'CONFLICTING'], [3, 'pr', 'factory/issue-3', 'MERGEABLE']]);
     assert.equal((await gh.listCandidates(cfg)).find((i) => i.number === 3).mergeable, null);
   });
+  test('listCandidates gives a pull request its head commit', async () => {
+    const s = state();
+    s.items.push({ number: 2, kind: 'pr', title: 't', body: 'b', author: 'dennis-brutski', state: 'OPEN', labels: ['agent:review'], labelEvents: [],
+      comments: [], headRefName: 'factory/issue-1', headRepo: 'dennis-brutski/demo', headRefOid: 'c'.repeat(40) });
+    write(s);
+    assert.equal((await gh.listCandidates(cfg)).find((i) => i.number === 2).headSha, 'c'.repeat(40));
+  });
   test('listPullRequests gives each pull request its url, auto-merge and CI result with the failed run', async () => {
     const s = state();
     const pr = (number, o = {}) => ({ number, kind: 'pr', title: 't', body: 'b', author: 'dennis-brutski', state: 'OPEN', labels: [], labelEvents: [],

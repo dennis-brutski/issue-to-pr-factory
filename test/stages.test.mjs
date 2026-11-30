@@ -2765,4 +2765,28 @@ describe('usage limit', () => {
       }
     });
   }
+
+  // A rework session that committed and then hit the limit leaves its commits local, not pushed.
+  // The retry judges and pushes from what GitHub has (the pull request's head), not from the local HEAD.
+  for (const [retry, after] of [['changes nothing more', 'c1'], ['commits again', 'c2']]) {
+    test(`a rework retried after the limit that ${retry} judges and pushes the commits made before it`, async () => {
+      const { d } = limited([hit(), { r: work() }]);
+      let head = 'p0';
+      const runAgent = d.deps.runAgent, heads = ['c1', after]; // the local HEAD after each session
+      d.deps.runAgent = async (a) => { const r = await runAgent(a); head = heads.shift(); return r; };
+      d.deps.ws.headInfo = async () => ({ sha: head });
+      d.deps.ws.preparePush = async () => ({ sha: head, reattached: false });
+      const views = [];
+      d.deps.ws.againstBase = async () => fakeView({ changes: async (since) => { views.push(since ?? null); return [{ status: 'M', path: 'src/state.js' }]; } });
+      const item = { ...pr(), headSha: 'p0' };
+      assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'stopped at the usage limit');
+      assert.deepEqual(d.pushed, []);
+      const r = await runItem(item, 'review', d.deps, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.equal(d.pushedSha, after);
+      assert.ok(views.includes('p0') && !views.includes('c1'), `judged from the pushed head: ${views}`);
+      assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
+    });
+  }
 });

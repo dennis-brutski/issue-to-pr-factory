@@ -63,6 +63,7 @@ try {
       ...(/\bblockedBy\(/.test(query) ? { blockedBy: { nodes: (i.blockedBy ?? []).map((n) => ({ number: n, state: s.items.find((x) => x.number === n)?.state ?? 'OPEN', repository: { nameWithOwner: `${field('owner')[0]}/${field('name')[0]}` } })) } } : {}),
       ...(i.kind === 'pr' ? {
         headRefName: i.headRefName, headRepository: i.headRepo ? { nameWithOwner: i.headRepo } : null,
+        ...(/\bheadRefOid\b/.test(query) ? { headRefOid: i.headRefOid ?? null } : {}),
         reviews: { nodes: [] },
         reviewThreads: { nodes: i.comments.filter((c) => c.path).map((c) => ({ comments: { nodes: [{ author: actor(c.author), body: c.body, path: c.path, createdAt: c.at }] } })) },
         ...(/\bmergeable\b/.test(query) ? { mergeable: i.mergeable ?? 'MERGEABLE' } : {}),

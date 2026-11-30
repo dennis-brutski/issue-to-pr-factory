@@ -21,6 +21,14 @@ test('toItems maps issues and pull requests to the Item shape', () => {
   assert.equal(pr.headRef, 'factory/issue-1');
   assert.equal(pr.headRepo, 'example/web-app');
 });
+test('a pull request carries its head commit as GitHub has it: what was last pushed', () => {
+  const node = (kind, o = {}) => ({ number: kind === 'pr' ? 4 : 1, title: 't', body: 'b', author: { login: 'dennis-brutski' }, ...o });
+  const [issue, pr, unknown] = toItems({ data: { repository: { issues: { nodes: [node('issue')] },
+    pullRequests: { nodes: [node('pr', { headRefName: 'factory/issue-1', headRefOid: 'a'.repeat(40) }), node('pr', { number: 5, headRefName: 'factory/issue-2' })] } } } });
+  assert.equal(pr.headSha, 'a'.repeat(40));
+  assert.equal(unknown.headSha, null);
+  assert.equal(issue.headSha, null);
+});
 test('bodyEditedAt carries lastEditedAt', () =>
   assert.equal(toItems(fixture).find((i) => i.number === 2).bodyEditedAt, '2026-11-02T12:00:00Z'));
 test('review-thread comments are folded into comments, with their file', () => {
