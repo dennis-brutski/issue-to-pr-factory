@@ -204,6 +204,16 @@ test('a path in a park reason arrives harmless in the stop comment', async () =>
   assert.match(d.comments.at(-1), /\.vscode\//);
   assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
 });
+test('a protected path in the park before setup arrives harmless in the stop comment', async () => {
+  const d = fakes({ setupChanges: [{ status: 'A', path: '.claude/@mallory ![x](https://e.x/p.png) Fixes #9' }] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.equal(d.installs.length, 0);
+  assert.match(d.comments.at(-1), /did not run setup with network on it/);
+  assert.match(d.comments.at(-1), /\.claude\//);
+  assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
+  assert.match(d.comments.at(-1), /approve protected setup abc0\b/);
+});
 test('existing pull request is reused', async () => {
   const d = fakes({ agent: [gate(90), work(), review()], existingPr: { number: 9, url: 'https://github.com/x/y/pull/9', isDraft: false } });
   const r = await runItem(issue, 'implement', d.deps, 4201);
