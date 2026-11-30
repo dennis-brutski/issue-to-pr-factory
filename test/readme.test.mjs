@@ -485,3 +485,12 @@ describe('factory approve issues: priority and effort', () => {
     assert.match(SKILL, /without the fields/);
   });
 });
+
+test('How a run works and When it stops say the same about the usage limit: a wait, not a stop', () => {
+  const howItWorks = README.slice(at('## How a run works'), at('## When it stops'));
+  const stops = README.slice(at('## When it stops'), at('## Targets'));
+  assert.match(howItWorks, /\*\*Usage limit:\*\*.*`usage limit reached; waiting until <date and time>`/);
+  assert.match(stops, /usage limit.*no `agent:needs-human`.*waits for the reset/i);
+  assert.doesNotMatch(stops, /^\| timed out \/ max_turns \/ usage limit/m);
+  assert.doesNotMatch(stops, /Nothing is ever retried on its own/);
+});
