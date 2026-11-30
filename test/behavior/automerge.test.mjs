@@ -9,12 +9,12 @@ import { tempDir } from '../fakes/tmp.mjs';
 
 const simpleGate = { session: 'gate', output: { confidence: 90, questions: [], difficulty: 'simple', files: ['src/a.js'] } };
 
-// Auto-merge needs held-out checks; these pass, kept in the factory's home folder, outside the world's run folder.
+// Auto-merge needs held-out checks and testFiles; the held-out checks pass, kept in the factory's home folder, outside the world's run folder.
 function heldOut() {
   const home = tempDir('factory-home-'), dir = join(home, 'held-out');
   mkdirSync(dir);
   writeFileSync(join(dir, 'ok.test.mjs'), "import { test } from 'node:test';\ntest('held out', () => {});\n");
-  return { dir, home, settings: { heldOutDir: dir, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]] } };
+  return { dir, home, settings: { heldOutDir: dir, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]], testFiles: [['node', ['--test', '{files}']]] } };
 }
 
 test('a simple issue on an autoMerge target is handed to auto-merge', async () => {

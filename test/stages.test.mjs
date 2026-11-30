@@ -680,10 +680,11 @@ describe('automerge', () => {
   const clean = ok({ verdict: 'clean', findings: [] });
   const findings = ok({ verdict: 'findings', findings: ['Missing test for redo'] });
 
-  /** @param {{ sessions?: object[], autoMerge?: boolean, size?: { additions: number, deletions: number }, mergeFails?: string | null, protectedChange?: boolean, existing?: object | null, heldOut?: boolean }} [opts] */
-  function deps({ sessions, autoMerge = true, size = { additions: 30, deletions: 10 }, mergeFails = null, protectedChange = false, existing = null, heldOut = true } = {}) {
+  /** @param {{ sessions?: object[], autoMerge?: boolean, size?: { additions: number, deletions: number }, mergeFails?: string | null, protectedChange?: boolean, existing?: object | null, heldOut?: boolean, testFiles?: boolean }} [opts] */
+  function deps({ sessions, autoMerge = true, size = { additions: 30, deletions: 10 }, mergeFails = null, protectedChange = false, existing = null, heldOut = true, testFiles = true } = {}) {
     const calls = [], comments = [], labels = [], seen = [];
-    const held = heldOut ? { heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]] } : {};
+    const held = { ...(heldOut ? { heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]] } : {}),
+      ...(testFiles ? { testFiles: [['node', ['--test', '{files}']]] } : {}) };
     const queue = [...sessions];
     let commits = 0;
     const d = {
@@ -735,6 +736,15 @@ describe('automerge', () => {
     assert.equal(r.outcome, 'done', r.detail);
     assert.deepEqual(merges(x), []);
     assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(not auto-merged: no held-out checks\)$/);
+    assert.ok(!x.comments.some((b) => b.includes('Auto-merge')));
+  });
+
+  test('a target without testFiles is not auto-merged, and the log line says why', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean], testFiles: false });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(merges(x), []);
+    assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(not auto-merged: no tests run on the base \(testFiles unset\)\)$/);
     assert.ok(!x.comments.some((b) => b.includes('Auto-merge')));
   });
 
