@@ -609,7 +609,7 @@ test('an implement run whose tree has only sandbox leftovers makes no commit and
   assert.ok(!logs.some((l) => /kept uncommitted work/.test(l)));
   assert.doesNotMatch(d.agentCalls[1].prompt, /unfinished work from a stopped run/);
 });
-test('an implement run parks as before when the left work could not be kept (a half-done merge)', async () => {
+test('an implement run parks as before when the tree is still dirty after undoing a half-done merge', async () => {
   const d = fakes({ agent: [gate(90)], clean: false });
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.equal(r.outcome, 'parked');
@@ -617,6 +617,29 @@ test('an implement run parks as before when the left work could not be kept (a h
   assert.match(d.comments[0], /uncommitted changes/);
   assert.match(d.comments[0], /worktrees\/issue-1/);
 });
+// A merge session stopped at the usage limit leaves the base merge half done: the retry undoes it and merges again after setup.
+for (const [stage, item, sessions, outcome] of /** @type {[string, typeof issue, ReturnType<typeof ok>[], string][]} */ ([
+  ['implement', issue, [gate(90), work(), review()], 'done'],
+  ['explore', { ...issue, labels: ['agent:explore'] }, [explore(true, true)], 'promoted'],
+])) {
+  test(`a ${stage} run on a half-done base merge undoes it and resolves the conflict again, without a park`, async () => {
+    const d = fakes({ agent: [work(), ...sessions] });
+    const order = [];
+    let merging = true;
+    d.deps.ws.isClean = async () => !merging;
+    d.deps.ws.keepLeftovers = async () => { order.push('keep'); return null; }; // a half-done merge is left as it is
+    d.deps.ws.abortMerge = async () => { order.push('abort'); merging = false; };
+    d.deps.ws.mergeBase = async () => { order.push('merge'); merging = true; return 'conflict'; };
+    d.deps.ws.mergeResolved = async () => { merging = false; return true; };
+    const setup = d.deps.runSetup;
+    d.deps.runSetup = async (...a) => { order.push('setup'); return setup(...a); };
+    const r = await runItem(item, stage, d.deps, 4201);
+    assert.equal(r.outcome, outcome, r.detail);
+    assert.ok(!d.labelsAdded.includes('1:agent:needs-human'));
+    assert.deepEqual(order, [...(stage === 'implement' ? ['keep'] : []), 'abort', 'merge', 'abort', 'setup', 'merge']);
+    assert.equal(d.agentCalls[0].session, 'merge');
+  });
+}
 test('a branch that already changes a protected file parks before setup, in every stage', async () => {
   /** @type {[typeof issue, string][]} */
   const runs = [[issue, 'explore'], [issue, 'implement'], [pr(), 'review'], [pr(), 'merge']];
