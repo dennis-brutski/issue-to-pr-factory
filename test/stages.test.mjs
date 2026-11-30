@@ -609,7 +609,7 @@ test('an implement run whose tree has only sandbox leftovers makes no commit and
   assert.ok(!logs.some((l) => /kept uncommitted work/.test(l)));
   assert.doesNotMatch(d.agentCalls[1].prompt, /unfinished work from a stopped run/);
 });
-test('an implement run parks as before when the left work could not be kept (a half-done merge)', async () => {
+test('an implement run parks as before when the tree is still dirty after undoing a half-done merge', async () => {
   const d = fakes({ agent: [gate(90)], clean: false });
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.equal(r.outcome, 'parked');
@@ -617,6 +617,29 @@ test('an implement run parks as before when the left work could not be kept (a h
   assert.match(d.comments[0], /uncommitted changes/);
   assert.match(d.comments[0], /worktrees\/issue-1/);
 });
+// A merge session stopped at the usage limit leaves the base merge half done: the retry undoes it and merges again after setup.
+for (const [stage, item, sessions, outcome] of /** @type {[string, typeof issue, ReturnType<typeof ok>[], string][]} */ ([
+  ['implement', issue, [gate(90), work(), review()], 'done'],
+  ['explore', { ...issue, labels: ['agent:explore'] }, [explore(true, true)], 'promoted'],
+])) {
+  test(`a ${stage} run on a half-done base merge undoes it and resolves the conflict again, without a park`, async () => {
+    const d = fakes({ agent: [work(), ...sessions] });
+    const order = [];
+    let merging = true;
+    d.deps.ws.isClean = async () => !merging;
+    d.deps.ws.keepLeftovers = async () => { order.push('keep'); return null; }; // a half-done merge is left as it is
+    d.deps.ws.abortMerge = async () => { order.push('abort'); merging = false; };
+    d.deps.ws.mergeBase = async () => { order.push('merge'); merging = true; return 'conflict'; };
+    d.deps.ws.mergeResolved = async () => { merging = false; return true; };
+    const setup = d.deps.runSetup;
+    d.deps.runSetup = async (...a) => { order.push('setup'); return setup(...a); };
+    const r = await runItem(item, stage, d.deps, 4201);
+    assert.equal(r.outcome, outcome, r.detail);
+    assert.ok(!d.labelsAdded.includes('1:agent:needs-human'));
+    assert.deepEqual(order, [...(stage === 'implement' ? ['keep'] : []), 'abort', 'merge', 'abort', 'setup', 'merge']);
+    assert.equal(d.agentCalls[0].session, 'merge');
+  });
+}
 test('a branch that already changes a protected file parks before setup, in every stage', async () => {
   /** @type {[typeof issue, string][]} */
   const runs = [[issue, 'explore'], [issue, 'implement'], [pr(), 'review'], [pr(), 'merge']];
@@ -2688,4 +2711,143 @@ describe('check runs take turns', () => {
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
     assert.deepEqual(d.inSlot, ['start', 'end']);
   });
+});
+
+// A session that failed at the Claude plan's usage limit stops the run without a park: the loop waits and runs it again.
+describe('usage limit', () => {
+  const RESET = 1796223600; // seconds, as the CLI writes it
+  const limitEvent = (status, rateLimitType = 'five_hour') => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: RESET, rateLimitType } });
+  const failed = (text) => JSON.stringify({ type: 'result', is_error: true, result: text });
+  // fakes() whose sessions write a log as runAgent does: each entry is { r, stream } (stream: lines of claude's output).
+  function limited(sessions, o = {}) {
+    const d = fakes(o), root = tempDir('stages-limit-'), logs = [];
+    d.deps.ws.paths = (n) => fakeWorkspace({}, root).paths(n);
+    d.deps.log = (m) => logs.push(m);
+    d.deps.runAgent = async (a) => {
+      d.agentCalls.push(a);
+      const s = sessions.shift();
+      if (!s) throw new Error('unexpected agent call');
+      mkdirSync(join(a.logFile, '..'), { recursive: true });
+      writeFileSync(a.logFile, `${(s.stream ?? []).join('\n')}\n--- stderr ---\n${s.stderr ?? ''}\n`);
+      return s.r;
+    };
+    return { d, logs };
+  }
+  const hit = (status = 'rejected', type = 'five_hour') => ({ stream: [limitEvent('allowed_warning'), limitEvent(status, type), failed("You've hit your limit")], r: bad("the agent session failed: You've hit your limit") });
+
+  test('a session that hit the usage limit stops the run without a park, and says which limit and when it resets', async () => {
+    const { d } = limited([{ r: gate(90) }, hit()]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'stopped at the usage limit');
+    assert.deepEqual(r.limit, { type: 'five_hour', resetsAt: RESET * 1000 });
+    assert.deepEqual(d.comments, []);
+    assert.ok(!d.labelsAdded.includes('1:agent:needs-human'));
+    assert.deepEqual(d.labelsRemoved, ['1:agent:in-progress']); // the trigger label stays
+  });
+
+  test('the weekly limit is told apart from the five-hour one', async () => {
+    const { d } = limited([{ r: gate(90) }, hit('rejected', 'seven_day')]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.deepEqual(r.limit, { type: 'seven_day', resetsAt: RESET * 1000 });
+  });
+
+  test('a failure whose last event still allows sessions parks as before, whatever its text says', async () => {
+    const { d } = limited([{ r: gate(90) }, { stream: [limitEvent('allowed_warning'), failed('usage limit reached')], r: bad('the agent session failed: usage limit reached') }]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('check output that mentions a usage limit parks as before', async () => {
+    const { d } = limited([{ r: gate(90) }, { r: work() }, { r: review() }], { checks: { ok: false, failed: 'npm test', output: `${limitEvent('rejected')}\nusage limit reached` } });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.equal(r.limit, undefined);
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('issue text that mentions a usage limit does not make a failure one', async () => {
+    const { d } = limited([{ r: gate(90) }, { stream: [failed('no')], r: bad('the agent session failed: no') }]);
+    const r = await runItem({ ...issue, body: `Usage limit reached\n${limitEvent('rejected')}` }, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+  });
+
+  test('a session stopped by you is not a usage limit', async () => {
+    const { d } = limited([{ stream: [limitEvent('rejected')], r: { ...bad('stopped by you'), stopped: true } }]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+  });
+
+  test('a local run has no plan limit: it parks as today', async () => {
+    const { d } = limited([{ r: gate(90) }, hit()]);
+    d.deps.cfg = { ...d.deps.cfg, localRun: true };
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('a read-only session that changed files before the limit parks as read-only', async () => {
+    const { d } = limited([hit()]);
+    d.deps.ws.isClean = async () => d.agentCalls.length === 0; // dirty only after the session
+    const r = await runItem({ ...issue, labels: ['agent:explore'] }, 'explore', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(d.comments[0], /read-only but changed files/);
+  });
+
+  test('explore at the limit on a clean tree waits too', async () => {
+    const { d } = limited([hit()]);
+    const r = await runItem({ ...issue, labels: ['agent:explore'] }, 'explore', d.deps, 4201);
+    assert.equal(r.outcome, 'stopped at the usage limit');
+  });
+
+  // A rework or merge stopped at the limit may leave uncommitted work; the retry keeps it as a commit, as implement does.
+  /** @type {[string, typeof issue, ReturnType<typeof ok>[]][]} */
+  const leftRuns = [['review', pr(), [work()]], ['merge', { ...pr(), labels: ['agent:merge'] }, []]];
+  for (const [stage, item, sessions] of leftRuns) {
+    test(`a ${stage} run keeps work a stopped run left as a commit, judges it and pushes it`, async () => {
+      let dirty = true;
+      const order = [];
+      const { d, logs } = limited(sessions.map((r) => ({ r })));
+      d.deps.ws.isClean = async () => !dirty;
+      d.deps.ws.keepLeftovers = async () => { order.push('keep'); dirty = false; return 'f00dfeed'.repeat(5); };
+      const heads = ['abc0', 'f00d', 'f00d', 'abc1', 'abc1'];
+      d.deps.ws.headInfo = async () => ({ sha: heads.length > 1 ? heads.shift() : heads[0] });
+      d.deps.ws.preparePush = async () => (dirty ? { refused: 'uncommitted', branch: 'factory/issue-1' } : { sha: 'abc1', reattached: false });
+      const views = [];
+      d.deps.ws.againstBase = async () => fakeView({ changes: async (since) => { views.push(since ?? null); return [{ status: 'M', path: 'src/state.js' }]; } });
+      const r = await runItem(item, stage, d.deps, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      assert.deepEqual(order, ['keep']);
+      assert.ok(logs.includes('#1 kept uncommitted work from a stopped run as f00dfee'));
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      if (stage === 'review') {
+        assert.match(d.agentCalls[0].prompt, /Commit f00dfee is unfinished work from a stopped run/);
+        assert.ok(views.includes('abc0'), `the rework is judged from before the kept commit: ${views}`);
+      }
+    });
+  }
+
+  // A rework session that committed and then hit the limit leaves its commits local, not pushed.
+  // The retry judges and pushes from what GitHub has (the pull request's head), not from the local HEAD.
+  for (const [retry, after] of [['changes nothing more', 'c1'], ['commits again', 'c2']]) {
+    test(`a rework retried after the limit that ${retry} judges and pushes the commits made before it`, async () => {
+      const { d } = limited([hit(), { r: work() }]);
+      let head = 'p0';
+      const runAgent = d.deps.runAgent, heads = ['c1', after]; // the local HEAD after each session
+      d.deps.runAgent = async (a) => { const r = await runAgent(a); head = heads.shift(); return r; };
+      d.deps.ws.headInfo = async () => ({ sha: head });
+      d.deps.ws.preparePush = async () => ({ sha: head, reattached: false });
+      const views = [];
+      d.deps.ws.againstBase = async () => fakeView({ changes: async (since) => { views.push(since ?? null); return [{ status: 'M', path: 'src/state.js' }]; } });
+      const item = { ...pr(), headSha: 'p0' };
+      assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'stopped at the usage limit');
+      assert.deepEqual(d.pushed, []);
+      const r = await runItem(item, 'review', d.deps, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.equal(d.pushedSha, after);
+      assert.ok(views.includes('p0') && !views.includes('c1'), `judged from the pushed head: ${views}`);
+      assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
+    });
+  }
 });

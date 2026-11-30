@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -62,6 +62,23 @@ test('the last push is the newest factory comment by the owner that is not a sto
   assert.equal(lastPush([c(rework('s'), T2), c(merged, T)], OWNER), T2);
   assert.equal(lastPush([c(merged, T), c(stopped('merge', 'RED', LABEL), T2), c(didNotStart('y', LABEL), T2)], OWNER), T);
   assert.equal(lastPush([c(merged, T), c('looks good', T2), c(rework('s'), T2, 'someone')], OWNER), T);
+});
+
+test('the usage-limit wait comment says when the factory goes on, and asks nothing', () => {
+  const at = new Date(2026, 11, 3, 9, 5).getTime();
+  const body = usageLimitWait(at);
+  assert.ok(isFactory(body));
+  assert.match(body, /usage limit/);
+  assert.match(body, /2026-12-03 09:05/);
+  assert.match(body, /by itself/);
+  assert.doesNotMatch(body, /agent:needs-human/);
+});
+
+test('a usage-limit wait comment is neither a stop nor a push', () => {
+  const wait = usageLimitWait(Date.parse(T2));
+  assert.equal(isStop(wait), false);
+  assert.equal(lastPush([c(merged, T), c(wait, T2)], OWNER), T);
+  assert.equal(lastStop([c(stopped('implement', 'RED', LABEL), T), c(wait, T2)], OWNER), stopped('implement', 'RED', LABEL));
 });
 
 // ADR 0007: only the owner's own comments approve setup for a commit, never the factory's.
