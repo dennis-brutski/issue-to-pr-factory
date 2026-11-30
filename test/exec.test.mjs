@@ -73,3 +73,15 @@ test('the total timeout still ends a program that keeps printing', async () => {
   assert.equal(r.timedOut, true);
   assert.equal(r.idle, false);
 });
+
+test('a multi-byte character split across two chunks arrives whole, also in onLine', async () => {
+  const lines = [];
+  // "é" is two bytes, "🏭" four: each is written half in one chunk, half in the next.
+  const code = "const b = Buffer.from('é🏭\\n'); const w = (x) => new Promise((r) => process.stdout.write(x, r)); const e = (x) => new Promise((r) => process.stderr.write(x, r));"
+    + " (async () => { await w(b.subarray(0, 1)); await e(b.subarray(0, 3)); await new Promise((r) => setTimeout(r, 50));"
+    + " await w(b.subarray(1, 4)); await new Promise((r) => setTimeout(r, 50)); await w(b.subarray(4)); await e(b.subarray(3)); })()";
+  const r = await run(...node(code), { onLine: (l) => lines.push(l) });
+  assert.equal(r.stdout, 'é🏭\n');
+  assert.equal(r.stderr, 'é🏭\n');
+  assert.deepEqual(lines, ['é🏭']);
+});
