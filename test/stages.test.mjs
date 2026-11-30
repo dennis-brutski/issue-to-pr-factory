@@ -196,6 +196,24 @@ test('protected path opens a draft with a warning and needs-human', async () => 
   assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
   assert.ok(!d.labelsAdded.includes('1:agent:done'));
 });
+test('a path in a park reason arrives harmless in the stop comment', async () => {
+  const d = fakes({ agent: [gate(90), work(), review()], changes: [{ status: 'A', path: '.vscode/@mallory ![x](https://e.x/p.png) Fixes #9' }] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.match(d.comments.at(-1), /dotfiles or editor folders/);
+  assert.match(d.comments.at(-1), /\.vscode\//);
+  assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
+});
+test('a protected path in the park before setup arrives harmless in the stop comment', async () => {
+  const d = fakes({ setupChanges: [{ status: 'A', path: '.claude/@mallory ![x](https://e.x/p.png) Fixes #9' }] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.equal(d.installs.length, 0);
+  assert.match(d.comments.at(-1), /did not run setup with network on it/);
+  assert.match(d.comments.at(-1), /\.claude\//);
+  assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
+  assert.match(d.comments.at(-1), /approve protected setup abc0\b/);
+});
 test('existing pull request is reused', async () => {
   const d = fakes({ agent: [gate(90), work(), review()], existingPr: { number: 9, url: 'https://github.com/x/y/pull/9', isDraft: false } });
   const r = await runItem(issue, 'implement', d.deps, 4201);
@@ -1733,6 +1751,27 @@ describe('skipped tests', () => {
     assert.match(opened[0].body, /test skipped or singled out/);
     assert.match(r.detail, /test skipped or singled out/);
     assert.deepEqual(diffs.at(-1), scorePad.testDirs);
+  });
+
+  test('a skipped-test line and a file path arrive harmless in the stop comment and the pull request body', async () => {
+    const evil = '@mallory ![x](https://e.x/p.png) Fixes #9';
+    const { d, opened } = deps(`+++ b/test/undo.test.js\n+test.skip('${evil}', () => {})`);
+    const comments = [];
+    /** @type {any} */ (d.gh).comment = async (c, n, b) => { comments.push(b); };
+    // One changed test only gains lines (a note), the other loses one (a flag).
+    d.ws.againstBase = async () => fakeView({
+      changes: async () => [{ status: 'M', path: `test/${evil}.test.js` }, { status: 'M', path: `e2e/${evil}.test.js` }],
+      diff: async (pathspec) => (String(pathspec).startsWith('e2e/') ? '@@ -1 +1 @@\n-a\n+b'
+        : `+++ b/test/undo.test.js\n@@ -1 +1,2 @@\n+test.skip('${evil}', () => {})`),
+    });
+    await runItem(issue, 'implement', d, 4201);
+    const stop = comments.find((c) => c.includes('test skipped or singled out'));
+    for (const text of [stop, opened[0].body]) {
+      assert.match(text, /test skipped or singled out/);
+      assert.match(text, /existing test changed \(M\): e2e\//);
+      assert.doesNotMatch(text, /@mallory|!\[x\]|Fixes #9/);
+    }
+    assert.match(opened[0].body, /test cases added: test\//);
   });
 
   test('new tests without skips open a ready pull request', async () => {

@@ -814,3 +814,37 @@ describe('draft pull requests', () => {
     assert.equal(cut.at(-1), `${PAD}#40 │   full text: https://github.com/o/r/issues/40`);
   }));
 });
+
+describe('control characters from runs', () => {
+  // A title change, a screen clear, a bell, a backspace and a mark that turns text around.
+  const BAD = '\u001b]0;pwned\u0007\u001b[2J\u0007x\b‮';
+
+  test('a run result with an escape sequence is logged without it', () => noColour(() => {
+    for (const columns of [undefined, 100]) {
+      const out = setup({ columns }).show(T, `#40 implement done: https://github.com/o/r/pull/3 ${BAD}ok`);
+      assert.doesNotMatch(out, /[\u0000-\u0009\u000b-\u001f\u007f‮]/, JSON.stringify(out));
+      assert.doesNotMatch(out, /pwned|\[2J/);
+      assert.match(out, /implement done: https:\/\/github\.com\/o\/r\/pull\/3 xok$/);
+    }
+  }));
+
+  test('a stop reason keeps its line breaks and loses its escape codes', () => noColour(() => {
+    const out = setup().show(T, `#40 implement parked: the check failed\n${BAD}line two`);
+    assert.equal(out.split('\n').length, 2);
+    assert.doesNotMatch(out, /\u001b|pwned/);
+    assert.match(out, /xline two$/);
+  }));
+
+  test('the factory\'s own colours stay', () => withColour(() => {
+    const out = setup({ columns: 100 }).show(T, `#40 implement done: https://github.com/o/r/pull/3 ${BAD}`);
+    assert.match(out, /\u001b\[\d+m/);
+    assert.doesNotMatch(out, /pwned|\[2J|\u0007|‮/);
+  }));
+
+  test('a step line with an escape sequence shows without it in the footer', () => {
+    const { show } = setup({ columns: 100 });
+    show(T, '#40 implement session started');
+    assert.equal(show(T, `#40 implement step: ⚙ npm test ${BAD}`), null);
+    assert.doesNotMatch(show.footer().join('\n'), /pwned|\[2J|\u0007|‮/);
+  });
+});
