@@ -1777,7 +1777,7 @@ describe('skipped tests', () => {
     const evil = '@mallory ![x](https://e.x/p.png) Fixes #9';
     const { d, opened } = deps(`+++ b/test/undo.test.js\n+test.skip('${evil}', () => {})`);
     const comments = [];
-    d.gh.comment = async (c, n, b) => { comments.push(b); };
+    /** @type {any} */ (d.gh).comment = async (c, n, b) => { comments.push(b); };
     // One changed test only gains lines (a note), the other loses one (a flag).
     d.ws.againstBase = async () => fakeView({
       changes: async () => [{ status: 'M', path: `test/${evil}.test.js` }, { status: 'M', path: `e2e/${evil}.test.js` }],
