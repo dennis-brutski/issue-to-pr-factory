@@ -93,9 +93,27 @@ Read the code it names or touches in the target's checkout (the issue's repo clo
 |---|---|
 | **implement** | Clear goal, small, and a test can show it works. |
 | **explore** | The goal is clear, the way to do it is not. |
-| **sharpen first** | Worth building, but missing what an agent needs: acceptance criteria, the files, `## Tests that change`, `## Protected files that change`. Draft the missing text. |
+| **sharpen first** | Worth building, but missing what an agent needs: acceptance criteria, the files, `## Tests that change`, `## Protected files that change`. Draft the new body as in "Sharpen an issue" below. |
 | **leave** | Too big, unclear in its goal, or not wanted now. Say why in one line. |
 | **close** | Done already, such as a tracking issue whose sub-issues are all closed. Draft a one-line closing comment. |
+
+## Sharpen an issue
+
+1. **Read the code** the issue touches before you write a word, read-only: change no file, run
+   nothing that writes.
+2. **Draft the body** in the sections the factory's issues use, in this order:
+   - `## Problem`: what is wrong or missing now, with the file it concerns.
+   - `## What to build`: the change, and the files it touches.
+   - `## Acceptance criteria`: a `- [ ]` list. Each item is a check a test can make: the behaviour
+     the issue asks for, plus at most one failure case. Last item: the repo's checks pass.
+   - `## Tests that change` and `## Protected files that change`: only when they apply; name each
+     file and why.
+
+   Keep the issue's own text where it still holds.
+3. **Check the draft** against the original issue and the owner's comments before you show it. Go
+   through every requirement the draft adds: it must come from the issue, its comments or the code.
+   If it does not, remove it, or turn it into a question for the owner under the draft. No new
+   scope, limits or edge cases the owner did not ask for.
 
 ## 4. Show it
 
@@ -129,4 +147,5 @@ One line each: labelled, sharpened and labelled, closed, left, skipped, with lin
 - Labelling before the edit is in place.
 - Labelling an issue `ready.mjs` skipped: the factory would only wait or stop on it. Say what holds it back instead.
 - A comment or edit that starts with 🏭: the factory skips its own comments.
+- A sharpened draft that adds scope the issue, its comments and the code do not support.
 - Overwriting a priority or effort the issue already has, or taking a set field as approval to label.

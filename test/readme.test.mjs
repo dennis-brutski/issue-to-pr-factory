@@ -485,3 +485,30 @@ describe('factory approve issues: priority and effort', () => {
     assert.match(SKILL, /without the fields/);
   });
 });
+
+describe('factory approve issues: sharpen first', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const SKILL = readFileSync(join(ROOT, 'factory-approve-issues', 'SKILL.md'), 'utf8');
+  const at = (text) => { const i = SKILL.indexOf(text); assert.ok(i >= 0, text); return i; };
+
+  test('the skill names the sections a sharpened issue has and how acceptance criteria are written', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    for (const name of ['## Problem', '## What to build', '## Acceptance criteria', '## Tests that change', '## Protected files that change'])
+      assert.ok(part.includes(`\`${name}\``), name);
+    assert.match(part, /check a test can make/);
+    assert.match(part, /at most one failure case/);
+  });
+
+  test('the skill reads the code read-only before drafting', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    assert.match(part, /read-only/);
+    assert.ok(part.indexOf('Read the code') >= 0 && part.indexOf('Read the code') < part.indexOf('Draft the'), 'reading comes before drafting');
+  });
+
+  test('the skill checks the draft against the issue and comments before showing it', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    assert.ok(part.indexOf('Check the draft') > part.indexOf('Draft the'), 'the check comes after drafting');
+    assert.match(part, /the issue, its comments or the code/);
+    assert.match(part, /remove it, or turn it into a question for the owner/);
+  });
+});
