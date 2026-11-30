@@ -15,6 +15,7 @@ describe('autoMergeRefusal', () => {
   test('no testFiles: no test ran on the base, even when everything else allows it', () => {
     assert.equal(autoMergeRefusal({ ...ready, testFiles: undefined }), 'no tests run on the base (testFiles unset)');
     assert.equal(autoMergeRefusal({ ...ready, testFiles: null }), 'no tests run on the base (testFiles unset)');
+    assert.equal(autoMergeRefusal({ ...ready, testFiles: [] }), 'no tests run on the base (testFiles unset)');
   });
   test('with testFiles set and the other facts as before, it is not refused', () => {
     assert.equal(autoMergeRefusal({ ...ready, testFiles: [['npm', ['test', '--', '{files}']]] }), null);
