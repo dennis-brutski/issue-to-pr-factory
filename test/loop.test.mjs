@@ -49,6 +49,13 @@ test('tick starts at most maxParallel runs, oldest first', async () => {
   assert.deepEqual(d.started.map((s) => s.n), [3, 5]);
   assert.equal(d.started[0].stage, 'implement');
 });
+test('tick starts the highest priority first, then the lowest effort, then the oldest', async () => {
+  const d = fakes({ candidates: [issue(3), issue(5, { priority: 'Low', effort: 'Low' }), issue(8, { priority: 'High', effort: 'Medium' }),
+    issue(9, { priority: 'High', effort: 'Low' })] });
+  const running = new Map();
+  assert.deepEqual(await tick(d.deps, running), [9, 8]);
+  await Promise.all(running.values());
+});
 test('a finished run frees its slot', async () => {
   const d = fakes({ candidates: [issue(3), issue(5), issue(9)] });
   const running = new Map();

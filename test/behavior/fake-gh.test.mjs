@@ -45,6 +45,11 @@ describe('gh commands', () => {
     const [item] = await gh.listCandidates(cfg);
     assert.deepEqual(item.blockedBy, [{ number: 2, repo: cfg.repo, open: true }]);
   });
+  test('listCandidates gives an issue its priority and effort', async () => {
+    const s = state(); s.items[0].fields = { Priority: 'High', Effort: 'Low' }; write(s);
+    const [item] = await gh.listCandidates(cfg);
+    assert.deepEqual([item.priority, item.effort], ['High', 'Low']);
+  });
   test('listOpenIssues lists every open issue, labelled or not', async () => {
     const s = state();
     const plain = { kind: 'issue', body: '', author: 'dennis-brutski', labels: [], labelEvents: [], comments: [] };
