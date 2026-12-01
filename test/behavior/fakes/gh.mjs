@@ -1,7 +1,8 @@
 // A fake `gh` for behaviour tests. It knows exactly the commands lib/github.mjs
 // uses and keeps the "GitHub" state in the JSON file named by FAKE_GH_STATE.
 // Anything else fails loudly, so a new gh call in the factory breaks the tests.
-import { readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
+import { acquireLock } from './lock.mjs';
 import { PULLS_JQ, COMMENTS_JQ } from '../../../lib/github.mjs';
 import { OPEN_ISSUES_JQ } from '../../../lib/github.mjs';
 
@@ -28,13 +29,7 @@ const now = () => new Date().toISOString();
 // One writer at a time: the factory runs gh from parallel item runs.
 const lockFile = `${file}.lock`;
 // Long enough to hold on a busy machine: LOCK_WAIT_MS in world.mjs, written out so each gh call stays light.
-const deadline = Date.now() + 120_000;
-for (;;) {
-  try { closeSync(openSync(lockFile, 'wx')); lock = lockFile; break; } catch (e) {
-    if (e.code !== 'EEXIST' || Date.now() > deadline) die(`fake gh: cannot lock state: ${e.message}`, 2);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-  }
-}
+try { acquireLock(lockFile, 120_000); lock = lockFile; } catch (e) { die(`fake gh: cannot lock state: ${e.message}`, 2); }
 let out = '', code = 0, delay = 0;
 try {
   const s = JSON.parse(readFileSync(file, 'utf8'));

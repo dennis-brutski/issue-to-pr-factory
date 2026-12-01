@@ -1,6 +1,6 @@
 // A throwaway world for running the real factory: a local bare repo as origin,
 // a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs) first on PATH.
-import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync, cpSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync, cpSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -23,6 +23,19 @@ export const UNTIL_FLOOR_MS = 120_000;
 export const EXIT_SETTLE_MS = 1000; // until fails this long after the last factory exited, not at once
 // How long a write waits for the fake GitHub state's lock, here and in fakes/gh.mjs.
 export const LOCK_WAIT_MS = 120_000;
+
+// A fake that is killed (the factory's second Ctrl-C, a gh timeout) leaves its lock behind; fakes/lock.mjs
+// writes the holder's pid into it. Such a lock is cleared only by start, when no factory of the world runs
+// and so nothing else can hold it. An empty lock is a holder killed before it wrote its pid, or one being made.
+const EMPTY_STALE_MS = 2000;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+function clearStaleLock(lock) {
+  let text;
+  try { text = readFileSync(lock, 'utf8'); } catch { return; }
+  const pid = Number(text);
+  const stale = text === '' ? Date.now() - statSync(lock).mtimeMs > EMPTY_STALE_MS : Number.isInteger(pid) && pid > 0 && !alive(pid);
+  if (stale) rmSync(lock, { force: true });
+}
 
 const SEED = {
   'package.json': JSON.stringify({ name: 'demo', version: '1.0.0', private: true, type: 'module', scripts: {
@@ -148,6 +161,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       // node --test in a terminal sets FORCE_COLOR; the factory would then colour its piped
       // output and the tests, which match plain text, would fail.
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
+      if (running.size === 0) for (const lock of [`${ghState}.lock`, `${script}.lock`]) clearStaleLock(lock);
       const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
           CLAUDE_CONFIG_DIR: claudeConfig, ...(home && homeEnv(home, env)) },

@@ -1,7 +1,7 @@
 // The fake gh, checked against the real adapter in lib/github.mjs.
 import { test, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from '../../config.mjs';
@@ -150,6 +150,17 @@ describe('gh commands', () => {
   test('a failed command does not leave the state locked', async () => {
     await run('gh', ['repo', 'view']);
     const r = await run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 2000 });
+    assert.equal(r.code, 0, r.stderr);
+  });
+  test('a lock held by a live process makes a call wait until it is removed', async () => {
+    const lock = `${stateFile}.lock`;
+    writeFileSync(lock, String(process.pid));
+    let done = false;
+    const call = run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 10_000 }).then((r) => { done = true; return r; });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(done, false, 'the call must wait for the live holder');
+    rmSync(lock);
+    const r = await call;
     assert.equal(r.code, 0, r.stderr);
   });
   test('listLabels and createLabel round-trip', async () => {
