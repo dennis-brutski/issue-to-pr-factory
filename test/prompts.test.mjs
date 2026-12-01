@@ -263,3 +263,25 @@ test('the fix prompt says a finding may be a failed check, and what to do then',
   assert.match(p, /When a finding is a failed check, find its cause in the output, fix it, and run that test file again\./);
   assert.equal(read('prompts/fix.md').split('\n')[0], '<!-- session: fix -->');
 });
+
+// Each gate question comes with a few options, so the owner can answer `1a`.
+test('the gate schema asks for each question with options and a recommended index', () => {
+  assert.deepEqual(schemas.gate.properties.questions, {
+    type: 'array',
+    items: {
+      type: 'object', additionalProperties: false, required: ['question', 'options', 'recommended'],
+      properties: {
+        question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4 },
+        recommended: { type: ['integer', 'null'], minimum: 0 },
+      },
+    },
+  });
+});
+
+test('the gate prompt asks for options and a recommended one, and only questions that change what gets built', () => {
+  const p = renderPrompt('gate', vars);
+  assert.match(p, /- `questions`: .*Each is `\{ question, options, recommended \}`/);
+  assert.match(p, /`options`: 2–4 answers of a few words each/);
+  assert.match(p, /`recommended`: the index of the option the code or the issue points to, listed first; `null` when none does/);
+  assert.match(p, /Ask only what changes what gets built; decide small things yourself/);
+});
