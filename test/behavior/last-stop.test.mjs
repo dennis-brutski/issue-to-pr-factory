@@ -2,14 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { world } from './world.mjs';
-import { gate, clean, implement, settled } from './steps.mjs';
+import { ok, gate, clean, implement, settled } from './steps.mjs';
+
+// A fix session after a failed check that commits nothing: the checks fail again and the run stops.
+const noFix = { session: 'fix', output: ok('Found no cause') };
 
 test('after a red check park and a retry, the implement prompt carries the check output', async () => {
   const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const failing = "import { test } from 'node:test';\nimport assert from 'node:assert';\ntest('b', () => assert.fail('RED-BOOM'));\n";
-    w.script(n, [gate(90), implement({ 'test/b.test.js': failing }, 'Add b'), clean]);
+    w.script(n, [gate(90), implement({ 'test/b.test.js': failing }, 'Add b'), clean, noFix]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     w.script(n, [gate(90), implement({ 'test/b.test.js': "import { test } from 'node:test';\ntest('b', () => {});\n" }, 'Fix b'), clean]);
@@ -33,7 +36,7 @@ test('a session that dates its commit in the future does not hide the last stop'
   const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
-    w.script(n, [gate(90), { ...implement({ 'test/b.test.js': FAILING }, 'Add b'), committerDate: '2099-01-01T00:00:00Z' }, clean]);
+    w.script(n, [gate(90), { ...implement({ 'test/b.test.js': FAILING }, 'Add b'), committerDate: '2099-01-01T00:00:00Z' }, clean, noFix]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     w.script(n, [gate(90), implement({ 'test/b.test.js': PASSING }, 'Fix b'), clean]);
@@ -50,7 +53,7 @@ test('a session that dates its commit in the past does not bring an older stop b
   const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
-    w.script(n, [gate(90), implement({ 'test/b.test.js': FAILING }, 'Add b'), clean]);
+    w.script(n, [gate(90), implement({ 'test/b.test.js': FAILING }, 'Add b'), clean, noFix]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     w.script(n, [gate(90), { ...implement({ 'test/b.test.js': PASSING }, 'Fix b'), committerDate: '2000-01-01T00:00:00Z' }, clean]);

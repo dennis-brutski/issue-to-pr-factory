@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmS
 import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sessionOf } from './session.mjs';
+import { openSync, closeSync } from 'node:fs';
 
 const die = (msg) => { process.stderr.write(`fake claude: ${msg}\n`); process.exit(1); };
 if (process.argv.includes('--version')) { process.stdout.write('fake 0.0.0\n'); process.exit(0); }
@@ -16,12 +17,24 @@ if (!session) die(`unknown prompt: ${prompt.split('\n')[0]}`);
 
 const scriptFile = process.env.FAKE_CLAUDE_SCRIPT, logFile = process.env.FAKE_CLAUDE_LOG;
 if (!scriptFile || !logFile) die('FAKE_CLAUDE_SCRIPT and FAKE_CLAUDE_LOG must be set');
-appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null })}\n`);
+const at = Date.now();
+appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null, at })}\n`);
 
+// One reader and writer at a time: parallel runs share the script file. A call that dies frees the lock on exit.
+const lock = `${scriptFile}.lock`, deadline = Date.now() + 120_000;
+let locked = false;
+process.on('exit', () => { if (locked) rmSync(lock, { force: true }); });
+for (;;) {
+  try { closeSync(openSync(lock, 'wx')); locked = true; break; } catch (e) {
+    if (e.code !== 'EEXIST' || Date.now() > deadline) die(`cannot lock the script: ${e.message}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
 const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
 const step = (script[issue] ?? []).shift();
 if (!step || step.session !== session) die(`expected ${step?.session ?? 'nothing'} for #${issue}, got ${session}`);
 writeFileSync(scriptFile, JSON.stringify(script));
+rmSync(lock); locked = false;
 // The stream the real CLI writes with --output-format stream-json --verbose: an init line, the tool calls, the result line last.
 const event = (e) => process.stdout.write(`${JSON.stringify({ session_id: 'fake', ...e })}\n`);
 event({ type: 'system', subtype: 'init', cwd, tools: ['Bash', 'Read', 'Edit', 'Write'] });
@@ -30,7 +43,9 @@ for (const [i, command] of (step.commands ?? []).entries()) { // what the sessio
   if (i < step.commands.length - 1) event({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } });
 }
 
-if (step.rateLimit) event({ type: 'rate_limit_event', rate_limit_info: step.rateLimit }); // the CLI's own line about the plan's usage limit
+// resetsIn: the reset in seconds after this call, so a slow start cannot put it in the past
+const { resetsIn, ...info } = step.rateLimit ?? {};
+if (step.rateLimit) event({ type: 'rate_limit_event', rate_limit_info: resetsIn ? { ...info, resetsAt: Math.ceil(at / 1000) + resetsIn } : info }); // the CLI's own line about the plan's usage limit
 if (step.testConcerns) step.output = { ...step.output, test_concerns: step.testConcerns }; // what a review found in the test changes
 if (step.testChanges) step.output = { ...step.output, test_changes: step.testChanges }; // existing tests a work session changed
 const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

@@ -289,6 +289,7 @@ const SAMPLES = {
   couldNotFinish: ['Missing a fixture.'],
   noChanges: [],
   couldNotFix: ['No.'],
+  couldNotFixCheck: ['npm test', 'No.'],
   draft: ['https://github.com/x/y/pull/3', '- package.json'],
   couldNotRework: ['No.'],
   reworkDraft: ['- package.json'],
