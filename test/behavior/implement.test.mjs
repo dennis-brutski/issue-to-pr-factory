@@ -29,7 +29,7 @@ test('a vague issue parks once and stays parked', async () => {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
     let f = w.start();
-    await w.until(() => w.item(n).labels.includes('agent:needs-human'), 20000, 'agent:needs-human');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human without agent:in-progress');
     const park = factoryComments(w, n);
     assert.equal(park.length, 1);
     assert.match(park[0].body, /What exactly\?/);
@@ -81,7 +81,7 @@ test('an issue that contradicts itself parks even with high confidence, listing 
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [{ session: 'gate', output: { confidence: 90, questions: ['Which holds?'], contradictions: ['Item 1 keeps the list; item 4 changes it'], missing: [] } }]);
     const f = w.start();
-    await w.until(() => w.item(n).labels.includes('agent:needs-human'), 20000, 'agent:needs-human');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human without agent:in-progress');
     const park = factoryComments(w, n);
     assert.equal(park.length, 1);
     assert.match(park[0].body, /not clear enough to build without guessing \(confidence 90 of 100, needs \d+\)\.\n\nContradictions:\n\n- Item 1 keeps the list; item 4 changes it\n\nQuestions:\n\n- Which holds\?/);

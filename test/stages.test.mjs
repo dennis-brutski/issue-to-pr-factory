@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
 import { stopped } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
+import { classify } from '../lib/eligibility.mjs';
 import factory from './fixtures/factory-target.mjs';
 import { agentSettings } from '../lib/agent.mjs';
 import { parse } from '../lib/pr-body.mjs';
@@ -321,6 +322,37 @@ test('a failing needs-human label still ends parked and is logged', async () => 
   assert.equal(r.outcome, 'parked');
   assert.equal(d.comments.length, 1);
   assert.deepEqual(logs.filter((m) => m.includes('could not')), ['#1 could not record the park on GitHub: HTTP 502']);
+  // in-progress stays on in its place, so no poll starts the stage again; the comment names it as the label to remove.
+  assert.ok(!d.labelsRemoved.includes('1:agent:in-progress'), d.labelsRemoved.join());
+  assert.match(d.comments[0], /Remove the `agent:in-progress` label to try again/);
+});
+// The labels the item has after a run, and whether a poll would start it again.
+const startsAgain = (item, d) => {
+  const labels = [...item.labels, ...d.labelsAdded.map((l) => l.split(':').slice(1).join(':'))]
+    .filter((l) => !d.labelsRemoved.includes(`${item.number}:${l}`));
+  return classify({ ...item, labels }, d.deps.cfg).action === 'run';
+};
+test('a failing park comment or needs-human label never lets a poll run the stage again', async () => {
+  for (const fails of ['comment', 'label']) {
+    const d = fakes({ agent: [gate(40)] });
+    if (fails === 'comment') d.deps.gh.comment = async () => { throw new Error('HTTP 502'); };
+    else {
+      const addLabel = d.deps.gh.addLabel;
+      d.deps.gh.addLabel = async (c, n, l) => { if (l === 'agent:needs-human') throw new Error('HTTP 502'); return addLabel(c, n, l); };
+    }
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.equal(startsAgain(issue, d), false, `${fails}: ${d.labelsAdded} / ${d.labelsRemoved}`);
+    assert.ok(d.comments.length <= 1);
+  }
+});
+test('the stop labels needs-human before it comments', async () => {
+  const d = fakes({ agent: [gate(40)] }), order = [];
+  const { addLabel, comment } = d.deps.gh;
+  d.deps.gh.addLabel = async (c, n, l) => { order.push(l); return addLabel(c, n, l); };
+  d.deps.gh.comment = async (c, n, b) => { order.push('comment'); return comment(c, n, b); };
+  await runItem(issue, 'implement', d.deps, 4201);
+  assert.deepEqual(order, ['agent:in-progress', 'agent:needs-human', 'comment']);
+  assert.match(d.comments[0], /Remove the `agent:needs-human` label to try again/);
 });
 test('a failing in-progress removal keeps the outcome and is logged', async () => {
   const d = fakes({ agent: [gate(90), work(), review()] }), logs = [];
@@ -449,6 +481,29 @@ test('rework with no new commits posts the agent\'s answer and finishes without 
   assert.ok(d.comments.some((c) => c.includes('Changed the undo guard.')), d.comments.join('\n'));
   assert.ok(d.labelsRemoved.includes('4:agent:review'));
   assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
+});
+test('a rework whose checks fail can be retried and still gets your comments', async () => {
+  const d = fakes({ agent: [work(), work()], checks: { ok: false, failed: 'npm test', output: 'boom' } });
+  const item = { ...pr(), headSha: 'p0' };
+  assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'parked');
+  assert.deepEqual(d.pushed, []);
+  assert.ok(!d.comments.some((c) => c.includes('Changed the undo guard.')), 'the answer waits for the push');
+  // The retry sees what the first run posted, after your comment.
+  const retry = { ...item, comments: [...item.comments, ...d.comments.map((body) => ({ author: 'dennis-brutski', body, at: '2026-11-01T12:00:00Z' }))] };
+  d.deps.runChecks = async () => ({ ok: true, failed: null, output: '' });
+  const r = await runItem(retry, 'review', d.deps, 4201);
+  assert.equal(r.outcome, 'done', r.detail);
+  assert.match(d.agentCalls[1].prompt, /also handle redo/);
+  assert.deepEqual(d.pushed, ['factory/issue-1']);
+  assert.ok(d.comments.some((c) => c.includes('Changed the undo guard.')));
+});
+test('the rework answer is posted after the push', async () => {
+  const d = fakes({ agent: [work()] }), order = [];
+  const push = d.deps.ws.push, comment = d.deps.gh.comment;
+  d.deps.ws.push = async (...a) => { order.push('push'); return push(...a); };
+  d.deps.gh.comment = async (c, n, b) => { order.push('comment'); return comment(c, n, b); };
+  assert.equal((await runItem(pr(), 'review', d.deps, 4201)).outcome, 'done');
+  assert.deepEqual(order, ['push', 'comment']);
 });
 test('rework on an already flagged branch is checked only for what the rework changed', async () => {
   const d = fakes({ agent: [work()], changes: [{ status: 'M', path: 'test/unit/backup.test.js' }], reworkChanges: [{ status: 'M', path: 'src/state.js' }] });
