@@ -10,7 +10,7 @@ import { workspace } from './lib/workspace.mjs';
 import { runAgent } from './lib/agent.mjs';
 import { planUsage } from './lib/plan.mjs';
 import { runChecks, runSetup, runTestFiles } from './lib/checks.mjs';
-import { runItem } from './lib/stages.mjs';
+import { runItem, parkRunning } from './lib/stages.mjs';
 import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, acquireLock, preflight, pollLine } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
@@ -31,6 +31,8 @@ const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // che
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: cfg.pollSec });
 // The running sessions' stop functions (lib/stages.mjs), for `k` in the footer.
 const stoppers = new Map();
+// Every run from its start until it ends (lib/stages.mjs), so a fatal error can park them all.
+const runs = new Map();
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stoppers, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
@@ -40,7 +42,7 @@ const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--alway
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
 // stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs. halted: after a fatal error, runs start no more sessions.
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, checkSlots: slots(cfg.maxParallelChecks),
+const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, runs, checkSlots: slots(cfg.maxParallelChecks),
   planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping, halted: () => fatal };
 
 let release;
@@ -105,11 +107,18 @@ try {
   out.close();
   cannotRun(e.message);
   // Runs still going would carry on after the lock is free, where a second factory could take the same issues.
-  // So each run's session is stopped with the error, and the run parks with it (agent:needs-human and a comment);
-  // what has not wrapped up after WRAP_UP_MS is killed, and recover() re-queues its item on the next start.
+  // So the factory first parks every running issue itself (agent:needs-human and a comment with the error),
+  // also runs between sessions, then stops each run's session and waits for the runs to end.
+  // A run's own stop path (git, then gh) may be slow, so it says nothing more once parked.
+  // What has not wrapped up after WRAP_UP_MS is killed, and recover() re-queues its item on the next start.
   stopping = true; fatal = e.message;
-  for (const stop of stoppers.values()) stop(e.message);
-  await Promise.race([Promise.all(running.values()), new Promise((resolve) => setTimeout(resolve, WRAP_UP_MS))]);
+  const message = e.message;
+  const wrapUp = async () => {
+    await parkRunning(deps, message);
+    for (const stop of stoppers.values()) stop(message);
+    await Promise.all(running.values());
+  };
+  await Promise.race([wrapUp(), new Promise((resolve) => setTimeout(resolve, WRAP_UP_MS))]);
   killNow(1);
 } finally {
   out.close();
