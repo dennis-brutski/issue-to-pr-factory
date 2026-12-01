@@ -2706,7 +2706,7 @@ describe('live steps and stopping by hand', () => {
     d.deps.log = (m) => logs.push(m);
     d.deps.runAgent = async (a) => { a.onStep('🧠 thinking'); a.onStep('⚙ npm test'); return gate(40); };
     await runItem(issue, 'implement', d.deps, 4201);
-    assert.deepEqual(logs.filter((m) => m.includes(' step: ')), ['#1 gate step: 🧠 thinking', '#1 gate step: ⚙ npm test']);
+    assert.deepEqual(logs.filter((m) => m.includes(' step: ')), ['#1 factory step: setup', '#1 gate step: 🧠 thinking', '#1 gate step: ⚙ npm test']);
   });
 
   test('a step that runs long is logged at 2 minutes, then every 5, until the step changes', async (t) => {
@@ -2994,4 +2994,39 @@ describe('usage limit', () => {
       assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
     });
   }
+});
+
+// Between sessions the factory says what it does, for the footer: "#n factory step: …" lines.
+describe('factory steps', () => {
+  const steps = (lines) => lines.filter((l) => / factory step: /.test(l)).map((l) => l.replace(/^#\d+ factory step: /, ''));
+
+  test('an implement run sends a step for setup, the brakes, the checks and the push, in that order', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] }), lines = [];
+    d.deps.log = (l) => lines.push(l);
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(steps(lines), ['setup', 'brakes', 'checks', 'push', 'pull request']);
+    assert.ok(lines.indexOf('#1 factory step: setup') < lines.indexOf('#1 gate session started'));
+    assert.ok(lines.indexOf('#1 review session started') < lines.indexOf('#1 factory step: brakes'));
+  });
+
+  test('a wait for a check slot, held-out checks, tests on the base and auto-merge each get a step', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] }), lines = [];
+    d.deps.log = (l) => lines.push(l);
+    d.deps.cfg = { ...d.deps.cfg, autoMerge: true, heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]], testFiles: [['node', ['--test', '{files}']]] };
+    d.deps.checkSlots = async (fn, onWait) => { onWait(); return fn(); };
+    d.deps.ws.testsOnBase = async (dir, sha, testDirs, run) => run(['test/undo.test.js']);
+    d.deps.runTestFiles = async () => ({ passed: [], timedOut: null });
+    d.deps.gh.pullRequestSize = async () => ({ additions: 1, deletions: 1 });
+    d.deps.gh.autoMerge = async () => {};
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(steps(lines), ['setup', 'brakes', 'waiting for a check slot', 'checks and held-out checks',
+      'waiting for a check slot', 'tests on the base', 'push', 'pull request', 'auto-merge']);
+  });
+
+  test('a review run sends a step for the checks and the push', async () => {
+    const d = fakes({ agent: [work()] }), lines = [];
+    d.deps.log = (l) => lines.push(l);
+    assert.equal((await runItem(pr(), 'review', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(steps(lines), ['setup', 'brakes', 'checks', 'push']);
+  });
 });
