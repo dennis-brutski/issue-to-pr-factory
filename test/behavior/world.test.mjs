@@ -109,3 +109,39 @@ test("a world's GitHub already has the factory's labels, so a start makes none; 
     assert.equal(bare.state().repoLabels, undefined);
   } finally { w.close(); bare.close(); }
 });
+
+test('until fails at once with the exit code when no factory is running any more', async () => {
+  const w = await world({ settings: { baseBranch: 'missing' } });
+  try {
+    const f = w.start();
+    assert.equal(await f.exited, 1);
+    const t0 = Date.now();
+    await assert.rejects(w.until(() => false, 1000, 'never'), { message: /^never: no factory is running \(it exited with 1\)\n--- factory output ---\n/ });
+    assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  } finally { w.close(); }
+});
+
+test('until still resolves a true condition after the factory exited', async () => {
+  const w = await world({ settings: { baseBranch: 'missing' } });
+  try {
+    await w.start().exited;
+    await w.until(() => true, 1000, 'always');
+  } finally { w.close(); }
+});
+
+test('until in a world where no factory started waits for a condition that turns true later', async () => {
+  const w = await world();
+  try {
+    const ready = Date.now() + 300;
+    await w.until(() => Date.now() > ready, 100, 'a later condition');
+  } finally { w.close(); }
+});
+
+test('until still waits a short settle time after the factory exited, for a condition that turns true then', async () => {
+  const w = await world({ settings: { baseBranch: 'missing' } });
+  try {
+    await w.start().exited;
+    const ready = Date.now() + 300; // like an agent the exited factory killed, which dies a moment later
+    await w.until(() => Date.now() > ready, 1000, 'a condition just after the exit');
+  } finally { w.close(); }
+});
