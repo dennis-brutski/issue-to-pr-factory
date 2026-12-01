@@ -178,6 +178,34 @@ describe('gh commands', () => {
     const r = await call;
     assert.equal(r.code, 0, r.stderr);
   });
+  test('a call waits while another call takes over a stale lock', async () => {
+    const lock = `${stateFile}.lock`;
+    writeFileSync(lock, String(spawnSync(process.execPath, ['-e', '']).pid));
+    writeFileSync(`${lock}.takeover`, String(process.pid));
+    let done = false;
+    const call = run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 10_000 }).then((r) => { done = true; return r; });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(done, false, 'the call must not take over while another one does');
+    assert.equal(existsSync(lock), true, 'the stale lock stays until the takeover ends');
+    rmSync(`${lock}.takeover`);
+    const r = await call;
+    assert.equal(r.code, 0, r.stderr);
+  });
+  test('a takeover left by a killed call is cleared after a second', async () => {
+    const lock = `${stateFile}.lock`, old = new Date(Date.now() - 3000);
+    writeFileSync(lock, String(spawnSync(process.execPath, ['-e', '']).pid));
+    writeFileSync(`${lock}.takeover`, '');
+    utimesSync(`${lock}.takeover`, old, old);
+    const r = await run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 2000 });
+    assert.equal(r.code, 0, r.stderr);
+  });
+  test('parallel calls after a stale lock still run one at a time', async () => {
+    writeFileSync(`${stateFile}.lock`, String(spawnSync(process.execPath, ['-e', '']).pid));
+    const rs = await Promise.all(Array.from({ length: 20 }, () => run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 30_000 })));
+    for (const r of rs) assert.equal(r.code, 0, r.stderr);
+    assert.equal(state().calls.length, 20, 'every call wrote the state under the lock');
+    assert.equal(existsSync(`${stateFile}.lock`), false);
+  });
   test('listLabels and createLabel round-trip', async () => {
     assert.deepEqual(await gh.listLabels(cfg), []);
     await gh.createLabel(cfg, 'agent:implement');

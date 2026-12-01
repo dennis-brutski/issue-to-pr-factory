@@ -1,9 +1,10 @@
 // The lock the fake gh and claude take on their shared file. The factory kills its children with
 // SIGKILL on a second Ctrl-C, which skips any clean-up, so a lock can outlive its holder: the file
 // holds the holder's pid, and a lock whose holder is gone is taken over.
-import { openSync, writeSync, closeSync, readFileSync, statSync, renameSync, linkSync, rmSync } from 'node:fs';
+import { openSync, writeSync, closeSync, readFileSync, statSync, rmSync } from 'node:fs';
 
 const EMPTY_STALE_MS = 2000; // a holder killed between creating the file and writing its pid
+const TAKEOVER_STALE_MS = 1000; // a takeover lasts a read and a remove; one this old was killed
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const alive = (pid) => {
@@ -20,14 +21,23 @@ function staleContent(lockFile) {
   } catch { return null; }
 }
 
-/** Move a stale lock aside; put it back if a new holder took it in between. */
+/**
+ * Remove a stale lock, one waiter at a time. Only a waiter holding `${lockFile}.takeover` may remove
+ * the lock, and only while its content is still the stale value: no lock a new holder owns is ever
+ * removed or moved, so two waiters that read the same stale lock cannot both end up holding it.
+ */
 function takeOver(lockFile, stale) {
-  const aside = `${lockFile}.${process.pid}.stale`;
-  try { renameSync(lockFile, aside); } catch { return; }
+  const guard = `${lockFile}.takeover`;
   try {
-    if (readFileSync(aside, 'utf8') !== stale) linkSync(aside, lockFile);
-  } catch { /* a third process holds it now; it keeps it */ }
-  rmSync(aside, { force: true });
+    closeSync(openSync(guard, 'wx'));
+  } catch {
+    try { if (Date.now() - statSync(guard).mtimeMs > TAKEOVER_STALE_MS) rmSync(guard, { force: true }); } catch { /* gone */ }
+    sleep(10);
+    return;
+  }
+  try {
+    if (staleContent(lockFile) === stale) rmSync(lockFile, { force: true });
+  } finally { rmSync(guard, { force: true }); }
 }
 
 /**
