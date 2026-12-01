@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmS
 import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { sessionOf } from './session.mjs';
+import { openSync, closeSync } from 'node:fs';
 
 const die = (msg) => { process.stderr.write(`fake claude: ${msg}\n`); process.exit(1); };
 if (process.argv.includes('--version')) { process.stdout.write('fake 0.0.0\n'); process.exit(0); }
@@ -19,10 +20,21 @@ if (!scriptFile || !logFile) die('FAKE_CLAUDE_SCRIPT and FAKE_CLAUDE_LOG must be
 const at = Date.now();
 appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null, at })}\n`);
 
+// One reader and writer at a time: parallel runs share the script file. A call that dies frees the lock on exit.
+const lock = `${scriptFile}.lock`, deadline = Date.now() + 120_000;
+let locked = false;
+process.on('exit', () => { if (locked) rmSync(lock, { force: true }); });
+for (;;) {
+  try { closeSync(openSync(lock, 'wx')); locked = true; break; } catch (e) {
+    if (e.code !== 'EEXIST' || Date.now() > deadline) die(`cannot lock the script: ${e.message}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
 const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
 const step = (script[issue] ?? []).shift();
 if (!step || step.session !== session) die(`expected ${step?.session ?? 'nothing'} for #${issue}, got ${session}`);
 writeFileSync(scriptFile, JSON.stringify(script));
+rmSync(lock); locked = false;
 // The stream the real CLI writes with --output-format stream-json --verbose: an init line, the tool calls, the result line last.
 const event = (e) => process.stdout.write(`${JSON.stringify({ session_id: 'fake', ...e })}\n`);
 event({ type: 'system', subtype: 'init', cwd, tools: ['Bash', 'Read', 'Edit', 'Write'] });

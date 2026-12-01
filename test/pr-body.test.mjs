@@ -55,6 +55,11 @@ describe('render', () => {
   test('no tests that pass without the change, no section', () => {
     assert.doesNotMatch(render(parts), /Tests that pass without the change/);
   });
+
+  test('a checks note follows the checks line, before the footer', () => {
+    const body = render({ ...parts, checksNote: 'Passed only after a fix.' });
+    assert.match(body, /`npm test` — all passed\. Passed only after a fix\.\n\n---\n🏭 /);
+  });
 });
 
 describe('parse', () => {

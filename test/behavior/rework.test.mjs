@@ -12,7 +12,8 @@ test('failing checks park with the output and push nothing', async () => {
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const failing = "import { test } from 'node:test';\nimport assert from 'node:assert';\ntest('b', () => assert.fail('boom'));\n";
-    w.script(n, [gate(90), implement({ 'test/b.test.js': failing }, 'Add b'), clean]);
+    // The fix session commits nothing, so the checks fail a second time and the run stops.
+    w.script(n, [gate(90), implement({ 'test/b.test.js': failing }, 'Add b'), clean, { session: 'fix', output: ok('Found no cause') }]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     const park = factoryComments(w, n).at(-1).body;
@@ -20,6 +21,28 @@ test('failing checks park with the output and push nothing', async () => {
     assert.match(park, /boom/);
     assert.equal(w.branch(`factory/issue-${n}`), null);
     assert.equal(w.pr(), undefined);
+    assert.deepEqual(w.claudeCalls().map((c) => c.session), ['gate', 'implement', 'review', 'fix']);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('a failing check starts a fix session, and the fixed branch gets a pull request', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const failing = "import { test } from 'node:test';\nimport assert from 'node:assert';\ntest('b', () => assert.fail('boom'));\n";
+    const passing = "import { test } from 'node:test';\ntest('b', () => {});\n";
+    w.script(n, [gate(90), implement({ 'test/b.test.js': failing }, 'Add b'), clean,
+      { session: 'fix', write: { 'test/b.test.js': passing }, commit: 'Fix b', output: ok('Fixed b') }, clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
+    const fix = w.claudeCalls().find((c) => c.session === 'fix');
+    assert.match(fix.prompt, /`node --test` failed/);
+    assert.match(fix.prompt, /boom/);
+    assert.deepEqual(w.claudeCalls().map((c) => c.session), ['gate', 'implement', 'review', 'fix', 'review']);
+    assert.deepEqual(w.branch(`factory/issue-${n}`).subjects, ['Add b', 'Fix b']);
+    assert.match(w.pr().body, /The checks passed only after a fix session: `node --test` failed at first\./);
+    assert.match(f.output(), new RegExp(`#${n}\\s*│ checks failed, starting a fix session`));
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
