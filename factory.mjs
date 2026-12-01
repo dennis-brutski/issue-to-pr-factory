@@ -12,7 +12,7 @@ import { planUsage } from './lib/plan.mjs';
 import { runChecks, runSetup, runTestFiles } from './lib/checks.mjs';
 import { runItem, parkRunning } from './lib/stages.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tick, cleanup, acquireLock, preflight, pollLine } from './lib/loop.mjs';
+import { recover, tick, cleanup, reportMerged, acquireLock, preflight, pollLine } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -95,6 +95,7 @@ try {
   while (!stopping) {
     await ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
     await cleanup(deps, running);
+    await reportMerged(deps); // says on each auto-merged pull request GitHub merged that it did, once
     const started = await tick(deps, running);
     // After every poll, so the screen always says when the next one comes.
     const line = await pollLine(deps, running.size, started.length);
