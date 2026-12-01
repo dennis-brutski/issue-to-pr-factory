@@ -20,9 +20,13 @@ test('a usage limit stops the run without needs-human, waits for the reset, then
     assert.ok(w.item(n).labels.includes('agent:implement'));
     assert.ok(!w.item(n).labels.includes('agent:needs-human'));
     await w.until(() => !w.item(n).labels.includes('agent:in-progress'), 20000, 'the run to end');
-    assert.ok(Date.now() < resetsAt * 1000, 'the test machine was too slow to see the wait');
-    assert.equal(w.claudeCalls().length, 1); // nothing started during the wait
     await w.until(settled(w, n, 'agent:done'), 40000, 'the run after the reset');
+    // Nothing started during the wait: the first session came before the reset, the next (the gate) not before it.
+    const [first, second] = w.claudeCalls();
+    assert.equal(typeof first.at, 'number');
+    assert.ok(first.at < resetsAt * 1000, 'the first session started before the reset');
+    assert.equal(second.session, 'gate');
+    assert.ok(second.at >= resetsAt * 1000, `the gate after the limit started ${resetsAt * 1000 - second.at} ms before the reset`);
     assert.ok(Date.now() >= resetsAt * 1000);
     assert.equal(f.output().split('waiting until').length - 1, 1);
     assert.equal(factoryComments(w, n).filter((c) => /usage limit/.test(c.body)).length, 1);
