@@ -537,6 +537,14 @@ describe('waiting line', () => {
       '03:35:23  ◦ 1 running · usage limit, no new runs until 03:40 · next check at 03:40:23 · plan 5h 100% · week 9%');
   }));
 
+  test('a usage-limit wait that resets on another day shows the date and the time', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    assert.equal(show('03:35:23', '0 eligible · usage limit until 2026-12-03 09:05 · plan 5h 9% · week 100%'),
+      '03:35:23  ◦ waiting for the usage limit to reset at 2026-12-03 09:05 · next check at 03:40:23 · plan 5h 9% · week 100%');
+    assert.equal(show('03:36:23', '1 running · usage limit until 2026-12-03 09:05'),
+      '03:36:23  ◦ 1 running · usage limit, no new runs until 2026-12-03 09:05 · next check at 03:41:23');
+  }));
+
   test('not on a terminal, the usage-limit line stays as written', () => noColour(() => {
     const show = setup({ columns: undefined });
     assert.equal(show('03:35:23', '0 eligible · usage limit until 03:40'), '03:35:23  0 eligible · usage limit until 03:40');

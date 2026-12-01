@@ -605,6 +605,11 @@ describe('check line', () => {
     assert.equal(line, '1 running · usage limit until 03:40 · plan 5h 54% · week 92%');
   });
 
+  test('during a usage-limit wait that resets on another day: the date and the time', async () => {
+    const line = await pollLine({ cfg: config, pause: { until: new Date(2026, 11, 3, 9, 5).getTime() }, now: () => at(3, 35) }, 0, 0);
+    assert.equal(line, '0 eligible · usage limit until 2026-12-03 09:05');
+  });
+
   test('after the wait ends, the line is 0 eligible again', async () => {
     assert.equal(await pollLine({ cfg: config, pause: pause(), now: () => at(3, 41) }, 0, 0), '0 eligible');
     assert.equal(await pollLine({ cfg: config, pause: null, now: () => at(3, 35) }, 0, 0), '0 eligible');
