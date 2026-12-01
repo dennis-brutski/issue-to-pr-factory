@@ -512,6 +512,44 @@ describe('waiting line', () => {
     assert.equal(show('23:50:00', '0 eligible'), '23:50:00  ◦ waiting for labelled issues · next check at 23:55:00');
   }));
 
+  test('during a usage-limit wait, 0 eligible shows as waiting for the reset, not for labelled issues', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    assert.equal(show('03:35:23', '0 eligible · usage limit until 03:40 · plan 5h 100% (resets 03:39) · week 9%'),
+      '03:35:23  ◦ waiting for the usage limit to reset at 03:40 · next check at 03:40:23 · plan 5h 100% (resets 03:39) · week 9%');
+  }));
+
+  test('the usage-limit waiting line replaces the previous waiting line', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    show('03:30:23', '0 eligible');
+    assert.equal(show('03:35:23', '0 eligible · usage limit until 03:40'), '\x1b[1A\x1b[2K03:35:23  ◦ waiting for the usage limit to reset at 03:40 · next check at 03:40:23');
+    assert.equal(show('03:36:23', '0 eligible · usage limit until 03:40'), '\x1b[1A\x1b[2K03:36:23  ◦ waiting for the usage limit to reset at 03:40 · next check at 03:41:23');
+  }));
+
+  test('after the wait, 0 eligible waits for labelled issues again', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    show('03:35:23', '0 eligible · usage limit until 03:40');
+    assert.equal(show('03:40:23', '0 eligible'), '\x1b[1A\x1b[2K03:40:23  ◦ waiting for labelled issues · next check at 03:45:23');
+  }));
+
+  test('runs going during a usage-limit wait: the running count, then no new runs until the reset', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    assert.equal(show('03:35:23', '1 running · usage limit until 03:40 · plan 5h 100% · week 9%'),
+      '03:35:23  ◦ 1 running · usage limit, no new runs until 03:40 · next check at 03:40:23 · plan 5h 100% · week 9%');
+  }));
+
+  test('a usage-limit wait that resets on another day shows the date and the time', () => noColour(() => {
+    const show = setup({ columns: 120 });
+    assert.equal(show('03:35:23', '0 eligible · usage limit until 2026-12-03 09:05 · plan 5h 9% · week 100%'),
+      '03:35:23  ◦ waiting for the usage limit to reset at 2026-12-03 09:05 · next check at 03:40:23 · plan 5h 9% · week 100%');
+    assert.equal(show('03:36:23', '1 running · usage limit until 2026-12-03 09:05'),
+      '03:36:23  ◦ 1 running · usage limit, no new runs until 2026-12-03 09:05 · next check at 03:41:23');
+  }));
+
+  test('not on a terminal, the usage-limit line stays as written', () => noColour(() => {
+    const show = setup({ columns: undefined });
+    assert.equal(show('03:35:23', '0 eligible · usage limit until 03:40'), '03:35:23  0 eligible · usage limit until 03:40');
+  }));
+
   test('without pollSec there is no next check part', () => noColour(() => {
     const show = setup({ pollSec: undefined });
     assert.equal(show('23:42:26', '0 eligible'), '23:42:26  ◦ waiting for labelled issues');
