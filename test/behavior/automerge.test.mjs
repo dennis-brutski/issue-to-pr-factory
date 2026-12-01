@@ -72,3 +72,40 @@ test('an auto-merged pull request whose CI fails ends with auto-merge off, the c
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); rmSync(held.dir, { recursive: true, force: true }); }
 });
+
+test('once GitHub merges the auto-merged pull request, the factory says so on it once', async () => {
+  const held = heldOut();
+  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    const pr = w.pr();
+    w.merge(pr.number);
+    const said = () => factoryComments(w, pr.number).filter((c) => c.body.startsWith('🏭 **Merged by auto-merge**\n\nMerged as merge'));
+    await w.until(() => said().length === 1, 10000, 'the merged comment');
+    await w.until(() => /│ merged by auto-merge as merge\w+/.test(f.output()), 5000, 'the merged line');
+    const seen = polls(f);
+    await w.until(() => polls(f) >= seen + 2, 5000, 'two more polls');
+    assert.equal(said().length, 1, 'commented once');
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); rmSync(held.dir, { recursive: true, force: true }); }
+});
+
+test('a factory pull request merged by hand gets no merged comment', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    const pr = w.pr();
+    w.merge(pr.number);
+    const seen = polls(f);
+    await w.until(() => polls(f) >= seen + 2, 5000, 'two more polls');
+    assert.ok(w.state().calls.some((c) => c[0] === 'pr' && c[1] === 'list' && c.includes('merged')), 'it looked');
+    assert.ok(!factoryComments(w, pr.number).some((c) => c.body.includes('Merged by auto-merge')));
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
