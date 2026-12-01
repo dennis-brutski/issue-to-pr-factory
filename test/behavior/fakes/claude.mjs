@@ -16,7 +16,8 @@ if (!session) die(`unknown prompt: ${prompt.split('\n')[0]}`);
 
 const scriptFile = process.env.FAKE_CLAUDE_SCRIPT, logFile = process.env.FAKE_CLAUDE_LOG;
 if (!scriptFile || !logFile) die('FAKE_CLAUDE_SCRIPT and FAKE_CLAUDE_LOG must be set');
-appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null })}\n`);
+const at = Date.now();
+appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null, at })}\n`);
 
 const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
 const step = (script[issue] ?? []).shift();
@@ -30,7 +31,9 @@ for (const [i, command] of (step.commands ?? []).entries()) { // what the sessio
   if (i < step.commands.length - 1) event({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } });
 }
 
-if (step.rateLimit) event({ type: 'rate_limit_event', rate_limit_info: step.rateLimit }); // the CLI's own line about the plan's usage limit
+// resetsIn: the reset in seconds after this call, so a slow start cannot put it in the past
+const { resetsIn, ...info } = step.rateLimit ?? {};
+if (step.rateLimit) event({ type: 'rate_limit_event', rate_limit_info: resetsIn ? { ...info, resetsAt: Math.ceil(at / 1000) + resetsIn } : info }); // the CLI's own line about the plan's usage limit
 if (step.testConcerns) step.output = { ...step.output, test_concerns: step.testConcerns }; // what a review found in the test changes
 if (step.testChanges) step.output = { ...step.output, test_changes: step.testChanges }; // existing tests a work session changed
 const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
