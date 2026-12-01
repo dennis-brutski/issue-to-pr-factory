@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
@@ -108,4 +108,58 @@ test("a world's GitHub already has the factory's labels, so a start makes none; 
     assert.deepEqual([...w.state().repoLabels].sort(), all);
     assert.equal(bare.state().repoLabels, undefined);
   } finally { w.close(); bare.close(); }
+});
+
+// A fake killed by the factory (a second Ctrl-C, a gh timeout) leaves its lock behind; the next start clears it.
+const deadPid = () => execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+const locksOf = (w) => [join(w.dir, 'gh.json.lock'), join(w.dir, 'claude-script.json.lock')];
+
+test('start removes the gh state and script locks whose holder has exited', async () => {
+  const w = await world();
+  try {
+    for (const lock of locksOf(w)) writeFileSync(lock, deadPid());
+    const f = w.start();
+    for (const lock of locksOf(w)) assert.equal(existsSync(lock), false, `${lock} is cleared before the factory starts`);
+    f.signal('SIGKILL');
+    await f.exited;
+  } finally { w.close(); }
+});
+
+test('start removes an empty lock older than 2 s', async () => {
+  const w = await world();
+  try {
+    const old = new Date(Date.now() - 3000);
+    for (const lock of locksOf(w)) { writeFileSync(lock, ''); utimesSync(lock, old, old); }
+    const f = w.start();
+    for (const lock of locksOf(w)) assert.equal(existsSync(lock), false, `${lock} is cleared before the factory starts`);
+    f.signal('SIGKILL');
+    await f.exited;
+  } finally { w.close(); }
+});
+
+test('start keeps a lock whose holder is alive, and a fresh empty one', async () => {
+  const w = await world();
+  try {
+    const [ghLock, scriptLock] = locksOf(w);
+    writeFileSync(ghLock, String(process.pid));
+    writeFileSync(scriptLock, '');
+    const f = w.start();
+    assert.equal(readFileSync(ghLock, 'utf8'), String(process.pid));
+    assert.equal(existsSync(scriptLock), true);
+    f.signal('SIGKILL');
+    await f.exited;
+  } finally { w.close(); }
+});
+
+test('start clears no lock while a factory of the world is running', async () => {
+  const w = await world();
+  try {
+    const f1 = w.start();
+    const lock = locksOf(w)[1];
+    writeFileSync(lock, deadPid());
+    const f2 = w.start();
+    assert.equal(existsSync(lock), true, 'a running factory may own what looks stale');
+    f1.signal('SIGKILL'); f2.signal('SIGKILL');
+    await Promise.all([f1.exited, f2.exited]);
+  } finally { w.close(); }
 });
