@@ -187,6 +187,16 @@ test('the gate prompt explains contradictions and missing', () => {
   assert.match(p, /- `missing`: files, functions or tests the issue names that do not exist in the repo and that the issue does not ask to create/);
 });
 
+// The gate scores three parts of the issue; its prompt explains each and that a 1 stops the run.
+test('the gate prompt explains the three scores', () => {
+  const p = renderPrompt('gate', vars);
+  assert.match(p, /- `scores`: `\{ clarity, size, checkable \}`, each 1–3 \(3 good, 2 partial, 1 bad\)/);
+  assert.match(p, /`clarity`: the outcome, the scope and what done means are decided/);
+  assert.match(p, /`size`: one agent session can build it without someone steering/);
+  assert.match(p, /`checkable`: a test or a check can show it works/);
+  assert.match(p, /A score of 1 stops the run, whatever the confidence/);
+});
+
 // The explore write-up goes to gate and implement, so the owner's comments can refer to it.
 describe('explore write-up section', () => {
   const HEADING = '### The factory\'s explore write-up';

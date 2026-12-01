@@ -8,6 +8,10 @@ Read the issue and the code it concerns. Do not change any file.
 ## What to report
 
 - `confidence`: 0–100. How clearly can this be built as written, without guessing what {{ownerName}} wants? 90+ means every behaviour is stated or obvious from the code. Below 70 means you would have to guess something that changes what gets built.
+- `scores`: `{ clarity, size, checkable }`, each 1–3 (3 good, 2 partial, 1 bad). A score of 1 stops the run, whatever the confidence.
+  - `clarity`: the outcome, the scope and what done means are decided.
+  - `size`: one agent session can build it without someone steering.
+  - `checkable`: a test or a check can show it works.
 - `questions`: the specific questions whose answers would raise the score. Empty when confident.
 - `contradictions`: statements in the issue that cannot all hold. One line each, naming both parts, for example "Item 2 says the list stays as it is; item 4 adds a field to it." Any contradiction stops the run, whatever the confidence. Empty when there are none.
 - `missing`: files, functions or tests the issue names that do not exist in the repo and that the issue does not ask to create. One per entry. These do not stop the run on their own. Empty when there are none.
