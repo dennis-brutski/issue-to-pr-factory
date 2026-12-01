@@ -298,8 +298,8 @@ test('stopLabel gives each reason function its own label, never other', () => {
   }
 });
 
-// The two verify.mjs reasons (attribution lines, protected files before setup) are asserted in
-// test/comments-protected-reasons.test.mjs, where they are produced the real way.
+// The reasons verify.mjs, agent.mjs and eligibility.mjs write are asserted in the `stop labels`
+// block above, where they are produced the real way.
 test('the four stages.mjs reasons stats used to show as other get labels of their own', () => {
   const label = (reason) => stopLabel(stopped('implement', reason, 'agent:needs-human', 'factory/issue-1'));
   assert.equal(label(reasons.readOnlyChanged('gate')), 'read-only step changed files');
