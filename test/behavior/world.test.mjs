@@ -136,3 +136,12 @@ test('until in a world where no factory started waits for a condition that turns
     await w.until(() => Date.now() > ready, 100, 'a later condition');
   } finally { w.close(); }
 });
+
+test('until still waits a short settle time after the factory exited, for a condition that turns true then', async () => {
+  const w = await world({ settings: { baseBranch: 'missing' } });
+  try {
+    await w.start().exited;
+    const ready = Date.now() + 300; // like an agent the exited factory killed, which dies a moment later
+    await w.until(() => Date.now() > ready, 1000, 'a condition just after the exit');
+  } finally { w.close(); }
+});

@@ -20,6 +20,7 @@ const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 // So every wait holds for at least this long; a per-call wait only matters when it is longer.
 // A passing test is just as fast: until returns as soon as its condition holds.
 export const UNTIL_FLOOR_MS = 120_000;
+export const EXIT_SETTLE_MS = 1000; // until fails this long after the last factory exited, not at once
 // How long a write waits for the fake GitHub state's lock, here and in fakes/gh.mjs.
 export const LOCK_WAIT_MS = 120_000;
 
@@ -103,7 +104,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   };
   const now = () => new Date().toISOString();
   const running = new Set(), outputs = [];
-  let started = false, lastExit; // lastExit: the last factory's exit code, or its signal
+  let started = false, lastExit, lastExitAt = 0; // lastExit: the last factory's exit code, or its signal; lastExitAt: when
 
   const w = {
     dir, origin, runDir, settingsFile,
@@ -157,15 +158,17 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       proc.stderr.on('data', (d) => { out += d; });
       running.add(proc); started = true;
       outputs.push(() => out);
-      const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); lastExit = code ?? sig; resolve(code ?? sig); }));
+      const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); lastExit = code ?? sig; lastExitAt = Date.now(); resolve(code ?? sig); }));
       return { proc, output: () => out, signal: (sig) => proc.kill(sig), exited };
     },
     async until(fn, ms = UNTIL_FLOOR_MS, what = 'condition') {
       const end = Date.now() + Math.max(ms, UNTIL_FLOOR_MS);
       const tail = () => `\n--- factory output ---\n${outputs.map((o) => o()).join('\n---\n').slice(-3000)}`;
       for (;;) {
-        // Once every factory started here has exited nothing changes any more: check once more, then fail.
-        const gone = started && running.size === 0;
+        // Once every factory started here has exited and settled, nothing changes any more: check once
+        // more, then fail. The settle time lets what the factory leaves behind (an agent it just killed,
+        // reparented and not yet reaped) catch up.
+        const gone = started && running.size === 0 && Date.now() - lastExitAt > EXIT_SETTLE_MS;
         if (await fn()) return;
         if (gone) throw new Error(`${what}: no factory is running (it exited with ${lastExit})${tail()}`);
         if (Date.now() > end) throw new Error(`timed out waiting for ${what}${tail()}`);
