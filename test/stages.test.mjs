@@ -1451,6 +1451,14 @@ describe('implement model', () => {
     assert.ok(required.includes('contradictions') && required.includes('missing'));
   });
 
+  test('the gate scores clarity, size and checkable, each 1 to 3', () => {
+    const { properties, required } = schemas.gate;
+    const score = { type: 'integer', minimum: 1, maximum: 3 };
+    assert.deepEqual(properties.scores.properties, { clarity: score, size: score, checkable: score });
+    assert.deepEqual(properties.scores.required, ['clarity', 'size', 'checkable']);
+    assert.ok(required.includes('scores'));
+  });
+
   test('a simple issue is drafted on simpleModel, reviewed and fixed on model', async () => {
     const { seen } = await run(simpleGate, { model: 'opus', gateModel: 'sonnet', simpleModel: 'sonnet' },
       { verdict: 'findings', findings: ['Missing test for redo'] });
@@ -1591,7 +1599,7 @@ describe('park and pull request text', () => {
   };
   const OUTPUT = 'not ok 1 - undo\n  ```\n  expected 2\nnot ok 2 - redo';
 
-  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[] }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
+  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
   function deps({ gate = { confidence: 87, questions: [] }, changes = [{ status: 'M', path: 'src/state.js' }], ...extra } = {}) {
     const opened = [], comments = [];
     const queue = [ok(gate), ok({ status: 'complete', summary: 'Changed undo.', detail: '' }), ok({ verdict: 'clean', findings: [] })];
@@ -1743,6 +1751,30 @@ describe('park and pull request text', () => {
     const r = await runItem(issue, 'implement', deps({ gate: { confidence: 20, questions: ['Which?'] } }).d, 4201);
     assert.equal(r.detail, `This issue is not clear enough to build without guessing (confidence 20 of 100, needs ${deps().d.cfg.confidenceThreshold}).`
       + '\n\nQuestions:\n\n- Which?\n\nAnswer in a comment, then remove the label.');
+  });
+
+  test('a score of 1 stops the run even at confidence 95, and the stop shows the three scores', async () => {
+    const { d, comments, opened } = deps({ gate: { confidence: 95, questions: ['How is it checked?'], contradictions: [], missing: [], scores: { clarity: 3, size: 2, checkable: 1 } } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.equal(r.detail, [
+      `This issue is not clear enough to build without guessing (confidence 95 of 100, needs ${d.cfg.confidenceThreshold}; clarity 3 · size 2 · checkable 1).`,
+      'Questions:\n\n- How is it checked?',
+      'Answer in a comment, then remove the label.',
+    ].join('\n\n'));
+    assert.equal(stopLabel(comments.at(-1)), 'not clear enough');
+    assert.equal(opened.length, 0);
+  });
+
+  test('scores of 2 and 3 do not stop a confident run', async () => {
+    const { d } = deps({ gate: { confidence: 90, questions: [], contradictions: [], missing: [], scores: { clarity: 2, size: 3, checkable: 2 } } });
+    assert.equal((await runItem(issue, 'implement', d, 4201)).outcome, 'done');
+  });
+
+  test('a low confidence stop shows the scores too', async () => {
+    const { d } = deps({ gate: { confidence: 55, questions: ['Which?'], contradictions: [], missing: [], scores: { clarity: 2, size: 3, checkable: 2 } } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.match(r.detail, new RegExp(`^This issue is not clear enough to build without guessing \\(confidence 55 of 100, needs ${d.cfg.confidenceThreshold}; clarity 2 · size 3 · checkable 2\\)\\.`));
   });
 
   test('rework and merge parks leave an empty line before the list of protected files', async () => {
