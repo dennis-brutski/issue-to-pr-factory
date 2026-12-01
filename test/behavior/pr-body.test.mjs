@@ -30,6 +30,7 @@ test('an implement re-run puts a Tests that change list added since into the pul
     setBody(w, n, 'Do it.\n\n## Tests that change\n\n- `test/a.test.js`: expects 2\n');
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 3;\n' }, 'Change a again'), clean]);
     w.unlabel(n, 'agent:done');
+    w.label(n, 'agent:implement'); // the first run's pull request took the trigger off
     await w.until(settled(w, n, 'agent:done'), 20000, 'the second run');
     assert.match(w.pr().body, /Closes #\d+\n\n## Tests that change\n\n- `test\/a\.test\.js`\n\n## What changed/);
     f.signal('SIGINT'); await f.exited;
