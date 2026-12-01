@@ -103,6 +103,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   };
   const now = () => new Date().toISOString();
   const running = new Set(), outputs = [];
+  let started = false, lastExit; // lastExit: the last factory's exit code, or its signal
 
   const w = {
     dir, origin, runDir, settingsFile,
@@ -154,16 +155,20 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       let out = '';
       proc.stdout.on('data', (d) => { out += d; });
       proc.stderr.on('data', (d) => { out += d; });
-      running.add(proc);
+      running.add(proc); started = true;
       outputs.push(() => out);
-      const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); resolve(code ?? sig); }));
+      const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); lastExit = code ?? sig; resolve(code ?? sig); }));
       return { proc, output: () => out, signal: (sig) => proc.kill(sig), exited };
     },
     async until(fn, ms = UNTIL_FLOOR_MS, what = 'condition') {
       const end = Date.now() + Math.max(ms, UNTIL_FLOOR_MS);
+      const tail = () => `\n--- factory output ---\n${outputs.map((o) => o()).join('\n---\n').slice(-3000)}`;
       for (;;) {
+        // Once every factory started here has exited nothing changes any more: check once more, then fail.
+        const gone = started && running.size === 0;
         if (await fn()) return;
-        if (Date.now() > end) throw new Error(`timed out waiting for ${what}\n--- factory output ---\n${outputs.map((o) => o()).join('\n---\n').slice(-3000)}`);
+        if (gone) throw new Error(`${what}: no factory is running (it exited with ${lastExit})${tail()}`);
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}${tail()}`);
         await new Promise((r) => setTimeout(r, 100));
       }
     },
