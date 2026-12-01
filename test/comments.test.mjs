@@ -180,6 +180,13 @@ describe('stop labels', () => {
     assert.equal(label(park), 'workflow files');
   });
 
+  test('dotfiles or editor folders at the repo root are labelled dotfiles', async () => {
+    const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'A', path: '.bashrc' }] }) });
+    const { park } = await verifyBranch(ws, cfg, dir);
+    assert.ok(park.includes('adds dotfiles or editor folders'), park);
+    assert.equal(label(park), 'dotfiles');
+  });
+
   // lib/agent.mjs, as the stages wrap it: "The <step> step failed: <reason>"
   const session = (r, code = 0) => ({ code, timedOut: false, stderr: '', stdout: JSON.stringify({ type: 'result', session_id: 's1', ...r }) });
   const failed = (exec) => label(reasons.stepFailed('implement', interpret(exec, 45).reason));
