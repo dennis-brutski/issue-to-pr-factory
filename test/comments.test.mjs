@@ -286,6 +286,14 @@ const SAMPLES = {
   mergeDraft: ['- package.json'],
 };
 
+test('notClear shows the three scores in its first line when the gate gave them', () => {
+  const first = (body) => body.split('\n')[0];
+  assert.equal(first(reasons.notClear(55, 70, '- Which?', '', '', { clarity: 2, size: 3, checkable: 1 })),
+    'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70; clarity 2 · size 3 · checkable 1).');
+  assert.equal(first(reasons.notClear(55, 70, '- Which?')),
+    'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70).');
+});
+
 test('every reason function has a label and a sample here', () => {
   assert.deepEqual(Object.keys(reasons).sort(), Object.keys(SAMPLES).sort());
   for (const [name, fn] of Object.entries(reasons)) assert.ok(fn.label && !fn.label.startsWith('other'), name);

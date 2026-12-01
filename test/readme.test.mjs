@@ -118,7 +118,7 @@ describe('diagram direction', () => {
     assert.match(run, /^flowchart TD\n/);
     const edge = (from, label, to) => assert.match(run, new RegExp(`\\b${from}\\b[^\\n]*-->\\|"${label}"\\|\\s*${to}\\b`), `${from} -${label}-> ${to}`);
     edge('start', 'fail', 'setupFailed');
-    edge('gate', 'below confidenceThreshold or a contradiction', 'ask');
+    edge('gate', 'below confidenceThreshold, a score of 1 or a contradiction', 'ask');
     edge('impl', 'could not finish or no changes', 'implStop');
     edge('review', 'findings', 'fix');
     edge('fix', 'could not finish', 'fixStop');
@@ -543,6 +543,10 @@ describe('factory approve issues: sharpen first', () => {
     assert.match(part, /the issue, its comments or the code/);
     assert.match(part, /remove it, or turn it into a question for the owner/);
   });
+});
+
+test('the gate text says a score of 1 stops the run', () => {
+  assert.match(README, /\*\*The gate:\*\*[^\n]*three scores[^\n]*is 1 whatever the confidence/);
 });
 
 describe('factory skills change labels and bodies with gh api', () => {
