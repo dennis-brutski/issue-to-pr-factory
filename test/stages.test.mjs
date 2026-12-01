@@ -2141,6 +2141,27 @@ describe('park and pull request text', () => {
     assert.doesNotMatch(prompts[0].prompt, /Factory stopped/);
   });
 
+  test('each reply like 1a is read against the newest not-clear stop before it', async () => {
+    const NAME = { question: 'What is the flag called?', options: ['--max', '--limit'], recommended: 0 };
+    const stopFor = async (q) => {
+      const s = deps({ gate: { confidence: 20, questions: [q] } });
+      await runItem(issue, 'implement', s.d, 4201);
+      return stopped('implement', s.comments.at(-1).split('\n\n').slice(1, -1).join('\n\n'), 'agent:needs-human');
+    };
+    const answered = { ...issue, comments: [
+      { author: 'dennis-brutski', body: await stopFor(BLANK), at: '2026-11-01T10:00:00Z' },
+      { author: 'dennis-brutski', body: '1a', at: '2026-11-01T11:00:00Z' },
+      { author: 'dennis-brutski', body: await stopFor(NAME), at: '2026-11-01T12:00:00Z' },
+      { author: 'dennis-brutski', body: '1b', at: '2026-11-01T13:00:00Z' },
+    ] };
+    const { d } = deps();
+    const prompts = [], run = d.runAgent;
+    d.runAgent = async (a) => { prompts.push(a); return run(a); };
+    await runItem(answered, 'implement', d, 4201);
+    assert.match(prompts[0].prompt, /^- Should the limit count blank lines\? No, only code lines$/m);
+    assert.match(prompts[0].prompt, /^- What is the flag called\? --limit$/m);
+  });
+
   test('missing entries alone do not stop a run, and later stops do not list them', async () => {
     const clear = deps({ gate: { confidence: 90, questions: [], contradictions: [], missing: ['lib/undo.mjs'] } });
     assert.equal((await runItem(issue, 'implement', clear.d, 4201)).outcome, 'done');

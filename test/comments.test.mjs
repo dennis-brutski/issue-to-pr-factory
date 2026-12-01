@@ -362,6 +362,10 @@ describe('expandAnswers', () => {
     assert.equal(expandAnswers('1a', stopped('implement', reasons.notClear(40, 70, '- Which?'), LABEL)), '1a');
   });
 
+  test('reads a stop comment with CRLF line endings', () => {
+    assert.equal(expandAnswers('1a', stop.replace(/\n/g, '\r\n')), 'Should the limit count blank lines? No, only code lines');
+  });
+
   test('does not read codes inside words or numbers', () => {
     assert.equal(expandAnswers('x1a 11a 1ab', stop), 'x1a 11a 1ab');
   });
@@ -374,6 +378,8 @@ test('lastNotClear finds the newest not-clear stop by the owner', () => {
   assert.equal(lastNotClear([c(older, T), c(newer, T2), c(other, '2026-11-01T12:00:00Z')], OWNER), newer);
   assert.equal(lastNotClear([c(newer, T2, 'someone')], OWNER), '');
   assert.equal(lastNotClear([], OWNER), '');
+  assert.equal(lastNotClear([c(older, T), c(newer, T2)], OWNER, T2), older, 'only stops older than the given time');
+  assert.equal(lastNotClear([c(older, T), c(newer, T2)], OWNER, T), '');
 });
 
 test('every reason function has a label and a sample here', () => {
