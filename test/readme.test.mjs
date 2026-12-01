@@ -548,3 +548,35 @@ describe('factory approve issues: sharpen first', () => {
 test('the gate text says a score of 1 stops the run', () => {
   assert.match(README, /\*\*The gate:\*\*[^\n]*three scores[^\n]*is 1 whatever the confidence/);
 });
+
+describe('factory skills change labels and bodies with gh api', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (name) => readFileSync(join(ROOT, name, 'SKILL.md'), 'utf8');
+
+  test('neither skill uses gh issue edit or gh pr edit, and each says why', () => {
+    for (const name of ['factory-resolve-stops', 'factory-approve-issues']) {
+      const skill = read(name);
+      assert.doesNotMatch(skill, /gh (issue|pr) edit/, name);
+      assert.match(skill, /classic project cards/, name);
+    }
+  });
+
+  test('resolve stops removes agent:needs-human with a REST DELETE', () => {
+    assert.ok(read('factory-resolve-stops').includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human'));
+  });
+
+  test('resolve stops writes out the relabel as gh api calls', () => {
+    const skill = read('factory-resolve-stops');
+    const relabel = skill.slice(skill.indexOf('- **Relabel:**'));
+    assert.ok(relabel.includes("gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'"));
+    assert.ok(relabel.includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:explore'));
+    assert.ok(relabel.includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human'));
+  });
+
+  test('approve issues replaces the body with PATCH and adds the label with gh api', () => {
+    const skill = read('factory-approve-issues');
+    assert.ok(skill.includes('gh api -X PATCH repos/<repo>/issues/87 -F body=@<file>'));
+    assert.ok(skill.includes("gh api repos/<repo>/issues/87/labels -f 'labels[]=agent:implement'"));
+    assert.ok(skill.includes("gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'"));
+  });
+});
