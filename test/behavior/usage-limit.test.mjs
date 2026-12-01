@@ -51,7 +51,7 @@ test('a poll during the wait names the usage limit and its reset time, not label
     const resetsAt = Math.ceil(Date.now() / 1000) + 3600;
     const reset = new Date(resetsAt * 1000);
     const hhmm = `${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`;
-    w.script(n, [limitHit(resetsAt)]);
+    w.script(n, [limitHit({ resetsAt })]);
     const f = w.start();
     await w.until(() => /usage limit reached; waiting until/.test(f.output()), 20000, 'the wait');
     await w.until(() => f.output().includes(`0 eligible · usage limit until ${hhmm}`), 20000, 'a poll during the wait');
