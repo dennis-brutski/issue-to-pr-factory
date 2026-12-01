@@ -604,6 +604,30 @@ describe('a failed check starts a fix session', () => {
     assert.match(d.opened[0].body, /## Tests changed[\s\S]*new message/);
   });
 
+  // A fix session's answer that changed an existing test, and a pull request body the stage reads back.
+  const fixWithTestChange = () => ok({ status: 'complete', summary: 'Fixed.', detail: '', test_changes: [{ file: 'test/a.test.js', test: 'adds', reason: 'new message' }] });
+  const withBody = (d) => { d.deps.gh.pullRequestBody = async () => 'Closes #1\n\n## Checks\n\n- npm test'; };
+
+  test('rework: the fix session reports its test changes in the pull request', async () => {
+    const d = fakes({ agent: [work(), fixWithTestChange(), review()] });
+    checksIn(d, red, green);
+    withBody(d);
+    const r = await runItem(pullRequest, 'review', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.bodies.length, 1);
+    assert.match(d.bodies[0], /## Tests changed[\s\S]*test\/a\.test\.js[\s\S]*new message[\s\S]*## Checks/);
+  });
+
+  test('merge: the fix session reports its test changes in the pull request', async () => {
+    const d = fakes({ agent: [fixWithTestChange(), review()] });
+    checksIn(d, red, green);
+    withBody(d);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.bodies.length, 1);
+    assert.match(d.bodies[0], /## Tests changed[\s\S]*test\/a\.test\.js[\s\S]*new message[\s\S]*## Checks/);
+  });
+
   test('rework recovers and posts that the checks passed only after a fix', async () => {
     const d = fakes({ agent: [work(), work(), review()] });
     checksIn(d, red, green);
@@ -642,6 +666,16 @@ describe('a failed check starts a fix session', () => {
     assert.deepEqual(sessions(d), ['fix', 'review']);
     assert.deepEqual(d.pushed, ['factory/issue-1']);
     assert.ok(d.comments.some((c) => /checks passed only after a fix session/.test(c)));
+  });
+
+  test('merge: test concerns from the review after the fix make the pull request a draft', async () => {
+    const d = fakes({ agent: [work(), ok({ verdict: 'clean', findings: [], test_concerns: ['weakened'] })] });
+    checksIn(d, red, green);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(d.drafts, [true]);
+    assert.match(d.comments.at(-1), /The merge was pushed, but the branch changes files you should check, so the pull request is now a draft/);
+    assert.match(d.comments.at(-1), /test concern from the review: weakened/);
   });
 
   test('merge stops when the checks fail twice', async () => {
