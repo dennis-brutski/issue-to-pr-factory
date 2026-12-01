@@ -472,6 +472,16 @@ describe('a failed check starts a fix session', () => {
     assert.deepEqual(sessions(d), ['gate', 'implement', 'review']);
   });
 
+  test('refused held-out checks stop at once, with no fix session', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    checksIn(d, { ok: false, failed: 'held-out checks', output: 'heldOutDir /home/u/runs/t/held is inside the run folder (runDir /home/u/runs/t), which agents can read.' });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review']);
+    assert.equal(d.checkRuns, 1);
+    assert.deepEqual(d.pushed, []);
+  });
+
   test('a check that timed out stops at once', async () => {
     const d = fakes({ agent: [gate(90), work(), review()] });
     checksIn(d, { ...red, timedOut: true });
