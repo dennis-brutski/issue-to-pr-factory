@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
@@ -175,7 +175,7 @@ test('uncommitted leftovers park', async () => {
   assert.deepEqual(d.pushed, []);
 });
 test('red checks park with the failing step and never push', async () => {
-  const d = fakes({ agent: [gate(90), work(), review()], checks: { ok: false, failed: 'npm test', output: 'AssertionError: 1 !== 2' } });
+  const d = fakes({ agent: [gate(90), work(), review(), work(), review()], checks: { ok: false, failed: 'npm test', output: 'AssertionError: 1 !== 2' } });
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.equal(r.outcome, 'parked');
   assert.ok(d.comments[0].includes('npm test') && d.comments[0].includes('AssertionError'));
@@ -481,6 +481,264 @@ test('runTestFiles stops on a timeout and names the command', real, async () => 
   assert.equal(r.timedOut.failed, 'sleep 5');
   assert.match(r.timedOut.output, /timed out/);
 });
+// A failed check gets one fix session, a review, and the brakes and checks again; a second failure stops.
+describe('a failed check starts a fix session', () => {
+  const red = { ok: false, failed: 'npm test', output: 'AssertionError: RED-OUTPUT 1 !== 2' };
+  const green = { ok: true, failed: null, output: '' };
+  // The checks answer in turn; the last answer stays.
+  const checksIn = (d, ...answers) => {
+    d.checkRuns = 0;
+    d.deps.runChecks = async () => answers[Math.min(d.checkRuns++, answers.length - 1)];
+  };
+  const sessions = (d) => d.agentCalls.map((a) => a.session);
+  const pullRequest = pr();
+
+  test('implement recovers: fix, review, checks again, and a pull request that says so', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    checksIn(d, red, green);
+    const logs = [];
+    d.deps.log = (m) => logs.push(m);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review', 'fix', 'review']);
+    assert.equal(d.agentCalls[4].readOnly, true);
+    assert.match(d.agentCalls[3].prompt, /`npm test` failed/);
+    assert.match(d.agentCalls[3].prompt, /RED-OUTPUT/);
+    assert.equal(d.checkRuns, 2);
+    assert.deepEqual(d.pushed, ['factory/issue-1']);
+    assert.equal(d.pushedSha, 'abc2'); // the fix's commit
+    assert.ok(logs.includes('#1 checks failed, starting a fix session'));
+    assert.match(d.opened[0].body, /The checks passed only after a fix session: `npm test` failed at first\./);
+    assert.equal(d.opened[0].draft, false);
+  });
+
+  test('implement stops when the checks fail again after the fix', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    checksIn(d, red);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /`npm test` failed when the factory ran the checks/);
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review', 'fix', 'review']);
+    assert.equal(d.checkRuns, 2);
+    assert.deepEqual(d.pushed, []);
+  });
+
+  test('a held-out check failure stops at once', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    checksIn(d, { ...red, failed: 'node --test /held', heldOut: true });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /A held-out check failed/);
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review']);
+  });
+
+  test('refused held-out checks stop at once, with no fix session', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    checksIn(d, { ok: false, failed: 'held-out checks', output: 'heldOutDir /home/u/runs/t/held is inside the run folder (runDir /home/u/runs/t), which agents can read.' });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review']);
+    assert.equal(d.checkRuns, 1);
+    assert.deepEqual(d.pushed, []);
+  });
+
+  test('a check that timed out stops at once', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    checksIn(d, { ...red, timedOut: true });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /`npm test` failed when the factory ran the checks/);
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review']);
+    assert.equal(d.checkRuns, 1);
+  });
+
+  test('a fix that commits nothing gets the checks once more, without a review', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work()], noNewCommits: true });
+    checksIn(d, red, green);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(sessions(d), ['gate', 'implement', 'review', 'fix']);
+    assert.equal(d.checkRuns, 2);
+  });
+
+  test('a fix that cannot finish stops the run', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work('incomplete', 'cannot see the cause')] });
+    checksIn(d, red, green);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /could not fix the failed check `npm test`/);
+    assert.match(r.detail, /cannot see the cause/);
+    assert.deepEqual(d.pushed, []);
+  });
+
+  test('the brakes judge the fix commit again', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), ok({ status: 'complete', summary: 'Fixed.', detail: '' }), review()] });
+    checksIn(d, red, green);
+    const view = d.deps.ws.againstBase;
+    // The fix adds an attribution line: the brakes stop it before the second check run.
+    d.deps.ws.againstBase = async (dir, opts) => fakeView({
+      ...(await view(dir, opts)),
+      messages: async () => (d.agentCalls.length >= 4 ? ['Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>'] : ['Fix undo']),
+    });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.equal(d.checkRuns, 1);
+    assert.deepEqual(d.pushed, []);
+  });
+
+  test('implement puts findings after the recovery under the note, and its test concerns make a draft', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), work(), ok({ verdict: 'findings', findings: ['the guard is still loose'], test_concerns: ['a test was weakened'] })] });
+    checksIn(d, red, green);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.agentCalls.length, 5); // no further fix
+    assert.match(d.opened[0].body, /## Review findings after the fix[\s\S]*the guard is still loose/);
+    assert.match(d.opened[0].body, /test concern from the review: a test was weakened/);
+    assert.equal(d.opened[0].draft, true);
+  });
+
+  test('the fix session reports its test changes in the pull request', async () => {
+    const d = fakes({ agent: [gate(90), work(), review(), ok({ status: 'complete', summary: 'Fixed.', detail: '', test_changes: [{ file: 'test/a.test.js', test: 'adds', reason: 'new message' }] }), review()] });
+    checksIn(d, red, green);
+    await runItem(issue, 'implement', d.deps, 4201);
+    assert.match(d.opened[0].body, /## Tests changed[\s\S]*new message/);
+  });
+
+  // A fix session's answer that changed an existing test, and a pull request body the stage reads back.
+  const fixWithTestChange = () => ok({ status: 'complete', summary: 'Fixed.', detail: '', test_changes: [{ file: 'test/a.test.js', test: 'adds', reason: 'new message' }] });
+  const withBody = (d) => { d.deps.gh.pullRequestBody = async () => 'Closes #1\n\n## Checks\n\n- npm test'; };
+
+  test('rework: the fix session reports its test changes in the pull request', async () => {
+    const d = fakes({ agent: [work(), fixWithTestChange(), review()] });
+    checksIn(d, red, green);
+    withBody(d);
+    const r = await runItem(pullRequest, 'review', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.bodies.length, 1);
+    assert.match(d.bodies[0], /## Tests changed[\s\S]*test\/a\.test\.js[\s\S]*new message[\s\S]*## Checks/);
+  });
+
+  test('merge: the fix session reports its test changes in the pull request', async () => {
+    const d = fakes({ agent: [fixWithTestChange(), review()] });
+    checksIn(d, red, green);
+    withBody(d);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.bodies.length, 1);
+    assert.match(d.bodies[0], /## Tests changed[\s\S]*test\/a\.test\.js[\s\S]*new message[\s\S]*## Checks/);
+  });
+
+  test('rework recovers and posts that the checks passed only after a fix', async () => {
+    const d = fakes({ agent: [work(), work(), review()] });
+    checksIn(d, red, green);
+    const r = await runItem(pullRequest, 'review', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(sessions(d), ['rework', 'fix', 'review']);
+    assert.deepEqual(d.pushed, ['factory/issue-1']);
+    assert.match(d.comments.at(-1), /checks passed only after a fix session: `npm test` failed at first\./);
+  });
+
+  test('rework posts the findings of the review after the fix, and its test concerns make a draft', async () => {
+    const d = fakes({ agent: [work(), work(), ok({ verdict: 'findings', findings: ['still loose'], test_concerns: ['weakened'] })] });
+    checksIn(d, red, green);
+    const r = await runItem(pullRequest, 'review', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.equal(d.agentCalls.length, 3);
+    assert.ok(d.comments.some((c) => /checks passed only after a fix session/.test(c) && c.includes('still loose')));
+    assert.deepEqual(d.drafts, [true]);
+    assert.match(d.comments.at(-1), /test concern from the review: weakened/);
+  });
+
+  test('rework stops when the checks fail twice', async () => {
+    const d = fakes({ agent: [work(), work(), review()] });
+    checksIn(d, red);
+    const r = await runItem(pullRequest, 'review', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /`npm test` failed when the factory ran the checks/);
+    assert.deepEqual(d.pushed, []);
+  });
+
+  test('merge recovers and says so', async () => {
+    const d = fakes({ agent: [work(), review()] });
+    checksIn(d, red, green);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(sessions(d), ['fix', 'review']);
+    assert.deepEqual(d.pushed, ['factory/issue-1']);
+    assert.ok(d.comments.some((c) => /checks passed only after a fix session/.test(c)));
+  });
+
+  test('merge: test concerns from the review after the fix make the pull request a draft', async () => {
+    const d = fakes({ agent: [work(), ok({ verdict: 'clean', findings: [], test_concerns: ['weakened'] })] });
+    checksIn(d, red, green);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.deepEqual(d.drafts, [true]);
+    assert.match(d.comments.at(-1), /The merge was pushed, but the branch changes files you should check, so the pull request is now a draft/);
+    assert.match(d.comments.at(-1), /test concern from the review: weakened/);
+  });
+
+  test('merge stops when the checks fail twice', async () => {
+    const d = fakes({ agent: [work(), review()] });
+    checksIn(d, red);
+    const r = await runItem({ ...pullRequest, labels: ['agent:merge'] }, 'merge', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.deepEqual(d.pushed, []);
+  });
+});
+
+test('runChecks says when a check timed out', async () => {
+  const confined = async () => ({ code: 124, stdout: 'slow', stderr: '', timedOut: true });
+  const r = await runChecks('/w', { ...config, ...scorePad }, 4321, undefined, { confined });
+  assert.equal(r.ok, false);
+  assert.equal(r.timedOut, true);
+  assert.match(r.output, /timed out/);
+  const failing = async () => ({ code: 1, stdout: 'no', stderr: '', timedOut: false });
+  assert.equal((await runChecks('/w', { ...config, ...scorePad }, 4321, undefined, { confined: failing })).timedOut, undefined);
+});
+
+// The factory's own steps are timed into the issue's log folder, so runs can be compared.
+describe('step times', () => {
+  const lines = (root) => readFileSync(join(root, 'logs', 'issue-1', 'steps.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+  test('setup and the checks are appended to steps.jsonl with start, duration and result', async () => {
+    const root = tempDir('factory-steps-');
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    const steps = lines(root);
+    assert.deepEqual(steps.map((s) => [s.step, s.ok]), [['setup', true], ['checks', true]]);
+    for (const s of steps) {
+      assert.deepEqual(Object.keys(s), ['step', 'start', 'ms', 'ok']);
+      assert.ok(Number.isInteger(s.ms) && s.ms >= 0);
+      assert.ok(!Number.isNaN(Date.parse(s.start)));
+    }
+  });
+
+  test('a failed check, the testFiles run and the wait for a check slot are timed too', async () => {
+    const root = tempDir('factory-steps-');
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths, testsOnBase: async (dir, sha, dirs, run) => { await run(['test/a.test.js']); return { passed: [], timedOut: null }; } };
+    d.deps.cfg = { ...d.deps.cfg, testFiles: [['node', ['--test', '{files}']]] };
+    d.deps.runTestFiles = async () => ({ passed: [], timedOut: null });
+    let n = 0;
+    d.deps.runChecks = async () => (n++ ? { ok: true, failed: null, output: '' } : { ok: false, failed: 'npm test', output: 'x' });
+    d.deps.checkSlots = async (fn, onWait) => { onWait(); return fn(); };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(lines(root).map((s) => [s.step, s.ok]), [
+      ['setup', true], ['check slot', true], ['checks', false], ['check slot', true], ['checks', true], ['check slot', true], ['testFiles', true],
+    ]);
+  });
+
+  test('a step time that cannot be written does not stop the run', async () => {
+    const root = tempDir('factory-steps-');
+    writeFileSync(join(root, 'logs'), 'a file where the folder should be');
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+  });
+});
+
 test('a park without commits does not point to a branch', async () => {
   const d = fakes({ agent: [gate(5, ['What?'])], messages: [] });
   await runItem(issue, 'implement', d.deps, 4201);
@@ -543,7 +801,8 @@ test('rework with no new commits posts the agent\'s answer and finishes without 
   assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
 });
 test('a rework whose checks fail can be retried and still gets your comments', async () => {
-  const d = fakes({ agent: [work(), work()], checks: { ok: false, failed: 'npm test', output: 'boom' } });
+  // The first run: the rework, then the fix session and review a failed check starts; the checks fail again.
+  const d = fakes({ agent: [work(), work(), review(), work()], checks: { ok: false, failed: 'npm test', output: 'boom' } });
   const item = { ...pr(), headSha: 'p0' };
   assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'parked');
   assert.deepEqual(d.pushed, []);
@@ -553,7 +812,7 @@ test('a rework whose checks fail can be retried and still gets your comments', a
   d.deps.runChecks = async () => ({ ok: true, failed: null, output: '' });
   const r = await runItem(retry, 'review', d.deps, 4201);
   assert.equal(r.outcome, 'done', r.detail);
-  assert.match(d.agentCalls[1].prompt, /also handle redo/);
+  assert.match(d.agentCalls[3].prompt, /also handle redo/);
   assert.deepEqual(d.pushed, ['factory/issue-1']);
   assert.ok(d.comments.some((c) => c.includes('Changed the undo guard.')));
 });
@@ -1779,6 +2038,8 @@ describe('park and pull request text', () => {
 
   test('a failing check parks with its first sentence and the full output folded away', async () => {
     const { d, comments } = deps({ runChecks: async () => ({ ok: false, failed: 'npm test', output: OUTPUT }) });
+    const answers = [ok({ confidence: 87, questions: [] }), ok({ status: 'complete', summary: 'Changed undo.', detail: '' }), ok({ verdict: 'clean', findings: [] }), ok({ status: 'complete', summary: 'Fixed.', detail: '' })];
+    d.runAgent = async () => answers.shift(); // the fix commits nothing: the checks run again, without a review
     const r = await runItem(issue, 'implement', d, 4201);
     assert.equal(r.outcome, 'parked');
     assert.equal(r.detail, `\`npm test\` failed when the factory ran the checks:\n\n${folded(OUTPUT, '4 lines')}`);
@@ -2386,7 +2647,7 @@ describe('last stop reason', () => {
   });
 
   test('after a red check park the implement prompt carries the check output, the judges do not', async () => {
-    const d = factory({ agent: [gate(90), work(), review()], checks: red });
+    const d = factory({ agent: [gate(90), work(), review(), work(), review()], checks: red });
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
     d.agentCalls.length = 0;
     d.o.agent = [gate(90), work(), review()]; d.o.checks = null;
@@ -2404,7 +2665,7 @@ describe('last stop reason', () => {
   });
 
   test('when Dennis pushed after the park, the old reason is still shown', async () => {
-    const d = factory({ agent: [gate(90), work(), review()], checks: red });
+    const d = factory({ agent: [gate(90), work(), review(), work(), review()], checks: red });
     await runItem(issue, 'implement', d.deps, 4201);
     d.agentCalls.length = 0;
     d.o.agent = [gate(90), work(), review()]; d.o.checks = null;
@@ -2450,7 +2711,7 @@ describe('last stop reason', () => {
   });
 
   test('the merge session gets the stop reason when there is a conflict', async () => {
-    const d = factory({ agent: [], checks: red });
+    const d = factory({ agent: [work(), review()], checks: red });
     const item = { ...pr(), labels: ['agent:merge'] };
     assert.equal((await runItem(item, 'merge', d.deps, 4201)).outcome, 'parked');
     d.o.agent = [work()]; d.o.checks = null; d.o.merge = 'conflict';
@@ -2459,7 +2720,7 @@ describe('last stop reason', () => {
   });
 
   test('the fix session gets the stop reason', async () => {
-    const d = factory({ agent: [gate(90), work(), review()], checks: red });
+    const d = factory({ agent: [gate(90), work(), review(), work(), review()], checks: red });
     await runItem(issue, 'implement', d.deps, 4201);
     d.o.agent = [gate(90), work(), ok({ verdict: 'findings', findings: ['x'] }), work()]; d.o.checks = null;
     await runItem(d.seen(issue), 'implement', d.deps, 4201);
@@ -2512,7 +2773,8 @@ describe('last stop after a base merge', () => {
   test('a base merge after the park does not hide the stop reason from implement', async () => {
     const root = tempDir('factory-stop-merge-');
     const calls = [], posted = [];
-    let agent = [ok({ confidence: 90, questions: [] }), ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] })];
+    let agent = [ok({ confidence: 90, questions: [] }), ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] }),
+      ok({ status: 'complete', summary: 'fixed', detail: '' }), ok({ verdict: 'clean', findings: [] })];
     let checks = { ok: false, failed: 'npm test', output: 'AssertionError: RED-OUTPUT 1 !== 2' };
     let head = T;
     const deps = {

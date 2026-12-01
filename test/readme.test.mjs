@@ -123,7 +123,9 @@ describe('diagram direction', () => {
     edge('review', 'findings', 'fix');
     edge('fix', 'could not finish', 'fixStop');
     edge('fix', 'after a fix: once more, findings become a note', 'review');
-    edge('checks', 'fail', 'failed');
+    edge('checks', 'fail, the first time', 'checkFix');
+    assert.match(run, /checkFix --> checks\n/);
+    edge('checks', 'fail again, held-out or timed out', 'failed');
     assert.match(run, /checks --> testFiles\[[^\n]*testFiles, when set/);
     assert.match(run, /testFiles --> push\["Push exactly the checked commit"\]/);
     edge('pr', 'the brakes flagged something or a review raised a test concern', 'draft');
