@@ -115,20 +115,23 @@ Comments you write on a labelled issue or pull request are instructions for the 
 ## How a run works
 ```mermaid
 flowchart TD
-  start["Merge the base branch in, run setup"]:::factory --> gate["Gate: how clear is the issue, 0 to 100?"]:::factory
+  start["Merge the base branch in, run setup"]:::factory -->|"fail"| setupFailed["Stop with the reason"]:::stop
+  start --> gate["Gate: how clear is the issue, 0 to 100?"]:::factory
   gate -->|"below confidenceThreshold or a contradiction"| ask["Stop with questions"]:::stop
   gate --> impl["Implement, test-first"]:::factory
+  impl -->|"could not finish or no changes"| implStop["Stop with the reason"]:::stop
   impl --> review["Review, read-only"]:::factory
-  review -->|"clean"| checks["Brakes and the factory's own checks"]:::factory
+  review -->|"clean, or after a fix either way"| checks["Brakes and the factory's own checks"]:::factory
   review -->|"findings"| fix["Fix"]:::factory
-  fix --> review2["Second review: findings go into the pull request body as a note"]:::factory
-  review2 --> checks
+  fix -->|"could not finish"| fixStop["Stop with the reason"]:::stop
+  fix -->|"after a fix: once more, findings become a note"| review
   checks -->|"fail"| failed["Stop with the reason"]:::stop
-  checks --> push["Push exactly the checked commit"]:::factory
+  checks --> testFiles["testFiles, when set: new tests that pass without the change become a note, no auto-merge"]:::factory
+  testFiles --> push["Push exactly the checked commit"]:::factory
   push --> pr["Pull request"]:::factory
-  pr -->|"protected files changed"| draft["Draft pull request, stop"]:::stop
+  pr -->|"the brakes flagged something or a review raised a test concern"| draft["Draft pull request, stop so you read it"]:::stop
   pr --> auto{"Auto-merge?"}:::factory
-  auto -->|"simple, clean, under 100 lines"| merged["GitHub auto-merge"]:::factory
+  auto -->|"every condition below holds"| merged["GitHub auto-merge"]:::factory
   auto -->|"otherwise"| byYou["You review and merge"]:::you
   classDef you fill:#1d76db,stroke:#0b4f99,color:#ffffff
   classDef factory fill:#eeeeee,stroke:#888888,color:#222222
