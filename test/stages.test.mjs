@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel } from '../lib/stages.mjs';
+import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
@@ -1973,7 +1973,7 @@ describe('park and pull request text', () => {
   };
   const OUTPUT = 'not ok 1 - undo\n  ```\n  expected 2\nnot ok 2 - redo';
 
-  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
+  /** @param {{ gate?: { confidence: number, questions: (string | { question: string, options: string[], recommended: number | null })[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
   function deps({ gate = { confidence: 87, questions: [] }, changes = [{ status: 'M', path: 'src/state.js' }], ...extra } = {}) {
     const opened = [], comments = [];
     const queue = [ok(gate), ok({ status: 'complete', summary: 'Changed undo.', detail: '' }), ok({ verdict: 'clean', findings: [] })];
@@ -2110,6 +2110,56 @@ describe('park and pull request text', () => {
       'Missing:\n\n- lib/undo.mjs',
       'Answer in a comment, then remove the label.',
     ].join('\n\n'));
+  });
+
+  const BLANK = { question: 'Should the limit count blank lines?', options: ['No, only code lines', 'Yes, every line'], recommended: 0 };
+
+  test('the gate\'s stop numbers questions with options and asks for an answer like 1a', async () => {
+    const { d, comments } = deps({ gate: { confidence: 20, questions: [BLANK], contradictions: [], missing: [] } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.equal(r.detail, [
+      `This issue is not clear enough to build without guessing (confidence 20 of 100, needs ${d.cfg.confidenceThreshold}).`,
+      'Questions:\n\n1. Should the limit count blank lines?\n   a. No, only code lines (recommended)\n   b. Yes, every line',
+      'Answer in a comment, for example `1a`, then remove the label.',
+    ].join('\n\n'));
+    assert.equal(stopLabel(comments.at(-1)), 'not clear enough');
+  });
+
+  test('a reply like 1a reaches every session as the question and the chosen option', async () => {
+    const first = deps({ gate: { confidence: 20, questions: [BLANK] } });
+    await runItem(issue, 'implement', first.d, 4201);
+    const answered = { ...issue, comments: [
+      { author: 'dennis-brutski', body: stopped('implement', first.comments.at(-1).split('\n\n').slice(1, -1).join('\n\n'), 'agent:needs-human'), at: T },
+      { author: 'dennis-brutski', body: '1a, please', at: T2 },
+    ] };
+    const { d } = deps();
+    const prompts = [], run = d.runAgent;
+    d.runAgent = async (a) => { prompts.push(a); return run(a); };
+    await runItem(answered, 'implement', d, 4201);
+    assert.equal(prompts.length, 3);
+    for (const a of prompts) assert.match(a.prompt, /^- Should the limit count blank lines\? No, only code lines, please$/m);
+    assert.doesNotMatch(prompts[0].prompt, /Factory stopped/);
+  });
+
+  test('each reply like 1a is read against the newest not-clear stop before it', async () => {
+    const NAME = { question: 'What is the flag called?', options: ['--max', '--limit'], recommended: 0 };
+    const stopFor = async (q) => {
+      const s = deps({ gate: { confidence: 20, questions: [q] } });
+      await runItem(issue, 'implement', s.d, 4201);
+      return stopped('implement', s.comments.at(-1).split('\n\n').slice(1, -1).join('\n\n'), 'agent:needs-human');
+    };
+    const answered = { ...issue, comments: [
+      { author: 'dennis-brutski', body: await stopFor(BLANK), at: '2026-11-01T10:00:00Z' },
+      { author: 'dennis-brutski', body: '1a', at: '2026-11-01T11:00:00Z' },
+      { author: 'dennis-brutski', body: await stopFor(NAME), at: '2026-11-01T12:00:00Z' },
+      { author: 'dennis-brutski', body: '1b', at: '2026-11-01T13:00:00Z' },
+    ] };
+    const { d } = deps();
+    const prompts = [], run = d.runAgent;
+    d.runAgent = async (a) => { prompts.push(a); return run(a); };
+    await runItem(answered, 'implement', d, 4201);
+    assert.match(prompts[0].prompt, /^- Should the limit count blank lines\? No, only code lines$/m);
+    assert.match(prompts[0].prompt, /^- What is the flag called\? --limit$/m);
   });
 
   test('missing entries alone do not stop a run, and later stops do not list them', async () => {
@@ -3140,6 +3190,164 @@ describe('live steps and stopping by hand', () => {
     assert.equal(a2.signal.aborted, true);
     h1.finish(); h2.finish();
     await Promise.all([d1, d2]);
+  });
+
+  // After a fatal error the factory parks every running issue itself (parkRunning), before it stops their sessions.
+  describe('parking running issues after a fatal error', () => {
+    const fatal = "the clone's git config at x was changed: credential.helper";
+    // Runs that share one map of running issues and one record of what was said on GitHub, in order.
+    const sharing = (n, o = {}) => {
+      const runs = new Map(), events = [];
+      const all = Array.from({ length: n }, () => {
+        const d = fakes(o);
+        d.deps.runs = runs;
+        d.deps.gh.addLabel = async (c, num, l) => { events.push(`${num}:${l}`); };
+        d.deps.gh.removeLabel = async (c, num, l) => { events.push(`${num}:-${l}`); };
+        d.deps.gh.comment = async (c, num, b) => { events.push(`${num}:comment`); d.comments.push(b); };
+        return d;
+      });
+      return { runs, events, all };
+    };
+
+    test('parkRunning labels each running issue needs-human before one comment with the error; a second call adds nothing', async () => {
+      const { runs, events, all: [one, two] } = sharing(2);
+      const h1 = held(), h2 = held();
+      one.deps.runAgent = h1.runAgent; two.deps.runAgent = h2.runAgent;
+      const d1 = runItem(issue, 'implement', one.deps, 4201), d2 = runItem({ ...issue, number: 2 }, 'implement', two.deps, 4202);
+      await Promise.all([h1.started, h2.started]);
+      assert.deepEqual([...runs.keys()].sort(), [1, 2]);
+      events.length = 0;
+      const comments = [];
+      await parkRunning({ ...one.deps, gh: { ...one.deps.gh, comment: async (c, n, b) => { events.push(`${n}:comment`); comments.push(b); } } }, fatal);
+      for (const n of [1, 2]) {
+        const mine = events.filter((e) => e.startsWith(`${n}:`));
+        assert.deepEqual(mine, [`${n}:agent:needs-human`, `${n}:comment`]);
+      }
+      assert.equal(comments.length, 2);
+      for (const c of comments) assert.match(c, /The factory hit an error: the clone's git config at x was changed: credential\.helper/);
+      assert.ok([...runs.values()].every((r) => r.parked));
+      const said = events.length;
+      await parkRunning(one.deps, fatal);
+      assert.equal(events.length, said, 'a second call says nothing more');
+      h1.finish(); h2.finish();
+      await Promise.all([d1, d2]);
+    });
+
+    test('a run between sessions, with no stopper, is parked too', async () => {
+      const { runs, events, all: [d] } = sharing(1);
+      d.deps.stoppers = new Map();
+      let inSetup, endSetup;
+      const reached = new Promise((r) => { inSetup = r; });
+      d.deps.runSetup = () => new Promise((resolve) => { endSetup = resolve; inSetup(); });
+      const done = runItem(issue, 'implement', d.deps, 4201);
+      await reached;
+      assert.equal(d.deps.stoppers.size, 0);
+      assert.deepEqual(runs.get(1), { target: 1, stage: 'implement', parked: false });
+      await parkRunning(d.deps, fatal);
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment']);
+      assert.match(d.comments[0], /The factory hit an error: .*credential\.helper/);
+      endSetup({ ok: false, failed: 'npm ci', output: 'killed' });
+      await done;
+    });
+
+    test('a run parked by parkRunning says nothing more when its stage then fails; in-progress still goes', async () => {
+      const { runs, events, all: [d] } = sharing(1);
+      d.deps.stoppers = new Map();
+      const h = held();
+      d.deps.runAgent = h.runAgent;
+      const done = runItem(issue, 'implement', d.deps, 4201);
+      await h.started;
+      await parkRunning(d.deps, fatal);
+      d.deps.stoppers.get(1)(fatal);
+      h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
+      const r = await done;
+      assert.equal(r.outcome, 'parked');
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment', '1:-agent:in-progress']);
+      assert.equal(d.comments.length, 1);
+      assert.equal(runs.size, 0, 'the run is no longer recorded once it ended');
+    });
+
+    test('a failed gh call is logged, the other runs are still parked, and parkRunning never throws', async () => {
+      const logs = [], comments = [];
+      const runs = new Map([[1, { target: 1, stage: 'implement', parked: false }], [2, { target: 4, stage: 'rework', parked: false }]]);
+      const gh = {
+        addLabel: async (c, n) => { if (n === 1) throw new Error('HTTP 502'); },
+        comment: async (c, n, b) => { comments.push(`${n}:${b}`); },
+      };
+      await parkRunning({ cfg: { ...config, ...scorePad }, gh, log: (m) => logs.push(m), runs }, fatal);
+      assert.deepEqual(logs, ['#1 could not record the park on GitHub: HTTP 502']);
+      assert.ok(comments.some((c) => c.startsWith('4:') && /The factory hit an error/.test(c)));
+      assert.equal(runs.get(2).parked, true);
+    });
+
+    // Parked while its checks run (between sessions, no stopper): the run still pushes and opens its pull request.
+    const parkedInChecks = (d) => {
+      const checks = d.deps.runChecks;
+      d.deps.runChecks = async (...a) => { await parkRunning(d.deps, fatal); return checks(...a); };
+    };
+
+    test('an implement run parked during its checks keeps its pull request but is not marked done', async () => {
+      const { events, all: [d] } = sharing(1, { agent: [gate(90), work(), review()] });
+      d.deps.cfg = { ...d.deps.cfg, autoMerge: true };
+      d.deps.gh.autoMerge = async () => { throw new Error('no auto-merge for a parked run'); };
+      d.deps.gh.pullRequestSize = async () => { throw new Error('no auto-merge for a parked run'); };
+      parkedInChecks(d);
+      const r = await runItem(issue, 'implement', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50\n/);
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment', '1:comment', '1:-agent:implement', '1:-agent:in-progress']);
+      assert.match(d.comments[0], /The factory hit an error/);
+      assert.match(d.comments[1], /Pull request: https:\/\/github\.com\/x\/y\/pull\/50/);
+    });
+
+    test('an implement draft parked during its checks is done with its link, drops its trigger and says nothing more', async () => {
+      const concern = ok({ verdict: 'clean', findings: [], test_concerns: ['the undo test checks nothing'] });
+      const { events, all: [d] } = sharing(1, { agent: [gate(90), work(), concern] });
+      parkedInChecks(d);
+      const r = await runItem(issue, 'implement', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50\ndraft: /);
+      assert.equal(d.opened[0].draft, true);
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment', '1:comment', '1:-agent:implement', '1:-agent:in-progress']);
+      assert.match(d.comments[1], /Pull request: /);
+    });
+
+    test('a rework parked during its checks pushes but keeps its trigger', async () => {
+      const { events, all: [d] } = sharing(1, { agent: [work()] });
+      parkedInChecks(d);
+      const r = await runItem(pr(), 'review', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.ok(!events.includes('4:-agent:review'), events.join(', '));
+      assert.equal(events.filter((e) => e === '4:agent:needs-human').length, 1);
+      assert.equal(events.at(-1), '4:-agent:in-progress');
+    });
+
+    test('a park whose needs-human label failed names in-progress, and the run keeps in-progress on', async () => {
+      const { events, all: [d] } = sharing(1);
+      d.deps.stoppers = new Map();
+      d.deps.gh.addLabel = async (c, num, l) => {
+        if (l === 'agent:needs-human') throw new Error('HTTP 502');
+        events.push(`${num}:${l}`);
+      };
+      const logs = [];
+      d.deps.log = (m) => logs.push(m);
+      const h = held();
+      d.deps.runAgent = h.runAgent;
+      const done = runItem(issue, 'implement', d.deps, 4201);
+      await h.started;
+      await parkRunning(d.deps, fatal);
+      assert.equal(d.comments.length, 1);
+      assert.match(d.comments[0], /agent:in-progress/);
+      assert.doesNotMatch(d.comments[0], /agent:needs-human/);
+      d.deps.stoppers.get(1)(fatal);
+      h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
+      assert.equal((await done).outcome, 'parked');
+      assert.deepEqual(events, ['1:agent:in-progress', '1:comment'], 'in-progress stays on in place of needs-human');
+      assert.equal(d.comments.length, 1);
+      assert.ok(logs.includes('#1 could not record the park on GitHub: HTTP 502'));
+    });
   });
 });
 

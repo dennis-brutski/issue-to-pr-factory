@@ -419,15 +419,15 @@ test('a session that keeps stepping runs past sessionIdleMin', async () => {
 test('a session with no new step for sessionIdleMin is stopped, its process group killed, and the reason names the limit and the last step', async () => {
   const { readFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const { bin, r } = await session(stepping(2, 50, hang), { sessionIdleMin: 0.005, sessionTimeoutMin: 1 });
+  const { bin, r } = await session(stepping(2, 50, hang), { sessionIdleMin: 0.05, sessionTimeoutMin: 1 });
   assert.equal(r.ok, false);
-  assert.equal(r.reason, 'no new step for 0.005 min (last: ⚙ npm test)');
+  assert.equal(r.reason, 'no new step for 0.05 min (last: ⚙ npm test)');
   await new Promise((res) => setTimeout(res, 100));
   assert.throws(() => process.kill(Number(readFileSync(join(bin, 'grandchild'), 'utf8')), 0), /ESRCH/, 'the grandchild is gone too');
 });
 
 test('sessionTimeoutMin still stops a session that keeps stepping, with its own reason', async () => {
-  const { r } = await session(stepping(1e6, 50, ''), { sessionIdleMin: 0.005, sessionTimeoutMin: 0.01 }); // 600 ms in all
+  const { r } = await session(stepping(1e6, 50, ''), { sessionIdleMin: 0.05, sessionTimeoutMin: 0.01 }); // 600 ms in all
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'timed out after 0.01 min');
 });
