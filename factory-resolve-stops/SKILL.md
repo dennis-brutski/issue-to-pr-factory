@@ -67,7 +67,7 @@ Pick the kind from the stop:
 | The stop says | Proposed |
 |---|---|
 | not clear enough, questions | **Reply** answering each question, then remove `agent:needs-human`. |
-| existing test changed, protected file (not under `.github/workflows/`) | **Hand fix**: the edit agents may not make, in the worktree. When setup must run on it, add the `approve protected setup <sha>` comment the stop shows. A rule can't be lifted by a comment. |
+| existing test changed, protected file (not under `.github/workflows/`) | **Hand fix**: the edit agents may not make, in the worktree. When setup must run on it, add the `approve protected setup <sha>` comment the stop shows. A rule can't be lifted by a comment. For an implement draft (the stop names a pull request) the factory took `agent:implement` off the issue: add `agent:implement`, then remove `agent:needs-human`, so the next run pushes the fix. |
 | changes CI workflow files (the branch already has the change) | **Push by hand**: review the diff in the stop, run the checks in the worktree, push the branch and open the pull request yourself, then remove `agent:needs-human` and the trigger label. The factory never pushes workflow changes, so a retry stops again. |
 | the issue needs a CI workflow change agents may not make | **Reply**: deliver everything except the workflow change; the owner adds it on the base branch after the merge. Never hand-fix a workflow file in the worktree: the next run parks before setup, and the factory would not push it anyway. |
 | needs your decision (explore) | **Relabel**: swap `agent:explore` for `agent:implement` and remove `agent:needs-human`, or a reply saying no. |
@@ -85,7 +85,13 @@ classic project cards, which GitHub now rejects. The REST calls work for issues 
   the factory skips its own comments.
 - **Hand fix:** apply the shown edit in the worktree, run the target's checks, commit with a short
   imperative message and no trailers, then remove the label. Approval of the fix is the owner asking
-  for that commit. Checks fail: stop and show the output.
+  for that commit. Checks fail: stop and show the output. For an implement draft (the stop names a
+  pull request) the issue no longer has `agent:implement`, and removing `agent:needs-human` alone
+  starts nothing, so the commit would never be pushed. Add the trigger first, `agent:needs-human` last:
+  ```
+  gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'
+  gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human
+  ```
 - **Push by hand:** `git push -u origin factory/issue-<n>` from the worktree, `gh pr create` with
   `Closes #<n>`, then remove `agent:needs-human` and the trigger label so the factory does not start again.
 - **Relabel:** exactly the shown calls, in this order (the new label first, `agent:needs-human` last):

@@ -114,7 +114,7 @@ test('happy path opens a ready pull request and marks done', async () => {
   assert.match(d.opened[0].body, /Changed the undo guard\./);
   assert.ok(!/co-authored|generated with/i.test(d.opened[0].body));
   assert.deepEqual(d.labelsAdded, ['1:agent:in-progress', '1:agent:done']);
-  assert.deepEqual(d.labelsRemoved, ['1:agent:in-progress']);
+  assert.deepEqual(d.labelsRemoved, ['1:agent:implement', '1:agent:in-progress']);
   assert.ok(d.comments.some((c) => c.includes('https://github.com/x/y/pull/50')));
   assert.equal(d.checkPort, 4201);
 });
@@ -360,7 +360,67 @@ test('a failing in-progress removal keeps the outcome and is logged', async () =
   d.deps.gh.removeLabel = async () => { throw new Error('HTTP 502'); };
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.deepEqual(r, { outcome: 'done', detail: 'https://github.com/x/y/pull/50' });
-  assert.deepEqual(logs.filter((m) => m.includes('could not')), ['#1 could not remove in-progress: HTTP 502']);
+  assert.deepEqual(logs.filter((m) => m.includes('could not')), ['#1 could not remove agent:implement: HTTP 502', '#1 could not remove in-progress: HTTP 502']);
+});
+// Labels on the issue as GitHub would show them after the run.
+const labelsAfter = (start, d) => {
+  const on = new Set(start);
+  const events = [...d.labelsAdded.map((x) => ['+', x]), ...d.labelsRemoved.map((x) => ['-', x])];
+  for (const [op, x] of d.order ?? events) { const l = x.replace(/^\d+:/, ''); if (op === '+') on.add(l); else on.delete(l); }
+  return [...on].sort();
+};
+const ordered = (d) => {
+  d.order = [];
+  const { addLabel, removeLabel } = d.deps.gh;
+  d.deps.gh.addLabel = async (c, n, l) => { await addLabel(c, n, l); d.order.push(['+', l]); };
+  d.deps.gh.removeLabel = async (c, n, l) => { await removeLabel(c, n, l); d.order.push(['-', l]); };
+  return d;
+};
+test('a run ending in a pull request leaves only agent:done, added before the trigger goes', async () => {
+  const d = ordered(fakes({ agent: [gate(90), work(), review()] }));
+  assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+  assert.deepEqual(labelsAfter(issue.labels, d), ['agent:done']);
+  const order = d.order.map(([op, l]) => `${op}${l}`);
+  assert.ok(order.indexOf('+agent:done') < order.indexOf('-agent:implement'), order.join(' '));
+});
+test('a run ending in a draft leaves only agent:needs-human, added before the trigger goes', async () => {
+  const d = ordered(fakes({ agent: [gate(90), work(), review()], changes: [{ status: 'M', path: 'test/unit/scoring.test.js' }] }));
+  assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+  assert.deepEqual(labelsAfter(issue.labels, d), ['agent:needs-human']);
+  const order = d.order.map(([op, l]) => `${op}${l}`);
+  assert.ok(order.indexOf('+agent:needs-human') < order.indexOf('-agent:implement'), order.join(' '));
+});
+test('a stop without a pull request keeps agent:implement', async () => {
+  for (const agent of [[gate(40)], [gate(90), work('incomplete', 'no')]]) {
+    const d = ordered(fakes({ agent }));
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.deepEqual(labelsAfter(issue.labels, d), ['agent:implement', 'agent:needs-human']);
+  }
+  const d = ordered(fakes({ agent: [gate(90), work(), review()], checks: { ok: false, failed: 'npm test', output: 'x' } }));
+  await runItem(issue, 'implement', d.deps, 4201);
+  assert.ok(!d.labelsRemoved.includes('1:agent:implement'));
+});
+test('when adding the status label fails, agent:implement stays', async () => {
+  for (const [status, changes] of [['agent:done', undefined], ['agent:needs-human', [{ status: 'M', path: 'test/unit/scoring.test.js' }]]]) {
+    const d = fakes({ agent: [gate(90), work(), review()], changes });
+    const addLabel = d.deps.gh.addLabel;
+    d.deps.gh.addLabel = async (c, n, l) => { if (l === status) throw new Error('HTTP 502'); return addLabel(c, n, l); };
+    await runItem(issue, 'implement', d.deps, 4201);
+    assert.ok(!d.labelsRemoved.includes('1:agent:implement'), `${status}: ${d.labelsRemoved}`);
+  }
+});
+test('a failed trigger removal after a pull request keeps the outcome and is logged', async () => {
+  for (const changes of [undefined, [{ status: 'M', path: 'test/unit/scoring.test.js' }]]) {
+    const d = fakes({ agent: [gate(90), work(), review()], changes }), logs = [];
+    d.deps.log = (m) => logs.push(m);
+    const removeLabel = d.deps.gh.removeLabel;
+    d.deps.gh.removeLabel = async (c, n, l) => { if (l === 'agent:implement') throw new Error('HTTP 502'); return removeLabel(c, n, l); };
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'done');
+    assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50/);
+    assert.deepEqual(logs.filter((m) => m.includes('could not')), ['#1 could not remove agent:implement: HTTP 502']);
+    assert.ok(d.labelsRemoved.includes('1:agent:in-progress'));
+  }
 });
 test('files still uncommitted after the leftovers are removed park', async () => {
   const d = fakes({ agent: [gate(90), work(), review()] });
