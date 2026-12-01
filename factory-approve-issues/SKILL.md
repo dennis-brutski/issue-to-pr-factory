@@ -123,16 +123,19 @@ Group by target, then go down the ready list in its order (priority, then effort
 job-search #87 · Duplication and dead code: clean up findings · Medium priority, High effort
 Recommend: sharpen first — no list of which findings, no test to show it's done
 Draft: <the exact text added to the issue>
-Then: gh issue edit 87 -R <repo> --body-file <file>
-      gh issue edit 87 -R <repo> --add-label agent:implement
+Then: gh api -X PATCH repos/<repo>/issues/87 -F body=@<file>
+      gh api repos/<repo>/issues/87/labels -f 'labels[]=agent:implement'
 
 approve / implement as is / explore / edit / skip?
 ```
 
 ## 5. Act, only on approval of that item
 
-- **implement / explore:** `gh issue edit <n> -R <repo> --add-label agent:implement` (or `agent:explore`).
-- **sharpen first:** edit the issue first (`--body-file` with the whole new body), then add the label.
+Edit issues with `gh api`, never `gh … edit`: on older `gh` it queries
+classic project cards, which GitHub now rejects.
+
+- **implement / explore:** `gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'` (or `agent:explore`).
+- **sharpen first:** edit the issue first (`gh api -X PATCH repos/<repo>/issues/<n> -F body=@<file>` with the whole new body), then add the label.
   Never the other way round: the factory may start between the two, on the old text.
 - **close:** `gh issue close <n> -R <repo> --comment <text>`.
 - **"edit":** take the owner's changes, show the result again, wait. **"skip"** and **leave:** touch nothing.
