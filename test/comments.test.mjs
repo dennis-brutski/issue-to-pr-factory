@@ -27,6 +27,15 @@ test('the wording of each comment stays word for word', () => {
   assert.equal(pullRequest('https://github.com/x/y/pull/5'), '🏭 Pull request: https://github.com/x/y/pull/5');
 });
 
+test('an implement draft stop says how to build it again; rework and merge drafts keep their advice', () => {
+  const draft = reasons.draft('https://github.com/x/y/pull/3', '- package.json');
+  assert.equal(stopped('implement', draft, LABEL, null, 'agent:review', 'agent:implement'),
+    `🏭 **Factory stopped (implement).**\n\n${draft}\n\nRead these changes in the pull request. If they are right, mark it ready and merge it. To have them changed, comment on the pull request and add \`agent:review\`. To build it again from the issue, add \`agent:implement\` and remove \`agent:needs-human\`.`);
+  assert.doesNotMatch(stopped('implement', draft, LABEL), /same draft/);
+  assert.match(stopped('review', reasons.reworkDraft('- package.json'), LABEL), /Removing `agent:needs-human` would only build the same draft again\.$/);
+  assert.match(stopped('merge', reasons.mergeDraft('- package.json'), LABEL), /Removing `agent:needs-human` would only build the same draft again\.$/);
+});
+
 test('every comment the factory writes is recognised as its own; others are not', () => {
   for (const body of [stopped('implement', 'x', LABEL), didNotStart('y', LABEL), explore('w', false, true), rework('s'), pullRequest('u'), merged])
     assert.ok(isFactory(body), body);

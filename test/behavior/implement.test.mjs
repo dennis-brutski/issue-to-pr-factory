@@ -75,6 +75,37 @@ test('changing an existing test opens a draft with the warning', async () => {
   } finally { w.close(); }
 });
 
+test('a pull request leaves only agent:done on the issue', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    await w.until(() => !w.item(n).labels.includes('agent:implement'), 5000, 'agent:implement removed');
+    assert.deepEqual(w.item(n).labels, ['agent:done']);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('a draft leaves only agent:needs-human on the issue, and the next polls start nothing', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), implement({ 'test/a.test.js': "import { test } from 'node:test';\ntest('a2', () => {});\n" }, 'Rename test'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human without agent:in-progress');
+    assert.deepEqual(w.item(n).labels, ['agent:needs-human']);
+    const calls = w.claudeCalls().length, comments = factoryComments(w, n).length;
+    const seen = polls(f);
+    await w.until(() => polls(f) >= seen + 2, 10000, 'two more polls');
+    assert.equal(w.claudeCalls().length, calls);
+    assert.equal(factoryComments(w, n).length, comments);
+    assert.deepEqual(w.item(n).labels, ['agent:needs-human']);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
 test('an issue that contradicts itself parks even with high confidence, listing the contradiction', async () => {
   const w = await world();
   try {
