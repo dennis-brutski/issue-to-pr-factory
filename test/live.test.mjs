@@ -72,10 +72,11 @@ test('each log line erases the footer, prints, and draws the footer again in one
   assert.equal(out.writes.length, before + 1, 'one write');
   const w = out.writes.at(-1);
   assert.ok(w.startsWith(ERASE), JSON.stringify(w));
-  const [line, rule, row, ...rest] = w.slice(ERASE.length).split('\n');
+  const [line, rule, run, row, ...rest] = w.slice(ERASE.length).split('\n');
   assert.match(line, /#221 │ ▶ implement started$/);
   assert.match(rule, /^(?:\u001b\[2m)?─{79}(?:\u001b\[22m)?$/);
-  assert.match(row, /^#228 implement {2}1m 05s │ ⚙ node test\/conn\.test\.mjs +1m 05s\u001b\[1A\r$/);
+  assert.match(run, /^#221 implement {6}0s │ $/); // a run's row from its start
+  assert.match(row, /^#228 implement {2}1m 05s │ ⚙ node test\/conn\.test\.mjs +1m 05s\u001b\[2A\r$/);
   assert.deepEqual(rest, []);
   live.close();
 }));

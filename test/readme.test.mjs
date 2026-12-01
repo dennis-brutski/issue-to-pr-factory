@@ -186,6 +186,20 @@ describe('factory resolve stops', () => {
     assert.match(SKILL, /never starts? with 🏭/);
   });
 
+  test('the shipped skill adds agent:implement back before a hand fix on an implement draft', () => {
+    const row = SKILL.split('\n').find((line) => line.startsWith('| existing test changed, protected file'));
+    assert.ok(row, 'hand fix row');
+    assert.match(row, /implement draft/);
+    assert.match(row, /add `agent:implement`, then remove `agent:needs-human`/);
+    const start = SKILL.indexOf('- **Hand fix:**');
+    assert.ok(start >= 0, 'hand fix bullet');
+    const bullet = SKILL.slice(start, SKILL.indexOf('\n- **', start + 1));
+    const add = bullet.indexOf("gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'");
+    const remove = bullet.indexOf('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human');
+    assert.ok(add >= 0, 'adds agent:implement');
+    assert.ok(remove > add, 'removes agent:needs-human after adding agent:implement');
+  });
+
   test('the shipped skill lists only the current target when currentTargetOnly is true', () => {
     assert.ok(SKILL.includes('node <factoryDir>/stops.mjs --current'));
     assert.match(SKILL, /`currentTargetOnly`/);

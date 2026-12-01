@@ -684,17 +684,80 @@ describe('live steps', () => {
     assert.equal(show.footer()[0], '#9  gate          35s │ ');
   }));
 
-  test('the footer is sorted by issue number and loses a session when it ends or its run stops', () => noColour(() => {
+  test('the footer is sorted by issue number and keeps a run\'s row until the run stops', () => noColour(() => {
     const { show } = setup({ columns: 80 });
+    show(T, '#228 implement started');
     show(T, '#228 implement session started');
+    show(T, '#3 implement started');
     show(T, '#3 gate session started');
-    show(T, '#41 review session started');
+    show(T, '#41 review started on PR #41');
+    show(T, '#41 rework session started');
     assert.deepEqual(show.footer().map((r) => r.split(' ')[0]), ['#3', '#41', '#228']);
     show(T, '#3 gate session ended · 2 turns');
     show(T, '#228 implement parked: The implement step failed: timed out after 45 min');
-    assert.deepEqual(show.footer().map((r) => r.split(' ')[0]), ['#41']);
+    assert.deepEqual(show.footer().map((r) => r.split(' ')[0]), ['#3', '#41']);
     show(T, '#41 review done: ok');
+    show(T, '#3 implement crashed: boom');
     assert.deepEqual(show.footer(), []);
+  }));
+
+  test('a session without a run loses its row when it ends', () => noColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#3 gate session started');
+    show(T, '#3 gate session ended · 2 turns');
+    assert.deepEqual(show.footer(), []);
+  }));
+
+  test('after a session ends the row stays with the stage and the factory\'s step until the run stops', () => noColour(() => {
+    for (const end of ['#9 implement done: https://github.com/o/r/pull/3', '#9 implement parked: no', '#9 implement crashed: boom', '#9 implement stopped at the usage limit']) {
+      const { show, clock } = setup({ columns: 80 });
+      show(T, '#9 implement started');
+      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ $/);
+      show(T, '#9 factory step: setup');
+      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ setup +0s$/);
+      show(T, '#9 gate session started');
+      show(T, '#9 gate step: 🧠 thinking');
+      assert.match(show.footer()[0], /^#9 {2}gate {11}0s │ 🧠 thinking +0s$/);
+      clock.set(65_000);
+      show(T, '#9 gate session ended · 2 turns');
+      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 05s │ $/, 'the session\'s step goes with it');
+      show(T, '#9 factory step: checks');
+      clock.set(70_000);
+      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +5s$/);
+      show(T, end);
+      assert.deepEqual(show.footer(), [], end);
+    }
+  }));
+
+  test('a factory step after a session with no "session ended" line goes back to the run\'s row', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    clock.set(10_000);
+    show(T, '#9 implement session started');
+    show(T, '#9 implement step: ⚙ npm test');
+    clock.set(70_000);
+    show(T, '#9 factory step: checks'); // the session's log could not be read: no "session ended"
+    assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +0s$/);
+    clock.set(70_000 + 5 * MIN);
+    assert.doesNotMatch(show.footer()[0], /⚠/);
+    assert.match(show.footer()[0], /checks +5m 00s$/);
+  }));
+
+  test('a factory step over 2 minutes gets no warning', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    show(T, '#9 factory step: checks');
+    clock.set(5 * MIN);
+    assert.doesNotMatch(show.footer()[0], /⚠/);
+    assert.match(show.footer()[0], /checks +5m 00s$/);
+  }));
+
+  test('factory step lines are never printed, on a terminal or off it', () => noColour(() => {
+    for (const columns of [undefined, 100]) {
+      const { show } = setup({ columns });
+      show(T, '#9 implement started');
+      assert.equal(show(T, '#9 factory step: push'), null);
+    }
   }));
 
   test('every footer line fits the terminal, however narrow', () => noColour(() => {
