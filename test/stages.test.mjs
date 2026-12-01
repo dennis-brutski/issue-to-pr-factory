@@ -10,7 +10,7 @@ import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
-import { stopped } from '../lib/comments.mjs';
+import { stopped, autoMerged, autoMergedOnPull } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
 import factory from './fixtures/factory-target.mjs';
 import { agentSettings } from '../lib/agent.mjs';
@@ -682,7 +682,7 @@ describe('automerge', () => {
 
   /** @param {{ sessions?: object[], autoMerge?: boolean, size?: { additions: number, deletions: number }, mergeFails?: string | null, protectedChange?: boolean, existing?: object | null, heldOut?: boolean, testFiles?: boolean }} [opts] */
   function deps({ sessions, autoMerge = true, size = { additions: 30, deletions: 10 }, mergeFails = null, protectedChange = false, existing = null, heldOut = true, testFiles = true } = {}) {
-    const calls = [], comments = [], labels = [], seen = [];
+    const calls = [], comments = [], labels = [], seen = [], posted = [];
     const held = { ...(heldOut ? { heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]] } : {}),
       ...(testFiles ? { testFiles: [['node', ['--test', '{files}']]] } : {}) };
     const queue = [...sessions];
@@ -698,7 +698,7 @@ describe('automerge', () => {
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
       gh: {
         addLabel: async (c, n, l) => { labels.push(l); }, removeLabel: async () => {},
-        comment: async (c, n, body) => { comments.push(body); },
+        comment: async (c, n, body) => { comments.push(body); posted.push([n, body]); },
         findPullRequest: async () => existing,
         openPullRequest: async (c, a) => { calls.push(['open', a.draft]); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
@@ -710,7 +710,7 @@ describe('automerge', () => {
         againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: protectedChange ? 'package.json' : 'src/state.js' }] }),
       }),
     };
-    return { d, calls, comments, labels, seen };
+    return { d, calls, comments, labels, seen, posted };
   }
 
   const merges = (x) => x.calls.filter((c) => c[0] === 'merge');
@@ -728,6 +728,23 @@ describe('automerge', () => {
     assert.match(note, /not a draft/);
     assert.match(note, /https:\/\/github\.com\/x\/y\/pull\/50/);
     assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(handed to auto-merge\)$/);
+  });
+
+  test('a pull request handed to auto-merge gets a comment that says why, and the issue keeps today\'s comment', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean] });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(x.posted.filter(([n]) => n === 50), [[50, autoMergedOnPull({ reviewed: 'clean', lines: 40 })]]);
+    assert.deepEqual(x.posted.filter(([, b]) => b.startsWith('🏭 **Auto-merge**') && b.includes('was handed to auto-merge')),
+      [[7, autoMerged('https://github.com/x/y/pull/50', { reviewed: 'clean', lines: 40 })]]);
+  });
+
+  test('a failed merge call posts nothing on the pull request', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean], mergeFails: 'not allowed' });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(x.posted.filter(([n]) => n === 50), []);
+    assert.ok(x.posted.some(([n, b]) => n === 7 && b.startsWith('🏭 **Auto-merge did not start**')));
   });
 
   test('a target without held-out checks is not auto-merged, and the log line says why', async () => {
