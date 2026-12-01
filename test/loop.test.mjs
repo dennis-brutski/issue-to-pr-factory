@@ -590,6 +590,25 @@ describe('check line', () => {
     assert.equal(line, '1 running');
     assert.equal(calls, 0);
   });
+
+  // 03:40 local time, today; the wait's clock reads 03:35.
+  const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
+  const pause = () => ({ until: at(3, 40), told: new Set() });
+
+  test('during a usage-limit wait, nothing running: 0 eligible, then the wait and its reset time', async () => {
+    const line = await pollLine({ cfg: config, planUsage: plan, pause: pause(), now: () => at(3, 35) }, 0, 0);
+    assert.equal(line, '0 eligible · usage limit until 03:40 · plan 5h 54% · week 92%');
+  });
+
+  test('during a usage-limit wait with runs going: the running count, then the wait', async () => {
+    const line = await pollLine({ cfg: config, planUsage: plan, pause: pause(), now: () => at(3, 35) }, 1, 0);
+    assert.equal(line, '1 running · usage limit until 03:40 · plan 5h 54% · week 92%');
+  });
+
+  test('after the wait ends, the line is 0 eligible again', async () => {
+    assert.equal(await pollLine({ cfg: config, pause: pause(), now: () => at(3, 41) }, 0, 0), '0 eligible');
+    assert.equal(await pollLine({ cfg: config, pause: null, now: () => at(3, 35) }, 0, 0), '0 eligible');
+  });
 });
 
 describe('issues that depend on others', () => {
