@@ -41,3 +41,21 @@ test('--local has no plan limit: a failure that looks like one stops as today', 
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
+
+test('a poll during the wait names the usage limit and its reset time, not labelled issues', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const resetsAt = Math.ceil(Date.now() / 1000) + 3600;
+    const reset = new Date(resetsAt * 1000);
+    const hhmm = `${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`;
+    w.script(n, [limitHit(resetsAt)]);
+    const f = w.start();
+    await w.until(() => /usage limit reached; waiting until/.test(f.output()), 20000, 'the wait');
+    await w.until(() => f.output().includes(`0 eligible · usage limit until ${hhmm}`), 20000, 'a poll during the wait');
+    const afterWait = f.output().slice(f.output().indexOf('usage limit reached; waiting until'));
+    assert.doesNotMatch(afterWait, /labelled issues/);
+    assert.doesNotMatch(afterWait, /0 eligible(?! · usage limit)/);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
