@@ -729,6 +729,20 @@ describe('live steps', () => {
     }
   }));
 
+  test('a factory step after a session with no "session ended" line goes back to the run\'s row', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    clock.set(10_000);
+    show(T, '#9 implement session started');
+    show(T, '#9 implement step: ⚙ npm test');
+    clock.set(70_000);
+    show(T, '#9 factory step: checks'); // the session's log could not be read: no "session ended"
+    assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +0s$/);
+    clock.set(70_000 + 5 * MIN);
+    assert.doesNotMatch(show.footer()[0], /⚠/);
+    assert.match(show.footer()[0], /checks +5m 00s$/);
+  }));
+
   test('a factory step over 2 minutes gets no warning', () => noColour(() => {
     const { show, clock } = setup({ columns: 80 });
     show(T, '#9 implement started');
