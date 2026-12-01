@@ -752,7 +752,7 @@ describe('live steps', () => {
       show(T, '#9 implement started');
       assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ $/);
       show(T, '#9 factory step: setup');
-      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ setup +0s$/);
+      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ 🏭 setup +0s$/);
       show(T, '#9 gate session started');
       show(T, '#9 gate step: 🧠 thinking');
       assert.match(show.footer()[0], /^#9 {2}gate {11}0s │ 🧠 thinking +0s$/);
@@ -761,7 +761,7 @@ describe('live steps', () => {
       assert.match(show.footer()[0], /^#9 {2}implement {2}1m 05s │ $/, 'the session\'s step goes with it');
       show(T, '#9 factory step: checks');
       clock.set(70_000);
-      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +5s$/);
+      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ 🏭 checks +5s$/);
       show(T, end);
       assert.deepEqual(show.footer(), [], end);
     }
@@ -775,10 +775,37 @@ describe('live steps', () => {
     show(T, '#9 implement step: ⚙ npm test');
     clock.set(70_000);
     show(T, '#9 factory step: checks'); // the session's log could not be read: no "session ended"
-    assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +0s$/);
+    assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ 🏭 checks +0s$/);
     clock.set(70_000 + 5 * MIN);
     assert.doesNotMatch(show.footer()[0], /⚠/);
     assert.match(show.footer()[0], /checks +5m 00s$/);
+  }));
+
+  test('a factory step shows in the footer after the factory icon', () => noColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    show(T, '#9 factory step: checks');
+    assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ 🏭 checks +0s$/);
+  }));
+
+  test('a session\'s step shows without the factory icon', () => noColour(() => {
+    const { show } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    show(T, '#9 implement session started');
+    show(T, '#9 implement step: ⚙ npm test');
+    assert.match(show.footer()[0], /│ ⚙ npm test +0s$/);
+    assert.doesNotMatch(show.footer()[0], /🏭/);
+  }));
+
+  test('a narrow terminal cuts a factory step to the row, the icon counted as two columns', () => noColour(() => {
+    for (const columns of [30, 40, 50]) {
+      const { show } = setup({ columns });
+      show(T, '#9 implement started');
+      show(T, `#9 factory step: ${'x'.repeat(200)}`);
+      const row = show.footer()[0];
+      assert.match(row, /│ 🏭 x+…/, `${columns}: ${row}`);
+      assert.equal(cells(row), columns - 1, `${columns}: ${row}`);
+    }
   }));
 
   test('a factory step over 2 minutes gets no warning', () => noColour(() => {
