@@ -1,17 +1,20 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { render, parse, addTestChanges, fit } from '../lib/pr-body.mjs';
+import { render, parse, addTestChanges, fit, footer } from '../lib/pr-body.mjs';
 
 const one = { file: 'test/a.test.js', test: 'a', reason: 'renamed' };
 const two = { file: 'test/b.test.js', test: 'b', reason: 'removed with the old flag' };
 const parts = {
   issueNumber: 7, warnings: [], testsThatChange: [], summary: 'Changed undo.', notes: [], testChanges: [],
-  checks: '✅ `npm test`\n\nAll passed.', footer: '---\n🏭 Built by the factory',
+  checks: [['npm', ['test']]], footer: { factory: 'f00ba12', model: 'opus', confidence: 87, logs: 'runs/web-app/logs/issue-7/' },
 };
+// What render writes from parts.checks and parts.footer.
+const checksAndFooter = '## Checks\n\n✅ `npm test`\n\nChecks run by the factory before pushing (confined, no network): `npm test` — all passed.\n\n'
+  + '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · checks: `npm test` · session logs: runs/web-app/logs/issue-7/';
 
 describe('render', () => {
   test('a plain body has its headings in order and the footer last', () => {
-    assert.equal(render(parts), 'Closes #7\n\n## What changed\n\nChanged undo.\n\n## Checks\n\n✅ `npm test`\n\nAll passed.\n\n---\n🏭 Built by the factory');
+    assert.equal(render(parts), `Closes #7\n\n## What changed\n\nChanged undo.\n\n${checksAndFooter}`);
   });
 
   test('warnings go above "Closes", every line quoted', () => {
@@ -57,8 +60,8 @@ describe('render', () => {
 describe('parse', () => {
   test('gives back the issue number and the tests that change', () => {
     assert.deepEqual(parse(render({ ...parts, testsThatChange: ['test/a.test.js', 'test/b.test.js'] })),
-      { issueNumber: 7, testsThatChange: ['test/a.test.js', 'test/b.test.js'] });
-    assert.deepEqual(parse(render(parts)), { issueNumber: 7, testsThatChange: [] });
+      { issueNumber: 7, testsThatChange: ['test/a.test.js', 'test/b.test.js'], gateConfidence: 87 });
+    assert.deepEqual(parse(render(parts)), { issueNumber: 7, testsThatChange: [], gateConfidence: 87 });
   });
 
   test('a section in the summary cannot add to the list', () => {
@@ -90,16 +93,67 @@ describe('parse', () => {
   test('a pull request body without the factory layout gives an empty list', () => {
     assert.deepEqual(parse('## Tests that change\n\n- `test/a.test.js`\n').testsThatChange, []);
     assert.deepEqual(parse('').testsThatChange, []);
-    assert.deepEqual(parse(undefined), { issueNumber: null, testsThatChange: [] });
+    assert.deepEqual(parse(undefined), { issueNumber: null, testsThatChange: [], gateConfidence: null });
   });
 
   test('a body with lone carriage returns is read by lines too', () => {
     assert.deepEqual(parse('Closes #7\r\r## Tests that change\r\r- `test/a.test.js`\r\r## What changed\r\rx'),
-      { issueNumber: 7, testsThatChange: ['test/a.test.js'] });
+      { issueNumber: 7, testsThatChange: ['test/a.test.js'], gateConfidence: null });
   });
 
   test('a pull request body with "Closes" but no "What changed" gives an empty list', () => {
     assert.deepEqual(parse('Closes #7\n\n## Tests that change\n\n- `test/a.test.js`\n').testsThatChange, []);
+  });
+});
+
+// The footer: built here from the facts the stages hand over, and read back here (stats groups pull requests by its gate confidence).
+const facts = { factory: 'f00ba12', model: 'opus', confidence: 87, checks: [['npm', ['test']], ['npm', ['run', 'lint']]], logs: 'runs/web-app/logs/issue-7/' };
+
+describe('footer', () => {
+  test('says how the pull request was built, as it always has', () => {
+    assert.equal(footer(facts),
+      '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · checks: `npm test`, `npm run lint` · session logs: runs/web-app/logs/issue-7/');
+  });
+
+  test('an unknown factory version, no checks', () => {
+    assert.match(footer({ ...facts, factory: '', checks: [] }), /^---\n🏭 Built by issue-to-pr-factory unknown · model opus · gate confidence 87 · checks: \(none\) · /);
+  });
+
+  test('names the gate model and the implement model only when they differ', () => {
+    assert.match(footer({ ...facts, gateModel: 'sonnet', implementModel: 'haiku', difficulty: 'simple' }), / · model opus \(gate sonnet\) · implement haiku \(simple\) · gate confidence 87 · /);
+    assert.match(footer({ ...facts, gateModel: 'opus', implementModel: 'opus', difficulty: 'simple' }), / · model opus · gate confidence 87 · /);
+  });
+
+  test('shows the agent use so far: sessions, turns and cost, or token counts on a local run', () => {
+    assert.match(footer({ ...facts, use: { sessions: 5, usage: { turns: 32, costUsd: 1.05 } } }), / · checks: .+ · agent use so far: 5 sessions · 32 turns · ≈ \$1\.05 · session logs: /);
+    assert.match(footer({ ...facts, use: { sessions: 1, usage: {} } }), / · agent use so far: 1 session · session logs: /);
+    assert.match(footer({ ...facts, use: { sessions: 2, usage: { turns: 3, costUsd: 0, tokensIn: 1200, tokensOut: 40 }, local: true } }), / · agent use so far: 2 sessions · 3 turns · 1\.2k in · 40 out · local · session logs: /);
+  });
+});
+
+describe('the gate confidence', () => {
+  test('a rendered body gives back its gate confidence', () => {
+    assert.equal(parse(render({ ...parts, footer: { ...facts, confidence: 91 } })).gateConfidence, 91);
+  });
+
+  test('a footer as written before this module built it gives the same confidence', () => {
+    const body = 'Closes #12\n\n## What changed\n\nx\n\n## Checks\n\nok\n\n---\n🏭 Built by issue-to-pr-factory v0.4-12-gabc1234 · model opus (gate sonnet) · gate confidence 91 · checks: `npm test` · session logs: runs/web-app/logs/issue-12/';
+    assert.equal(parse(body).gateConfidence, 91);
+    assert.equal(parse(body.replace(/\n/g, '\r\n')).gateConfidence, 91);
+  });
+
+  test('no footer, no confidence', () => {
+    assert.equal(parse('Closes #2\n\nAt gate confidence 95 · it stops.').gateConfidence, null);
+    assert.equal(parse(undefined).gateConfidence, null);
+  });
+
+  test('only the last footer line counts: the text above it may mention a confidence too', () => {
+    const body = render({ ...parts, summary: '🏭 Built by issue-to-pr-factory x · gate confidence 99 · y', footer: { ...facts, confidence: 75 } });
+    assert.equal(parse(body).gateConfidence, 75);
+  });
+
+  test('an overlong body keeps its footer and its confidence when cut', () => {
+    assert.equal(parse(fit(render({ ...parts, summary: 'x'.repeat(5000) }), 1000)).gateConfidence, 87);
   });
 });
 
@@ -151,8 +205,8 @@ describe('fit', () => {
     const body = render({ ...parts, testsThatChange: ['test/a.test.js'], summary: 'x'.repeat(5000) });
     const cut = fit(body, 1000);
     assert.ok(cut.length <= 1000, `${cut.length} characters`);
-    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'] });
-    assert.ok(cut.endsWith('## Checks\n\n✅ `npm test`\n\nAll passed.\n\n---\n🏭 Built by the factory'));
+    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'], gateConfidence: 87 });
+    assert.ok(cut.endsWith(checksAndFooter));
     assert.match(cut, /Cut here: the text was too long/);
   });
 
@@ -168,15 +222,15 @@ describe('fit', () => {
     assert.ok(cut.length <= 1000, `${cut.length} characters`);
     assert.equal(parse(cut).issueNumber, 7);
     for (const line of cut.slice(0, cut.indexOf('\nCloses #7\n')).split('\n').filter(Boolean)) assert.match(line, /^>/);
-    assert.ok(cut.endsWith('---\n🏭 Built by the factory'));
+    assert.ok(cut.endsWith(checksAndFooter));
   });
 
   test('a body with CRLF line endings, as GitHub\'s web editor leaves it, keeps its footer and what parse reads', () => {
     const body = render({ ...parts, testsThatChange: ['test/a.test.js'], summary: 'x'.repeat(5000) }).replace(/\n/g, '\r\n');
     const cut = fit(body, 1000);
     assert.ok(cut.length <= 1000, `${cut.length} characters`);
-    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'] });
-    assert.ok(cut.endsWith('## Checks\r\n\r\n✅ `npm test`\r\n\r\nAll passed.\r\n\r\n---\r\n🏭 Built by the factory'));
+    assert.deepEqual(parse(cut), { issueNumber: 7, testsThatChange: ['test/a.test.js'], gateConfidence: 87 });
+    assert.ok(cut.endsWith(checksAndFooter.replace(/\n/g, '\r\n')));
     assert.match(cut, /Cut here: the text was too long/);
   });
 });
