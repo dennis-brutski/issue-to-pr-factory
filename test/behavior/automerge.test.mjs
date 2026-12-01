@@ -1,7 +1,7 @@
 // A target with autoMerge on: a simple, cleanly reviewed issue ends handed to GitHub's auto-merge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
 import { clean, implement, factoryComments, settled, polls } from './steps.mjs';
@@ -9,16 +9,17 @@ import { tempDir } from '../fakes/tmp.mjs';
 
 const simpleGate = { session: 'gate', output: { confidence: 90, questions: [], difficulty: 'simple', files: ['src/a.js'] } };
 
-// Auto-merge needs held-out checks; these pass, kept outside the world's run folder.
+// Auto-merge needs held-out checks and testFiles; the held-out checks pass, kept in the factory's home folder, outside the world's run folder.
 function heldOut() {
-  const dir = tempDir('factory-held-out-');
+  const home = tempDir('factory-home-'), dir = join(home, 'held-out');
+  mkdirSync(dir);
   writeFileSync(join(dir, 'ok.test.mjs'), "import { test } from 'node:test';\ntest('held out', () => {});\n");
-  return { dir, settings: { heldOutDir: dir, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]] } };
+  return { dir, home, settings: { heldOutDir: dir, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]], testFiles: [['node', ['--test', '{files}']]] } };
 }
 
 test('a simple issue on an autoMerge target is handed to auto-merge', async () => {
   const held = heldOut();
-  const w = await world({ settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -48,7 +49,7 @@ test('without autoMerge the same issue is not merged', async () => {
 
 test('an auto-merged pull request whose CI fails ends with auto-merge off, the comment and agent:needs-human', async () => {
   const held = heldOut();
-  const w = await world({ settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);

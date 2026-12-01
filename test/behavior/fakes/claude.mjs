@@ -39,6 +39,7 @@ for (const [i, command] of (step.commands ?? []).entries()) { // what the sessio
   if (i < step.commands.length - 1) event({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } });
 }
 
+if (step.rateLimit) event({ type: 'rate_limit_event', rate_limit_info: step.rateLimit }); // the CLI's own line about the plan's usage limit
 if (step.testConcerns) step.output = { ...step.output, test_concerns: step.testConcerns }; // what a review found in the test changes
 if (step.testChanges) step.output = { ...step.output, test_changes: step.testChanges }; // existing tests a work session changed
 const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

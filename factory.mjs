@@ -39,23 +39,33 @@ const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), 
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
+// stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs. halted: after a fatal error, runs start no more sessions.
 const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, checkSlots: slots(cfg.maxParallelChecks),
-  planUsage: () => planUsage({ url: cfg.planUsageUrl }) };
+  planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping, halted: () => fatal };
 
 let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
 
 const running = new Map();
 let stopping = false, wake = () => {};
+/** @type {string | null} the fatal error's message, once one came */
+let fatal = null;
+// After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
+const WRAP_UP_MS = 15_000;
 /** @type {(ms: number) => Promise<void>} */
 const sleep = (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); wake = () => { clearTimeout(t); resolve(); }; });
+
+// Kills every child process, frees the lock and exits at once. Items left agent:in-progress are re-queued by recover() on the next start.
+const killNow = (code) => {
+  for (const child of children) killGroup(child);
+  release();
+  process.exit(code);
+};
 
 process.on('SIGINT', () => {
   if (stopping) {
     log('killing running agents');
-    for (const child of children) killGroup(child);
-    release();
-    process.exit(130);
+    killNow(130);
   }
   stopping = true;
   log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : 'stopping');
@@ -94,7 +104,13 @@ try {
 } catch (e) {
   out.close();
   cannotRun(e.message);
-  process.exitCode = 1;
+  // Runs still going would carry on after the lock is free, where a second factory could take the same issues.
+  // So each run's session is stopped with the error, and the run parks with it (agent:needs-human and a comment);
+  // what has not wrapped up after WRAP_UP_MS is killed, and recover() re-queues its item on the next start.
+  stopping = true; fatal = e.message;
+  for (const stop of stoppers.values()) stop(e.message);
+  await Promise.race([Promise.all(running.values()), new Promise((resolve) => setTimeout(resolve, WRAP_UP_MS))]);
+  killNow(1);
 } finally {
   out.close();
   release();

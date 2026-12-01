@@ -93,9 +93,27 @@ Read the code it names or touches in the target's checkout (the issue's repo clo
 |---|---|
 | **implement** | Clear goal, small, and a test can show it works. |
 | **explore** | The goal is clear, the way to do it is not. |
-| **sharpen first** | Worth building, but missing what an agent needs: acceptance criteria, the files, `## Tests that change`, `## Protected files that change`. Draft the missing text. |
+| **sharpen first** | Worth building, but missing what an agent needs: acceptance criteria, the files, `## Tests that change`, `## Protected files that change`. Draft the new body as in "Sharpen an issue" below. |
 | **leave** | Too big, unclear in its goal, or not wanted now. Say why in one line. |
 | **close** | Done already, such as a tracking issue whose sub-issues are all closed. Draft a one-line closing comment. |
+
+## Sharpen an issue
+
+1. **Read the code** the issue touches before you write a word, read-only: change no file, run
+   nothing that writes.
+2. **Draft the body** in the sections the factory's issues use, in this order:
+   - `## Problem`: what is wrong or missing now, with the file it concerns.
+   - `## What to build`: the change, and the files it touches.
+   - `## Acceptance criteria`: a `- [ ]` list. Each item is a check a test can make: the behaviour
+     the issue asks for, plus at most one failure case. Last item: the repo's checks pass.
+   - `## Tests that change` and `## Protected files that change`: only when they apply; name each
+     file and why.
+
+   Keep the issue's own text where it still holds.
+3. **Check the draft** against the original issue and the owner's comments before you show it. Go
+   through every requirement the draft adds: it must come from the issue, its comments or the code.
+   If it does not, remove it, or turn it into a question for the owner under the draft. No new
+   scope, limits or edge cases the owner did not ask for.
 
 ## 4. Show it
 
@@ -105,16 +123,19 @@ Group by target, then go down the ready list in its order (priority, then effort
 job-search #87 · Duplication and dead code: clean up findings · Medium priority, High effort
 Recommend: sharpen first — no list of which findings, no test to show it's done
 Draft: <the exact text added to the issue>
-Then: gh issue edit 87 -R <repo> --body-file <file>
-      gh issue edit 87 -R <repo> --add-label agent:implement
+Then: gh api -X PATCH repos/<repo>/issues/87 -F body=@<file>
+      gh api repos/<repo>/issues/87/labels -f 'labels[]=agent:implement'
 
 approve / implement as is / explore / edit / skip?
 ```
 
 ## 5. Act, only on approval of that item
 
-- **implement / explore:** `gh issue edit <n> -R <repo> --add-label agent:implement` (or `agent:explore`).
-- **sharpen first:** edit the issue first (`--body-file` with the whole new body), then add the label.
+Edit issues with `gh api`, never `gh … edit`: on older `gh` it queries
+classic project cards, which GitHub now rejects.
+
+- **implement / explore:** `gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'` (or `agent:explore`).
+- **sharpen first:** edit the issue first (`gh api -X PATCH repos/<repo>/issues/<n> -F body=@<file>` with the whole new body), then add the label.
   Never the other way round: the factory may start between the two, on the old text.
 - **close:** `gh issue close <n> -R <repo> --comment <text>`.
 - **"edit":** take the owner's changes, show the result again, wait. **"skip"** and **leave:** touch nothing.
@@ -129,4 +150,5 @@ One line each: labelled, sharpened and labelled, closed, left, skipped, with lin
 - Labelling before the edit is in place.
 - Labelling an issue `ready.mjs` skipped: the factory would only wait or stop on it. Say what holds it back instead.
 - A comment or edit that starts with 🏭: the factory skips its own comments.
+- A sharpened draft that adds scope the issue, its comments and the code do not support.
 - Overwriting a priority or effort the issue already has, or taking a set field as approval to label.

@@ -45,6 +45,11 @@ describe('gh commands', () => {
     const [item] = await gh.listCandidates(cfg);
     assert.deepEqual(item.blockedBy, [{ number: 2, repo: cfg.repo, open: true }]);
   });
+  test('listCandidates gives an issue its priority and effort', async () => {
+    const s = state(); s.items[0].fields = { Priority: 'High', Effort: 'Low' }; write(s);
+    const [item] = await gh.listCandidates(cfg);
+    assert.deepEqual([item.priority, item.effort], ['High', 'Low']);
+  });
   test('listOpenIssues lists every open issue, labelled or not', async () => {
     const s = state();
     const plain = { kind: 'issue', body: '', author: 'dennis-brutski', labels: [], labelEvents: [], comments: [] };
@@ -198,6 +203,13 @@ describe('gh commands', () => {
     assert.deepEqual(items.map((i) => [i.number, i.kind, i.headRef, i.mergeable]),
       [[2, 'pr', 'factory/issue-2', 'CONFLICTING'], [3, 'pr', 'factory/issue-3', 'MERGEABLE']]);
     assert.equal((await gh.listCandidates(cfg)).find((i) => i.number === 3).mergeable, null);
+  });
+  test('listCandidates gives a pull request its head commit', async () => {
+    const s = state();
+    s.items.push({ number: 2, kind: 'pr', title: 't', body: 'b', author: 'dennis-brutski', state: 'OPEN', labels: ['agent:review'], labelEvents: [],
+      comments: [], headRefName: 'factory/issue-1', headRepo: 'dennis-brutski/demo', headRefOid: 'c'.repeat(40) });
+    write(s);
+    assert.equal((await gh.listCandidates(cfg)).find((i) => i.number === 2).headSha, 'c'.repeat(40));
   });
   test('listPullRequests gives each pull request its url, auto-merge and CI result with the failed run', async () => {
     const s = state();

@@ -115,50 +115,56 @@ Comments you write on a labelled issue or pull request are instructions for the 
 ## How a run works
 ```mermaid
 flowchart TD
-  start["Merge the base branch in, run setup"]:::factory --> gate["Gate: how clear is the issue, 0 to 100?"]:::factory
-  gate -->|"below confidenceThreshold or a contradiction"| ask["Stop with questions"]:::stop
+  start["Merge the base branch in, run setup"]:::factory -->|"fail"| setupFailed["Stop with the reason"]:::stop
+  start --> gate["Gate: how clear is the issue, 0 to 100?"]:::factory
+  gate -->|"below confidenceThreshold, a score of 1 or a contradiction"| ask["Stop with questions"]:::stop
   gate --> impl["Implement, test-first"]:::factory
+  impl -->|"could not finish or no changes"| implStop["Stop with the reason"]:::stop
   impl --> review["Review, read-only"]:::factory
-  review -->|"clean"| checks["Brakes and the factory's own checks"]:::factory
+  review -->|"clean, or after a fix either way"| checks["Brakes and the factory's own checks"]:::factory
   review -->|"findings"| fix["Fix"]:::factory
-  fix --> review2["Second review: findings go into the pull request body as a note"]:::factory
-  review2 --> checks
+  fix -->|"could not finish"| fixStop["Stop with the reason"]:::stop
+  fix -->|"after a fix: once more, findings become a note"| review
   checks -->|"fail, the first time"| checkFix["Fix the failed check, then review, read-only"]:::factory
   checkFix --> checks
   checks -->|"fail again, held-out or timed out"| failed["Stop with the reason"]:::stop
-  checks --> push["Push exactly the checked commit"]:::factory
+  checks --> testFiles["testFiles, when set: new tests that pass without the change become a note, no auto-merge"]:::factory
+  testFiles --> push["Push exactly the checked commit"]:::factory
   push --> pr["Pull request"]:::factory
-  pr -->|"protected files changed"| draft["Draft pull request, stop"]:::stop
+  pr -->|"the brakes flagged something or a review raised a test concern"| draft["Draft pull request, stop so you read it"]:::stop
   pr --> auto{"Auto-merge?"}:::factory
-  auto -->|"simple, clean, under 100 lines"| merged["GitHub auto-merge"]:::factory
+  auto -->|"every condition below holds"| merged["GitHub auto-merge"]:::factory
   auto -->|"otherwise"| byYou["You review and merge"]:::you
   classDef you fill:#1d76db,stroke:#0b4f99,color:#ffffff
   classDef factory fill:#eeeeee,stroke:#888888,color:#222222
   classDef stop fill:#f0883e,stroke:#b35900,color:#ffffff
 ```
 
-- **Polling:** every `pollSec` it lists labelled issues and pull requests, oldest first, and runs up to `maxParallel` at a time. Their check runs take turns, `maxParallelChecks` at a time, since full checks can use every core. An issue that lists issues under `## Depends on`, one `- #<n>` each, or is blocked by open issues in GitHub's *Relationships* (blocked-by links), waits until all of them are closed; the terminal says once what it waits for (`#160 waits for #151, #152`).
+- **Polling:** every `pollSec` it lists labelled issues and pull requests and runs up to `maxParallel` at a time: highest Priority first, then lowest Effort, then oldest (the Priority and Effort issue fields; a pull request has neither, so it comes after the issues that do). Their check runs take turns, `maxParallelChecks` at a time, since full checks can use every core. An issue that lists issues under `## Depends on`, one `- #<n>` each, or is blocked by open issues in GitHub's *Relationships* (blocked-by links), waits until all of them are closed; the terminal says once what it waits for (`#160 waits for #151, #152`).
 - **Conflicts:** its own unlabelled pull requests (`factory/issue-<n>`, opened by you) that conflict get a `merge` run, as with `agent:merge`.
 - **Worktree:** one per issue, `runs/<target>/worktrees/issue-<n>`, shared by its pull request; the base is merged in (never rebased) before `explore` and `implement`, and it is removed when the issue or pull request closes.
 - **Setup** runs confined, with network, before each run's first session, since agents have no network.
 - **Port:** each run gets one free port for setup, sessions and checks.
 - **Explore:** one read-only session writes up the cause or the shape of the change, the files it touches and its side effects. It needs no network: it reads the code and history, and can run the tests in its sandbox to reproduce a bug. If it judges the change easy to undo (one `git revert`) and small in reach, it swaps `agent:explore` for `agent:implement`; otherwise it stops for your decision. The gate and implement sessions that follow get your newest write-up.
-- **The gate:** the first step of `implement`. A read-only session scores how clearly the issue can be built as written, from 0 to 100. Below `confidenceThreshold` (70), or when it finds statements in the issue that cannot all hold, it stops with its questions (and any contradictions, and files the issue names that do not exist). It also rates the difficulty (`simple`, `normal`, `hard`): a `simple` issue gets its first draft from `simpleModel`, unless it is likely to touch protected files or the last run stopped. Review and fixes always use `model`.
+- **The gate:** the first step of `implement`. A read-only session scores how clearly the issue can be built as written, from 0 to 100. Below `confidenceThreshold` (70), when any of its three scores (`clarity`, `size`, `checkable`, each 1 to 3) is 1 whatever the confidence, or when it finds statements in the issue that cannot all hold, it stops with its questions (and any contradictions, and files the issue names that do not exist). It also rates the difficulty (`simple`, `normal`, `hard`): a `simple` issue gets its first draft from `simpleModel`, unless it is likely to touch protected files or the last run stopped. Review and fixes always use `model`.
 - **Implement:** implement → review (read-only) → fix, if there were findings → the brakes and the factory's own checks → push of exactly the checked commit → pull request. The pull request is a **draft** only when the branch changes protected files; the run then stops so you read that part. Mark it ready yourself after reading; the factory never does. Removing `agent:needs-human` from the issue starts another implement run on the same branch. Work a stopped run left uncommitted (a usage limit, a timeout, Ctrl-C twice) is kept first, before the base merge and setup, as one commit `Keep work left by a stopped run`; the implement session is told to check and finish it, and review, the brakes and the checks judge it with the rest of the branch.
 - **A failed check:** in every run that pushes (`implement`, `agent:review`, `agent:merge`), the first failed check starts one `fix` session with the failed command and its output, and the terminal says `#<n> │ checks failed, starting a fix session`. A read-only review follows, then the brakes and all checks again on the new commit. If the fix committed nothing (a flaky test, say), the checks run once more, without a review. A second failure stops the run; so does a fix that cannot finish. A held-out check, setup, or a check that timed out stops at once. The review's findings start no further fix: in `implement` they go into the pull request body under `## Review findings after the fix` (and auto-merge treats it as a review after a fix); in `agent:review` and `agent:merge` they go into a comment on the pull request. Its test concerns make the pull request a draft. The pull request says when its checks passed only after a fix.
 - **Tests in the sessions:** the code sessions (`implement`, `fix`, `rework`, `merge`) run only the test files they added, changed or affect, and quick whole-project checks such as a linter. They leave the full suite and the e2e tests to the factory's checks, which run after them.
 - **Step times:** setup, each check run, the `testFiles` run and any wait for a check slot are appended to `runs/<target>/logs/issue-<n>/steps.jsonl`, one `{"step", "start", "ms", "ok"}` line each, so runs can be compared. Session logs sit next to it.
 - **Auto-merge:** *experimental*: its rules may change in any release. With `autoMerge: true`, an `implement` run calls `gh pr merge --squash --auto` on its pull request, and says so in a comment, only when all of these hold:
-  - the target has `heldOutChecks` (the agent can read and change the target's `checks`, so they alone could be bent until they pass);
+  - the target has `heldOutChecks` (the agent can read and change the target's `checks`, so they alone could be bent until they pass) and `testFiles` (without them no test runs on the base, so a test that passes without the change would go unnoticed);
   - the pull request is not a draft;
   - it lists no tests that pass without the change (see `testFiles`);
   - the gate rated the issue `simple`;
   - the review was clean, or it had findings, the fix finished and a second review after the fix was clean (the second review always runs after a fix; its findings start no second fix but go into the pull request body under `## Review findings after the fix`);
   - fewer than 100 lines changed (additions + deletions, as GitHub counts them).
 
+  On the factory's own repository, this rule lives in `lib/auto-merge.mjs`, and the gate and review prompts that decide what is `simple` and what is a clean review live in `lib/prompts.mjs` and `prompts/`. All three are protected files, so a pull request that loosens them is a draft and is never auto-merged by the rule it changes.
+
   `agent:review` and `agent:merge` runs never auto-merge: before they push, they turn auto-merge off on the pull request if it is on (`gh pr merge --disable-auto`), so GitHub never merges a change nobody read. Otherwise the terminal line says which one failed (`not auto-merged: …`), with no comment. If GitHub refuses (auto-merge not allowed in the repo settings, or anything else), a comment says why and asks you to merge it by hand; the run still ends `done`. With required checks, GitHub waits for them.
 
   **When CI fails:** on every poll the factory looks at its own open pull requests (`factory/issue-<n>`) with auto-merge on. When CI on one of them has finished and failed, it turns auto-merge off, comments on the pull request with a link to the failed run, adds `agent:needs-human`, and the terminal shows it as a stop: `CI failed on <url>; auto-merge is off`. It does this once: the next poll sees auto-merge off and leaves the pull request alone. It never starts a fix by itself. Pending or passing CI, and pull requests without auto-merge, are left alone.
+- **Usage limit:** a session that fails at the Claude plan's usage limit stops its run without `agent:needs-human`: the trigger label stays and `agent:in-progress` goes. The factory then starts no new runs until the limit resets; runs already going keep going, and Ctrl-C works as always. It says so once per wait: `usage limit reached; waiting until <date and time>` in the terminal, and one comment on each waiting issue or pull request. After the reset it picks them up again by itself; a limit still there starts a new wait. The limit, its kind (5-hour or weekly) and the reset time come from the `rate_limit_event` lines the Claude CLI writes into the session's stream, never from what the agent, the checks or the issue say. Without a reset time there, it asks the plan usage lookup for that limit's reset, else it tries again after 60 minutes. Nothing is kept across a restart: a restarted factory simply runs the waiting issues, and hitting the limit again starts the wait again. Work left uncommitted is kept as a commit by the next `implement`, `agent:review` or `agent:merge` run, and a base merge left half done is undone and merged again; a rework judges and pushes everything since the pull request's last push, so commits a stopped rework made are not lost. A read-only session that changed files still stops. `--local` runs have no plan limit and stop as below.
 - **Retry:** the steps that change code (`implement`, `fix`, `rework`, `merge`) are told why the last run stopped: the newest "Factory stopped" comment since the last commit, marked as information. Gate, review and explore judge without it.
 - **Brakes:** what stops a push or makes the pull request a draft is under *Confinement and brakes*.
 - **Live footer:** on a terminal, a footer under the scrolling log has one line per running session: the issue, the session, how long it has run, the step it is on (`⚙` a command, `📖` a read or search, `✏` an edit, `🔧` another tool, `🧠` the model's turn) and how long that step has run. From 2 minutes on one step, the step time turns yellow with a `⚠`. When the output is piped or written to a file, or with `NO_COLOR` or a dumb terminal, there is no footer.
@@ -177,7 +183,7 @@ flowchart TD
 | needs your decision: not clearly easy to undo and small in reach | Read the write-up; the implement run gets it too. To go ahead, swap `agent:explore` for `agent:implement` and remove the label. |
 | the agent could not finish / produced no changes | Read what is missing; sharpen the issue or do it by hand. |
 | no new comments from you since the last push | `agent:review` found nothing to address. Write your comments, then remove the label. |
-| the worktree has uncommitted changes | Explore only (an implement run keeps them as a commit), or an implement run on a half-done base merge. A run was killed mid-session. Commit or discard the changes in `runs/<target>/worktrees/issue-<n>`, remove the label. |
+| the worktree has uncommitted changes | Explore only (implement, rework and merge runs keep them as a commit; explore and implement undo a half-done base merge and merge again). A run was killed mid-session. Commit or discard the changes in `runs/<target>/worktrees/issue-<n>`, remove the label. |
 | the branch conflicts with the latest base | Merge the base branch in by hand in the worktree, remove the label. |
 | a check failed / setup failed | A check failed twice: once before a fix session and once after it (or it timed out). The output is in the comment. A setup through the proxy also names the hosts it refused (the first 10) and why: add a host that is not in `setupHosts` if setup needs it; a listed host refused for its port, for plain HTTP or for resolving to a local address stays refused, so fix the URL instead. Remove the label for another attempt on the same branch. |
 | the branch changes protected files, so the factory did not run setup | An earlier run committed a change to a protected file, and setup has network. Review it in the worktree; merge or revert it, remove the label. Or, if the change is right, approve setup for that commit: comment `approve protected setup <sha>` on the issue or pull request where the stop comment appeared (the factory reads approvals only there), with the full sha the stop names, then remove the label. Setup runs while the protected files stay as in that commit; any later change to them needs a new approval. The pull request stays a draft. |
@@ -190,9 +196,9 @@ flowchart TD
 | **Factory did not start:** issue text was edited / issue title was changed after it was approved | An issue someone else opened was edited after you labelled it (by anyone, you included), or someone else renamed it, so the factory did not run it. Re-read it, remove the label to approve it again. |
 | stopped by you | You pressed `k` in the footer and stopped the session. The worktree is kept as it was. Remove the label to start it again. |
 | no new step for 25 min (last: ⚙ npm test) | The session started nothing new for `sessionIdleMin`: it was stuck, most likely on the last step it names (a command that waits on the network, say). Read the session log, sharpen the issue if needed, remove the label. |
-| timed out / max_turns / usage limit / spent its budget | Remove the label when you want it to continue. `timed out after 120 min` is `sessionTimeoutMin`: the session kept working that long. A budget stop comes from `maxBudgetUsd`. After a usage limit, `npm run start:local <target>` goes on with a local model. |
+| timed out / max_turns / spent its budget | Remove the label when you want it to continue. `timed out after 120 min` is `sessionTimeoutMin`: the session kept working that long. A budget stop comes from `maxBudgetUsd`. |
 
-Nothing is ever retried on its own. In the terminal, a stop is a ⏸ `parked:` line.
+The Claude plan's usage limit is not a stop: it adds no `agent:needs-human`, and the factory waits for the reset and runs the issue again by itself (see *Usage limit* above). To go on before the reset, `npm run start:local <target>` uses a local model. A `--local` run that fails the same way stops as in the row above. Nothing else is retried on its own. In the terminal, a stop is a ⏸ `parked:` line.
 
 ## Targets
 One file per repo in `targets/`, on top of the shared defaults in `config.mjs` and your `local.mjs`:
@@ -205,13 +211,13 @@ One file per repo in `targets/`, on top of the shared defaults in `config.mjs` a
 | `env` — for setup, checks and agent sessions | `{ E2E_PORT: '{port}', npm_config_cache: '{runDir}/npm-cache' }` |
 | `testDirs` — changing or deleting an existing test there is flagged, unless the issue lists it under `## Tests that change` or only lines were added; adding a skip or `.only` is always flagged | `['test/', 'e2e/']` |
 | `testSupport` — fakes and contract tests in `testDirs` that agents may extend: lines only added there are a note, not a draft | `['test/fakes/']` |
-| `heldOutChecks`, `heldOutDir` — checks with tests agents never see, kept outside `runs/`. A failure stops the issue without its output, which goes to the terminal | `[['node', ['--test', '{heldOut}/']]]`, `'~/held-out/score-pad'` |
+| `heldOutChecks`, `heldOutDir` — checks with tests agents never see. A failure stops the issue without its output, which goes to the terminal. `heldOutDir` must lie in your home folder, which setup and checks cannot see, and outside the run folder, the `runtimeRead` and `sandboxRead` folders and the factory's `skills/`, which agents, setup or checks can read; the held-out checks refuse to run otherwise and say which rule refused it | `[['node', ['--test', '{heldOut}/']]]`, `'~/held-out/score-pad'` |
 | `testFiles` — a command that runs only the given test files, `{files}` standing for one. Default `null`: off. When set, after the checks pass and before the push, each test file in `testDirs` the branch adds or changes (named as a test, like `a.test.js`, `a_test.py` or `test_a.py`; not `testSupport`) runs alone, confined and without network, with every other file the branch changed put back as on the base. A file whose run passes there is listed under `## Tests that pass without the change`: a note, not a draft, but no auto-merge. Any failure there is fine; a timeout, or a branch that cannot be put back, stops the run. Only `implement` runs do this | `[['node', ['--test', '{files}']]]` |
 | `protectedFiles`, `protectedDirs` — flagged when changed | `['playwright.config.js', 'package.json', …]` |
 | `runtimeRead` — home folders everything may read: the Node install. Default `['~/.nvm']`; usually set in `local.mjs`, since it is about your machine | `['~/.local/share/fnm']` |
 | `sandboxRead` — extra home folders agents, setup and checks may read | `['~/.cache/ms-playwright']` |
 | `setupWrite` — caches setup may write; keep them in `{runDir}`, never your own (`~/.npm`) | `['{runDir}/npm-cache']` |
-| `autoMerge` — *experimental*. Hand small, simple, cleanly reviewed pull requests to GitHub's auto-merge (see *How a run works*). Needs `heldOutChecks`; without them nothing is auto-merged. Off unless set; turn it on in `local.mjs` | `true` |
+| `autoMerge` — *experimental*. Hand small, simple, cleanly reviewed pull requests to GitHub's auto-merge (see *How a run works*). Needs `heldOutChecks` and `testFiles`; without both nothing is auto-merged. Off unless set; turn it on in `local.mjs` | `true` |
 | `local` — used only with `npm run start:local <target>` (a bare `npm start <target> --local` runs on Claude: npm drops the flag): `baseUrl` of an Anthropic-compatible server and `model`; anything else in it (`gateModel`, `maxParallel`, …) goes over the target. Set it in `local.mjs`. Known to work: lemonade with `Qwen3-Coder-30B-A3B-Instruct-GGUF`; it sends no token counts while streaming, so its sessions show `local, no token counts`. Ollama, llama.cpp or LiteLLM may count. A local run shows `local`, never a `≈ $` cost | `{ baseUrl: 'http://localhost:11434', model: 'qwen3-coder' }` |
 
 Placeholders, and where each one works:

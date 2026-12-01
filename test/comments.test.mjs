@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait, ELSEWHERE } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -64,6 +64,23 @@ test('the last push is the newest factory comment by the owner that is not a sto
   assert.equal(lastPush([c(merged, T), c('looks good', T2), c(rework('s'), T2, 'someone')], OWNER), T);
 });
 
+test('the usage-limit wait comment says when the factory goes on, and asks nothing', () => {
+  const at = new Date(2026, 11, 3, 9, 5).getTime();
+  const body = usageLimitWait(at);
+  assert.ok(isFactory(body));
+  assert.match(body, /usage limit/);
+  assert.match(body, /2026-12-03 09:05/);
+  assert.match(body, /by itself/);
+  assert.doesNotMatch(body, /agent:needs-human/);
+});
+
+test('a usage-limit wait comment is neither a stop nor a push', () => {
+  const wait = usageLimitWait(Date.parse(T2));
+  assert.equal(isStop(wait), false);
+  assert.equal(lastPush([c(merged, T), c(wait, T2)], OWNER), T);
+  assert.equal(lastStop([c(stopped('implement', 'RED', LABEL), T), c(wait, T2)], OWNER), stopped('implement', 'RED', LABEL));
+});
+
 // ADR 0007: only the owner's own comments approve setup for a commit, never the factory's.
 test('setup approvals are the full shas the owner names in their own comments', () => {
   const a = 'a'.repeat(40), b = '0123456789abcdef0123456789abcdef01234567';
@@ -98,6 +115,18 @@ test('the wording of the auto-merge comments stays word for word', () => {
     `🏭 **Auto-merge did not start**\n\nGitHub refused auto-merge for ${URL}:\n\n\`\`\`\ngh pr merge failed: not allowed\n\`\`\`\n\nMerge it by hand.`);
 });
 
+test('the pull request comment says it merges by itself and names each reason, with the line count and the limit', () => {
+  assert.equal(autoMergedOnPull({ reviewed: 'clean', lines: 48 }),
+    '🏭 **Auto-merge**\n\nThis pull request merges by itself once GitHub allows it. It qualified because the issue was rated simple, the review found nothing, the held-out checks passed, 48 lines changed (under 100) and no new or changed test passes without the change. Revert it if you do not like it.');
+  assert.match(autoMergedOnPull({ reviewed: 'clean', lines: 1 }), /, 1 line changed \(under 100\) /);
+});
+
+test('the pull request comment says when the review was clean only after the fix', () => {
+  assert.match(autoMergedOnPull({ reviewed: 'clean after fix', lines: 48 }), /the review found nothing after the fix, the held-out checks passed/);
+  assert.ok(isFactory(autoMergedOnPull({ reviewed: 'clean', lines: 3 })));
+  assert.equal(autoMergedPull(autoMergedOnPull({ reviewed: 'clean', lines: 3 })), null);
+});
+
 test('the auto-merge comments are recognised as the factory\'s own', () => {
   for (const body of [autoMerged(URL, { reviewed: 'clean', lines: 3 }), autoMergeFailed(URL, 'x')]) assert.ok(isFactory(body), body);
 });
@@ -112,7 +141,13 @@ test('autoMergedPull reads the pull request number back, only from an Auto-merge
 // Stop reasons written in protected files keep their text there; these tests tie each one to its stats label.
 describe('stop labels', () => {
   const cfg = { ...config, ...scorePad };
-  const label = (reason, stage = 'implement') => stopLabel(stopped(stage, reason, 'agent:needs-human'));
+  // Every label a real text got in this block, so the last test can check each elsewhere reason was reached.
+  const seen = new Set();
+  const label = (reason, stage = 'implement') => {
+    const got = stopLabel(stopped(stage, reason, 'agent:needs-human'));
+    seen.add(got);
+    return got;
+  };
   const dir = '/f/worktrees/issue-1';
 
   // lib/verify.mjs
@@ -149,6 +184,13 @@ describe('stop labels', () => {
     const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: '.github/workflows/ci.yml' }] }) });
     const { park } = await verifyBranch(ws, cfg, dir);
     assert.equal(label(park), 'workflow files');
+  });
+
+  test('dotfiles or editor folders at the repo root are labelled dotfiles', async () => {
+    const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'A', path: '.bashrc' }] }) });
+    const { park } = await verifyBranch(ws, cfg, dir);
+    assert.ok(park.includes('adds dotfiles or editor folders'), park);
+    assert.equal(label(park), 'dotfiles');
   });
 
   // lib/agent.mjs, as the stages wrap it: "The <step> step failed: <reason>"
@@ -212,6 +254,11 @@ describe('stop labels', () => {
     assert.equal(stopLabel(didNotStart(reason, 'agent:needs-human')), 'edited after approval');
     assert.equal(label(reason), 'edited after approval');
   });
+
+  // Runs last: a matcher no real text above reaches would let its sentence be reworded unnoticed.
+  test('every reason written elsewhere is matched by a real text above', () => {
+    for (const { label: l } of ELSEWHERE) assert.ok(seen.has(l), `no real text gets the label ${l}`);
+  });
 });
 
 // Sample arguments for every reason function. A new reason without a sample fails the first test.
@@ -240,6 +287,14 @@ const SAMPLES = {
   mergeDraft: ['- package.json'],
 };
 
+test('notClear shows the three scores in its first line when the gate gave them', () => {
+  const first = (body) => body.split('\n')[0];
+  assert.equal(first(reasons.notClear(55, 70, '- Which?', '', '', { clarity: 2, size: 3, checkable: 1 })),
+    'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70; clarity 2 · size 3 · checkable 1).');
+  assert.equal(first(reasons.notClear(55, 70, '- Which?')),
+    'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70).');
+});
+
 test('every reason function has a label and a sample here', () => {
   assert.deepEqual(Object.keys(reasons).sort(), Object.keys(SAMPLES).sort());
   for (const [name, fn] of Object.entries(reasons)) assert.ok(fn.label && !fn.label.startsWith('other'), name);
@@ -252,8 +307,8 @@ test('stopLabel gives each reason function its own label, never other', () => {
   }
 });
 
-// The two verify.mjs reasons (attribution lines, protected files before setup) are asserted in
-// test/comments-protected-reasons.test.mjs, where they are produced the real way.
+// The reasons verify.mjs, agent.mjs and eligibility.mjs write are asserted in the `stop labels`
+// block above, where they are produced the real way.
 test('the four stages.mjs reasons stats used to show as other get labels of their own', () => {
   const label = (reason) => stopLabel(stopped('implement', reason, 'agent:needs-human', 'factory/issue-1'));
   assert.equal(label(reasons.readOnlyChanged('gate')), 'read-only step changed files');

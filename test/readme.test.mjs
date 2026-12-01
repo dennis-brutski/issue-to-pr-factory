@@ -112,6 +112,31 @@ describe('diagram direction', () => {
   test('the first diagram runs top-down so GitHub\'s zoom buttons sit over empty space', () => {
     assert.match(mermaid[0], /^flowchart TD\n/);
   });
+
+  test('the run diagram follows implement: every stop, the review after a fix as a loop, testFiles and the draft reasons', () => {
+    const run = mermaid[1];
+    assert.match(run, /^flowchart TD\n/);
+    const edge = (from, label, to) => assert.match(run, new RegExp(`\\b${from}\\b[^\\n]*-->\\|"${label}"\\|\\s*${to}\\b`), `${from} -${label}-> ${to}`);
+    edge('start', 'fail', 'setupFailed');
+    edge('gate', 'below confidenceThreshold, a score of 1 or a contradiction', 'ask');
+    edge('impl', 'could not finish or no changes', 'implStop');
+    edge('review', 'findings', 'fix');
+    edge('fix', 'could not finish', 'fixStop');
+    edge('fix', 'after a fix: once more, findings become a note', 'review');
+    edge('checks', 'fail, the first time', 'checkFix');
+    assert.match(run, /checkFix --> checks\n/);
+    edge('checks', 'fail again, held-out or timed out', 'failed');
+    assert.match(run, /checks --> testFiles\[[^\n]*testFiles, when set/);
+    assert.match(run, /testFiles --> push\["Push exactly the checked commit"\]/);
+    edge('pr', 'the brakes flagged something or a review raised a test concern', 'draft');
+    edge('auto', 'every condition below holds', 'merged');
+    edge('auto', 'otherwise', 'byYou');
+    assert.doesNotMatch(run, /review2|Second review/, 'no second review box');
+    assert.doesNotMatch(run, /simple, clean, under 100 lines|protected files changed/);
+    for (const stop of ['setupFailed', 'ask', 'implStop', 'fixStop', 'failed', 'draft'])
+      assert.match(run, new RegExp(`\\b${stop}\\["[^"]+"\\]:::stop`), `${stop} is orange`);
+    assert.match(run, /byYou\["[^"]+"\]:::you/);
+  });
 });
 
 describe('factory resolve stops', () => {
@@ -483,5 +508,77 @@ describe('factory approve issues: priority and effort', () => {
     assert.match(SKILL, /`priority` and `effort`/);
     assert.match(SKILL, /in that order/);
     assert.match(SKILL, /without the fields/);
+  });
+});
+
+test('How a run works and When it stops say the same about the usage limit: a wait, not a stop', () => {
+  const howItWorks = README.slice(at('## How a run works'), at('## When it stops'));
+  const stops = README.slice(at('## When it stops'), at('## Targets'));
+  assert.match(howItWorks, /\*\*Usage limit:\*\*.*`usage limit reached; waiting until <date and time>`/);
+  assert.match(stops, /usage limit.*no `agent:needs-human`.*waits for the reset/i);
+  assert.doesNotMatch(stops, /^\| timed out \/ max_turns \/ usage limit/m);
+  assert.doesNotMatch(stops, /Nothing is ever retried on its own/);
+});
+
+describe('factory approve issues: sharpen first', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const SKILL = readFileSync(join(ROOT, 'factory-approve-issues', 'SKILL.md'), 'utf8');
+  const at = (text) => { const i = SKILL.indexOf(text); assert.ok(i >= 0, text); return i; };
+
+  test('the skill names the sections a sharpened issue has and how acceptance criteria are written', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    for (const name of ['## Problem', '## What to build', '## Acceptance criteria', '## Tests that change', '## Protected files that change'])
+      assert.ok(part.includes(`\`${name}\``), name);
+    assert.match(part, /check a test can make/);
+    assert.match(part, /at most one failure case/);
+  });
+
+  test('the skill reads the code read-only before drafting', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    assert.match(part, /read-only/);
+    assert.ok(part.indexOf('Read the code') >= 0 && part.indexOf('Read the code') < part.indexOf('Draft the'), 'reading comes before drafting');
+  });
+
+  test('the skill checks the draft against the issue and comments before showing it', () => {
+    const part = SKILL.slice(at('## Sharpen an issue'));
+    assert.ok(part.indexOf('Check the draft') > part.indexOf('Draft the'), 'the check comes after drafting');
+    assert.match(part, /the issue, its comments or the code/);
+    assert.match(part, /remove it, or turn it into a question for the owner/);
+  });
+});
+
+test('the gate text says a score of 1 stops the run', () => {
+  assert.match(README, /\*\*The gate:\*\*[^\n]*three scores[^\n]*is 1 whatever the confidence/);
+});
+
+describe('factory skills change labels and bodies with gh api', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (name) => readFileSync(join(ROOT, name, 'SKILL.md'), 'utf8');
+
+  test('neither skill uses gh issue edit or gh pr edit, and each says why', () => {
+    for (const name of ['factory-resolve-stops', 'factory-approve-issues']) {
+      const skill = read(name);
+      assert.doesNotMatch(skill, /gh (issue|pr) edit/, name);
+      assert.match(skill, /classic project cards/, name);
+    }
+  });
+
+  test('resolve stops removes agent:needs-human with a REST DELETE', () => {
+    assert.ok(read('factory-resolve-stops').includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human'));
+  });
+
+  test('resolve stops writes out the relabel as gh api calls', () => {
+    const skill = read('factory-resolve-stops');
+    const relabel = skill.slice(skill.indexOf('- **Relabel:**'));
+    assert.ok(relabel.includes("gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'"));
+    assert.ok(relabel.includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:explore'));
+    assert.ok(relabel.includes('gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human'));
+  });
+
+  test('approve issues replaces the body with PATCH and adds the label with gh api', () => {
+    const skill = read('factory-approve-issues');
+    assert.ok(skill.includes('gh api -X PATCH repos/<repo>/issues/87 -F body=@<file>'));
+    assert.ok(skill.includes("gh api repos/<repo>/issues/87/labels -f 'labels[]=agent:implement'"));
+    assert.ok(skill.includes("gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'"));
   });
 });

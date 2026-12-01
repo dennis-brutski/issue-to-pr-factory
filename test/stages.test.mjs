@@ -4,14 +4,15 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, autoMergeRefusal } from '../lib/stages.mjs';
+import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
-import { stopped } from '../lib/comments.mjs';
+import { stopped, autoMerged, autoMergedOnPull } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
+import { classify } from '../lib/eligibility.mjs';
 import factory from './fixtures/factory-target.mjs';
 import { agentSettings } from '../lib/agent.mjs';
 import { parse } from '../lib/pr-body.mjs';
@@ -196,6 +197,24 @@ test('protected path opens a draft with a warning and needs-human', async () => 
   assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
   assert.ok(!d.labelsAdded.includes('1:agent:done'));
 });
+test('a path in a park reason arrives harmless in the stop comment', async () => {
+  const d = fakes({ agent: [gate(90), work(), review()], changes: [{ status: 'A', path: '.vscode/@mallory ![x](https://e.x/p.png) Fixes #9' }] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.match(d.comments.at(-1), /dotfiles or editor folders/);
+  assert.match(d.comments.at(-1), /\.vscode\//);
+  assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
+});
+test('a protected path in the park before setup arrives harmless in the stop comment', async () => {
+  const d = fakes({ setupChanges: [{ status: 'A', path: '.claude/@mallory ![x](https://e.x/p.png) Fixes #9' }] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.equal(d.installs.length, 0);
+  assert.match(d.comments.at(-1), /did not run setup with network on it/);
+  assert.match(d.comments.at(-1), /\.claude\//);
+  assert.doesNotMatch(d.comments.at(-1), /@mallory|!\[x\]|Fixes #9/);
+  assert.match(d.comments.at(-1), /approve protected setup abc0\b/);
+});
 test('existing pull request is reused', async () => {
   const d = fakes({ agent: [gate(90), work(), review()], existingPr: { number: 9, url: 'https://github.com/x/y/pull/9', isDraft: false } });
   const r = await runItem(issue, 'implement', d.deps, 4201);
@@ -303,6 +322,37 @@ test('a failing needs-human label still ends parked and is logged', async () => 
   assert.equal(r.outcome, 'parked');
   assert.equal(d.comments.length, 1);
   assert.deepEqual(logs.filter((m) => m.includes('could not')), ['#1 could not record the park on GitHub: HTTP 502']);
+  // in-progress stays on in its place, so no poll starts the stage again; the comment names it as the label to remove.
+  assert.ok(!d.labelsRemoved.includes('1:agent:in-progress'), d.labelsRemoved.join());
+  assert.match(d.comments[0], /Remove the `agent:in-progress` label to try again/);
+});
+// The labels the item has after a run, and whether a poll would start it again.
+const startsAgain = (item, d) => {
+  const labels = [...item.labels, ...d.labelsAdded.map((l) => l.split(':').slice(1).join(':'))]
+    .filter((l) => !d.labelsRemoved.includes(`${item.number}:${l}`));
+  return classify({ ...item, labels }, d.deps.cfg).action === 'run';
+};
+test('a failing park comment or needs-human label never lets a poll run the stage again', async () => {
+  for (const fails of ['comment', 'label']) {
+    const d = fakes({ agent: [gate(40)] });
+    if (fails === 'comment') d.deps.gh.comment = async () => { throw new Error('HTTP 502'); };
+    else {
+      const addLabel = d.deps.gh.addLabel;
+      d.deps.gh.addLabel = async (c, n, l) => { if (l === 'agent:needs-human') throw new Error('HTTP 502'); return addLabel(c, n, l); };
+    }
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.equal(startsAgain(issue, d), false, `${fails}: ${d.labelsAdded} / ${d.labelsRemoved}`);
+    assert.ok(d.comments.length <= 1);
+  }
+});
+test('the stop labels needs-human before it comments', async () => {
+  const d = fakes({ agent: [gate(40)] }), order = [];
+  const { addLabel, comment } = d.deps.gh;
+  d.deps.gh.addLabel = async (c, n, l) => { order.push(l); return addLabel(c, n, l); };
+  d.deps.gh.comment = async (c, n, b) => { order.push('comment'); return comment(c, n, b); };
+  await runItem(issue, 'implement', d.deps, 4201);
+  assert.deepEqual(order, ['agent:in-progress', 'agent:needs-human', 'comment']);
+  assert.match(d.comments[0], /Remove the `agent:needs-human` label to try again/);
 });
 test('a failing in-progress removal keeps the outcome and is logged', async () => {
   const d = fakes({ agent: [gate(90), work(), review()] }), logs = [];
@@ -646,6 +696,30 @@ test('rework with no new commits posts the agent\'s answer and finishes without 
   assert.ok(d.labelsRemoved.includes('4:agent:review'));
   assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
 });
+test('a rework whose checks fail can be retried and still gets your comments', async () => {
+  // The first run: the rework, then the fix session and review a failed check starts; the checks fail again.
+  const d = fakes({ agent: [work(), work(), review(), work()], checks: { ok: false, failed: 'npm test', output: 'boom' } });
+  const item = { ...pr(), headSha: 'p0' };
+  assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'parked');
+  assert.deepEqual(d.pushed, []);
+  assert.ok(!d.comments.some((c) => c.includes('Changed the undo guard.')), 'the answer waits for the push');
+  // The retry sees what the first run posted, after your comment.
+  const retry = { ...item, comments: [...item.comments, ...d.comments.map((body) => ({ author: 'dennis-brutski', body, at: '2026-11-01T12:00:00Z' }))] };
+  d.deps.runChecks = async () => ({ ok: true, failed: null, output: '' });
+  const r = await runItem(retry, 'review', d.deps, 4201);
+  assert.equal(r.outcome, 'done', r.detail);
+  assert.match(d.agentCalls[3].prompt, /also handle redo/);
+  assert.deepEqual(d.pushed, ['factory/issue-1']);
+  assert.ok(d.comments.some((c) => c.includes('Changed the undo guard.')));
+});
+test('the rework answer is posted after the push', async () => {
+  const d = fakes({ agent: [work()] }), order = [];
+  const push = d.deps.ws.push, comment = d.deps.gh.comment;
+  d.deps.ws.push = async (...a) => { order.push('push'); return push(...a); };
+  d.deps.gh.comment = async (c, n, b) => { order.push('comment'); return comment(c, n, b); };
+  assert.equal((await runItem(pr(), 'review', d.deps, 4201)).outcome, 'done');
+  assert.deepEqual(order, ['push', 'comment']);
+});
 test('rework on an already flagged branch is checked only for what the rework changed', async () => {
   const d = fakes({ agent: [work()], changes: [{ status: 'M', path: 'test/unit/backup.test.js' }], reworkChanges: [{ status: 'M', path: 'src/state.js' }] });
   const r = await runItem(pr(), 'review', d.deps, 4201);
@@ -805,7 +879,7 @@ test('an implement run whose tree has only sandbox leftovers makes no commit and
   assert.ok(!logs.some((l) => /kept uncommitted work/.test(l)));
   assert.doesNotMatch(d.agentCalls[1].prompt, /unfinished work from a stopped run/);
 });
-test('an implement run parks as before when the left work could not be kept (a half-done merge)', async () => {
+test('an implement run parks as before when the tree is still dirty after undoing a half-done merge', async () => {
   const d = fakes({ agent: [gate(90)], clean: false });
   const r = await runItem(issue, 'implement', d.deps, 4201);
   assert.equal(r.outcome, 'parked');
@@ -813,6 +887,29 @@ test('an implement run parks as before when the left work could not be kept (a h
   assert.match(d.comments[0], /uncommitted changes/);
   assert.match(d.comments[0], /worktrees\/issue-1/);
 });
+// A merge session stopped at the usage limit leaves the base merge half done: the retry undoes it and merges again after setup.
+for (const [stage, item, sessions, outcome] of /** @type {[string, typeof issue, ReturnType<typeof ok>[], string][]} */ ([
+  ['implement', issue, [gate(90), work(), review()], 'done'],
+  ['explore', { ...issue, labels: ['agent:explore'] }, [explore(true, true)], 'promoted'],
+])) {
+  test(`a ${stage} run on a half-done base merge undoes it and resolves the conflict again, without a park`, async () => {
+    const d = fakes({ agent: [work(), ...sessions] });
+    const order = [];
+    let merging = true;
+    d.deps.ws.isClean = async () => !merging;
+    d.deps.ws.keepLeftovers = async () => { order.push('keep'); return null; }; // a half-done merge is left as it is
+    d.deps.ws.abortMerge = async () => { order.push('abort'); merging = false; };
+    d.deps.ws.mergeBase = async () => { order.push('merge'); merging = true; return 'conflict'; };
+    d.deps.ws.mergeResolved = async () => { merging = false; return true; };
+    const setup = d.deps.runSetup;
+    d.deps.runSetup = async (...a) => { order.push('setup'); return setup(...a); };
+    const r = await runItem(item, stage, d.deps, 4201);
+    assert.equal(r.outcome, outcome, r.detail);
+    assert.ok(!d.labelsAdded.includes('1:agent:needs-human'));
+    assert.deepEqual(order, [...(stage === 'implement' ? ['keep'] : []), 'abort', 'merge', 'abort', 'setup', 'merge']);
+    assert.equal(d.agentCalls[0].session, 'merge');
+  });
+}
 test('a branch that already changes a protected file parks before setup, in every stage', async () => {
   /** @type {[typeof issue, string][]} */
   const runs = [[issue, 'explore'], [issue, 'implement'], [pr(), 'review'], [pr(), 'merge']];
@@ -853,10 +950,11 @@ describe('automerge', () => {
   const clean = ok({ verdict: 'clean', findings: [] });
   const findings = ok({ verdict: 'findings', findings: ['Missing test for redo'] });
 
-  /** @param {{ sessions?: object[], autoMerge?: boolean, size?: { additions: number, deletions: number }, mergeFails?: string | null, protectedChange?: boolean, existing?: object | null, heldOut?: boolean }} [opts] */
-  function deps({ sessions, autoMerge = true, size = { additions: 30, deletions: 10 }, mergeFails = null, protectedChange = false, existing = null, heldOut = true } = {}) {
-    const calls = [], comments = [], labels = [], seen = [];
-    const held = heldOut ? { heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]] } : {};
+  /** @param {{ sessions?: object[], autoMerge?: boolean, size?: { additions: number, deletions: number }, mergeFails?: string | null, protectedChange?: boolean, existing?: object | null, heldOut?: boolean, testFiles?: boolean }} [opts] */
+  function deps({ sessions, autoMerge = true, size = { additions: 30, deletions: 10 }, mergeFails = null, protectedChange = false, existing = null, heldOut = true, testFiles = true } = {}) {
+    const calls = [], comments = [], labels = [], seen = [], posted = [];
+    const held = { ...(heldOut ? { heldOutDir: '/held-out/web-app', heldOutChecks: [['node', ['--test', '{heldOut}/']]] } : {}),
+      ...(testFiles ? { testFiles: [['node', ['--test', '{files}']]] } : {}) };
     const queue = [...sessions];
     let commits = 0;
     const d = {
@@ -870,7 +968,7 @@ describe('automerge', () => {
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
       gh: {
         addLabel: async (c, n, l) => { labels.push(l); }, removeLabel: async () => {},
-        comment: async (c, n, body) => { comments.push(body); },
+        comment: async (c, n, body) => { comments.push(body); posted.push([n, body]); },
         findPullRequest: async () => existing,
         openPullRequest: async (c, a) => { calls.push(['open', a.draft]); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
@@ -882,7 +980,7 @@ describe('automerge', () => {
         againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: protectedChange ? 'package.json' : 'src/state.js' }] }),
       }),
     };
-    return { d, calls, comments, labels, seen };
+    return { d, calls, comments, labels, seen, posted };
   }
 
   const merges = (x) => x.calls.filter((c) => c[0] === 'merge');
@@ -902,12 +1000,38 @@ describe('automerge', () => {
     assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(handed to auto-merge\)$/);
   });
 
+  test('a pull request handed to auto-merge gets a comment that says why, and the issue keeps today\'s comment', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean] });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(x.posted.filter(([n]) => n === 50), [[50, autoMergedOnPull({ reviewed: 'clean', lines: 40 })]]);
+    assert.deepEqual(x.posted.filter(([, b]) => b.startsWith('🏭 **Auto-merge**') && b.includes('was handed to auto-merge')),
+      [[7, autoMerged('https://github.com/x/y/pull/50', { reviewed: 'clean', lines: 40 })]]);
+  });
+
+  test('a failed merge call posts nothing on the pull request', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean], mergeFails: 'not allowed' });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(x.posted.filter(([n]) => n === 50), []);
+    assert.ok(x.posted.some(([n, b]) => n === 7 && b.startsWith('🏭 **Auto-merge did not start**')));
+  });
+
   test('a target without held-out checks is not auto-merged, and the log line says why', async () => {
     const x = deps({ sessions: [ok(gate()), work, clean], heldOut: false });
     const r = await runItem(issue, 'implement', x.d, 4201);
     assert.equal(r.outcome, 'done', r.detail);
     assert.deepEqual(merges(x), []);
     assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(not auto-merged: no held-out checks\)$/);
+    assert.ok(!x.comments.some((b) => b.includes('Auto-merge')));
+  });
+
+  test('a target without testFiles is not auto-merged, and the log line says why', async () => {
+    const x = deps({ sessions: [ok(gate()), work, clean], testFiles: false });
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.deepEqual(merges(x), []);
+    assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50 \(not auto-merged: no tests run on the base \(testFiles unset\)\)$/);
     assert.ok(!x.comments.some((b) => b.includes('Auto-merge')));
   });
 
@@ -1088,36 +1212,6 @@ describe('automerge', () => {
       assert.deepEqual(x.calls, [['disable', 50]]);
     });
   }
-});
-
-// The auto-merge rules on their own, without GitHub.
-describe('autoMergeRefusal', () => {
-  const ready = { heldOutChecks: [['node', ['--test', '{heldOut}/']]], isDraft: false, passWithout: [], difficulty: 'simple', reviewed: 'clean', lines: 99 };
-
-  test('a simple, clean, 99-line pull request is not refused', () => {
-    assert.equal(autoMergeRefusal(ready), null);
-  });
-  test('no held-out checks', () => {
-    assert.equal(autoMergeRefusal({ ...ready, heldOutChecks: [] }), 'no held-out checks');
-  });
-  test('a draft', () => {
-    assert.equal(autoMergeRefusal({ ...ready, isDraft: true }), 'draft');
-  });
-  test('tests that pass without the change', () => {
-    assert.equal(autoMergeRefusal({ ...ready, passWithout: ['test/a.test.js'] }), 'tests pass without the change');
-  });
-  test('not simple', () => {
-    assert.equal(autoMergeRefusal({ ...ready, difficulty: 'normal' }), 'not simple (normal)');
-  });
-  test('review not clean', () => {
-    assert.equal(autoMergeRefusal({ ...ready, reviewed: null }), 'review not clean');
-  });
-  test('review not clean after the fix', () => {
-    assert.equal(autoMergeRefusal({ ...ready, reviewed: 'findings after fix' }), 'review not clean after the fix');
-  });
-  test('100 lines or more', () => {
-    assert.equal(autoMergeRefusal({ ...ready, lines: 100 }), '100 lines changed, needs fewer than 100');
-  });
 });
 
 // explore and implement resolve a conflict with the base with a merge session, as the merge stage does.
@@ -1627,6 +1721,14 @@ describe('implement model', () => {
     assert.ok(required.includes('contradictions') && required.includes('missing'));
   });
 
+  test('the gate scores clarity, size and checkable, each 1 to 3', () => {
+    const { properties, required } = schemas.gate;
+    const score = { type: 'integer', minimum: 1, maximum: 3 };
+    assert.deepEqual(properties.scores.properties, { clarity: score, size: score, checkable: score });
+    assert.deepEqual(properties.scores.required, ['clarity', 'size', 'checkable']);
+    assert.ok(required.includes('scores'));
+  });
+
   test('a simple issue is drafted on simpleModel, reviewed and fixed on model', async () => {
     const { seen } = await run(simpleGate, { model: 'opus', gateModel: 'sonnet', simpleModel: 'sonnet' },
       { verdict: 'findings', findings: ['Missing test for redo'] });
@@ -1767,7 +1869,7 @@ describe('park and pull request text', () => {
   };
   const OUTPUT = 'not ok 1 - undo\n  ```\n  expected 2\nnot ok 2 - redo';
 
-  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[] }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
+  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
   function deps({ gate = { confidence: 87, questions: [] }, changes = [{ status: 'M', path: 'src/state.js' }], ...extra } = {}) {
     const opened = [], comments = [];
     const queue = [ok(gate), ok({ status: 'complete', summary: 'Changed undo.', detail: '' }), ok({ verdict: 'clean', findings: [] })];
@@ -1923,6 +2025,30 @@ describe('park and pull request text', () => {
       + '\n\nQuestions:\n\n- Which?\n\nAnswer in a comment, then remove the label.');
   });
 
+  test('a score of 1 stops the run even at confidence 95, and the stop shows the three scores', async () => {
+    const { d, comments, opened } = deps({ gate: { confidence: 95, questions: ['How is it checked?'], contradictions: [], missing: [], scores: { clarity: 3, size: 2, checkable: 1 } } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.equal(r.detail, [
+      `This issue is not clear enough to build without guessing (confidence 95 of 100, needs ${d.cfg.confidenceThreshold}; clarity 3 · size 2 · checkable 1).`,
+      'Questions:\n\n- How is it checked?',
+      'Answer in a comment, then remove the label.',
+    ].join('\n\n'));
+    assert.equal(stopLabel(comments.at(-1)), 'not clear enough');
+    assert.equal(opened.length, 0);
+  });
+
+  test('scores of 2 and 3 do not stop a confident run', async () => {
+    const { d } = deps({ gate: { confidence: 90, questions: [], contradictions: [], missing: [], scores: { clarity: 2, size: 3, checkable: 2 } } });
+    assert.equal((await runItem(issue, 'implement', d, 4201)).outcome, 'done');
+  });
+
+  test('a low confidence stop shows the scores too', async () => {
+    const { d } = deps({ gate: { confidence: 55, questions: ['Which?'], contradictions: [], missing: [], scores: { clarity: 2, size: 3, checkable: 2 } } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.match(r.detail, new RegExp(`^This issue is not clear enough to build without guessing \\(confidence 55 of 100, needs ${d.cfg.confidenceThreshold}; clarity 2 · size 3 · checkable 2\\)\\.`));
+  });
+
   test('rework and merge parks leave an empty line before the list of protected files', async () => {
     const pr = { ...issue, kind: 'pr', headRef: 'factory/issue-7', labels: ['agent:merge'] };
     const merged = deps({ changes: [{ status: 'M', path: 'test/unit/scoring.test.js' }] });
@@ -1979,6 +2105,27 @@ describe('skipped tests', () => {
     assert.match(opened[0].body, /test skipped or singled out/);
     assert.match(r.detail, /test skipped or singled out/);
     assert.deepEqual(diffs.at(-1), scorePad.testDirs);
+  });
+
+  test('a skipped-test line and a file path arrive harmless in the stop comment and the pull request body', async () => {
+    const evil = '@mallory ![x](https://e.x/p.png) Fixes #9';
+    const { d, opened } = deps(`+++ b/test/undo.test.js\n+test.skip('${evil}', () => {})`);
+    const comments = [];
+    /** @type {any} */ (d.gh).comment = async (c, n, b) => { comments.push(b); };
+    // One changed test only gains lines (a note), the other loses one (a flag).
+    d.ws.againstBase = async () => fakeView({
+      changes: async () => [{ status: 'M', path: `test/${evil}.test.js` }, { status: 'M', path: `e2e/${evil}.test.js` }],
+      diff: async (pathspec) => (String(pathspec).startsWith('e2e/') ? '@@ -1 +1 @@\n-a\n+b'
+        : `+++ b/test/undo.test.js\n@@ -1 +1,2 @@\n+test.skip('${evil}', () => {})`),
+    });
+    await runItem(issue, 'implement', d, 4201);
+    const stop = comments.find((c) => c.includes('test skipped or singled out'));
+    for (const text of [stop, opened[0].body]) {
+      assert.match(text, /test skipped or singled out/);
+      assert.match(text, /existing test changed \(M\): e2e\//);
+      assert.doesNotMatch(text, /@mallory|!\[x\]|Fixes #9/);
+    }
+    assert.match(opened[0].body, /test cases added: test\//);
   });
 
   test('new tests without skips open a ready pull request', async () => {
@@ -2566,38 +2713,99 @@ test('without simpleModel every issue gets model', () => {
 describe('held-out checks', () => {
   const config = factoryConfig;
 
+  // base stands in for the home folder: the held-out folder must lie in it.
   function setupDirs(script) {
     const base = tempDir('factory-held-');
     const runDir = join(base, 'run'), dir = join(runDir, 'worktrees', 'issue-1'), held = join(base, 'held');
     mkdirSync(dir, { recursive: true }); mkdirSync(held);
     writeFileSync(join(held, 'check.sh'), script);
-    return { dir, held, cfg: { ...config, runDir, checks: [], heldOutDir: held, heldOutChecks: [['sh', ['{heldOut}/check.sh']]] } };
+    return { dir, held, home: base, cfg: { ...config, runDir, checks: [], heldOutDir: held, heldOutChecks: [['sh', ['{heldOut}/check.sh']]] } };
   }
 
   test('held-out checks run after the checks, with their folder readable', real, async () => {
-    const { dir, cfg } = setupDirs('test -d "$PWD" && echo HELD-RAN && exit 1\n');
-    const r = await runChecks(dir, cfg, 4321);
+    const { dir, cfg, home } = setupDirs('test -d "$PWD" && echo HELD-RAN && exit 1\n');
+    const r = await runChecks(dir, cfg, 4321, undefined, { home });
     assert.equal(r.ok, false); assert.equal(r.heldOut, true); assert.match(r.output, /HELD-RAN/);
   });
 
   test('passing held-out checks pass', real, async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
-    assert.equal((await runChecks(dir, cfg, 4321)).ok, true);
+    const { dir, cfg, home } = setupDirs('exit 0\n');
+    assert.equal((await runChecks(dir, cfg, 4321, undefined, { home })).ok, true);
   });
 
   test('a held-out folder inside the run folder is refused: agents can read it there', async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
-    const r = await runChecks(dir, { ...cfg, heldOutDir: join(cfg.runDir, 'held') }, 4321);
+    const { dir, cfg, home } = setupDirs('exit 0\n');
+    const r = await runChecks(dir, { ...cfg, heldOutDir: join(cfg.runDir, 'held') }, 4321, undefined, { home });
     assert.equal(r.ok, false); assert.equal(r.heldOut, undefined); assert.match(r.output, /inside the run folder/);
   });
 
   test('held-out checks without a held-out folder are refused', async () => {
-    const { dir, cfg } = setupDirs('exit 0\n');
+    const { dir, cfg, home } = setupDirs('exit 0\n');
     const { heldOutDir, ...noDir } = cfg;
-    assert.deepEqual(await runChecks(dir, noDir, 4321), {
+    assert.deepEqual(await runChecks(dir, noDir, 4321, undefined, { home }), {
       ok: false, failed: 'held-out checks',
-      output: 'heldOutDir must be set and lie outside the run folder, which agents can read (it is inside the run folder or missing).',
+      output: 'heldOutDir must be set: held-out checks need a folder in the home folder that agents and setup cannot read.',
     });
+  });
+
+  // Where the held-out folder may not be: each place agents, setup or checks can read (ADR 0009).
+  /** @param {Partial<import('../lib/settings.mjs').Config>} over @param {string} [home] */
+  async function refusal(over, home = '/home/u') {
+    let ran = false;
+    const confined = async () => { ran = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; };
+    const cfg = { ...config, runDir: '/home/u/runs/t', runtimeRead: ['~/.nvm'], sandboxRead: [], checks: [], heldOutChecks: [['node', ['--test', '{heldOut}/']]], ...over };
+    const r = await runChecks('/w', cfg, 4321, undefined, { confined, inCopy: (d, fn) => fn('/copy'), home });
+    return { ...r, ran };
+  }
+
+  test('a held-out folder outside the home folder is refused: setup and checks see everything but the home folder', async () => {
+    const r = await refusal({ heldOutDir: '/srv/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /srv/held is outside the home folder, which is all that setup and checks cannot read.' });
+  });
+
+  test('the home folder itself is refused as the held-out folder: the readable folders lie in it', async () => {
+    const r = await refusal({ heldOutDir: '~' });
+    assert.equal(r.ok, false); assert.equal(r.ran, false); assert.match(r.output, /outside the home folder/);
+  });
+
+  test('a held-out folder inside a run folder written with ~ is refused', async () => {
+    const r = await refusal({ runDir: '~/runs/t', heldOutDir: '/home/u/runs/t/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/runs/t/held is inside the run folder (runDir ~/runs/t), which agents can read.' });
+  });
+
+  test('a held-out folder written with ~ inside the run folder is refused', async () => {
+    const r = await refusal({ heldOutDir: '~/runs/t/held' });
+    assert.equal(r.ok, false); assert.equal(r.ran, false); assert.match(r.output, /inside the run folder \(runDir/);
+  });
+
+  test('a held-out folder inside a runtimeRead folder is refused', async () => {
+    const r = await refusal({ heldOutDir: '~/.nvm/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/.nvm/held is inside runtimeRead ~/.nvm, which agents, setup and checks can read.' });
+  });
+
+  test('a held-out folder inside a sandboxRead folder is refused', async () => {
+    const r = await refusal({ sandboxRead: ['/home/u/.cache/x'], heldOutDir: '/home/u/.cache/x/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/.cache/x/held is inside sandboxRead /home/u/.cache/x, which agents, setup and checks can read.' });
+  });
+
+  test("a held-out folder inside the factory's skills folder is refused", async () => {
+    const r = await refusal({ skillsDir: '/home/u/factory/skills', heldOutDir: '/home/u/factory/skills/held' });
+    assert.deepEqual(r, { ok: false, failed: 'held-out checks', ran: false,
+      output: 'heldOutDir /home/u/factory/skills/held is inside skillsDir /home/u/factory/skills, which agents can read.' });
+  });
+
+  test('a held-out folder in the home folder outside every readable folder is accepted', async () => {
+    const r = await refusal({ skillsDir: '/home/u/factory/skills', sandboxRead: ['~/.cache/x'], heldOutDir: '~/held-out/t' });
+    assert.deepEqual(r, { ok: true, failed: null, output: '', heldOut: true, ran: true });
+  });
+
+  test('a held-out folder whose name only starts like a readable folder is accepted', async () => {
+    const r = await refusal({ heldOutDir: '/home/u/runs/t-held' });
+    assert.equal(r.ok, true); assert.equal(r.ran, true);
   });
 
   test('agents cannot read the held-out folder', () => {
@@ -2784,6 +2992,36 @@ describe('live steps and stopping by hand', () => {
     assert.equal(d.deps.stoppers.size, 0, 'no stopper left once the session ended');
   });
 
+  test('a stopper given a reason (a fatal factory error) parks the run with that reason, not "stopped by you"', async () => {
+    const d = fakes({});
+    d.deps.stoppers = new Map();
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    const a = await h.started;
+    d.deps.stoppers.get(1)("the clone's git config at x was changed: credential.helper");
+    assert.equal(a.signal.aborted, true);
+    h.finish({ ok: false, output: null, reason: 'stopped by you', sessionId: null, stopped: true });
+    const r = await done;
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /^The factory hit an error: the clone's git config .* credential\.helper/);
+    assert.doesNotMatch(d.comments[0], /stopped by you/i);
+    assert.match(d.comments[0], /credential\.helper/);
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('after a fatal factory error (deps.halted) a run starts no session and parks with the error', async () => {
+    const d = fakes({});
+    let calls = 0;
+    d.deps.runAgent = async () => { calls++; return { ok: true, output: {}, reason: '', sessionId: null }; };
+    d.deps.halted = () => "the clone's git config at x was changed: credential.helper";
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(calls, 0);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /^The factory hit an error: .*credential\.helper/);
+    assert.match(d.comments[0], /credential\.helper/);
+  });
+
   test('stopping one issue leaves the other issue\'s session alone', async () => {
     const stoppers = new Map();
     const one = fakes({}), two = fakes({});
@@ -2835,4 +3073,143 @@ describe('check runs take turns', () => {
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
     assert.deepEqual(d.inSlot, ['start', 'end']);
   });
+});
+
+// A session that failed at the Claude plan's usage limit stops the run without a park: the loop waits and runs it again.
+describe('usage limit', () => {
+  const RESET = 1796223600; // seconds, as the CLI writes it
+  const limitEvent = (status, rateLimitType = 'five_hour') => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: RESET, rateLimitType } });
+  const failed = (text) => JSON.stringify({ type: 'result', is_error: true, result: text });
+  // fakes() whose sessions write a log as runAgent does: each entry is { r, stream } (stream: lines of claude's output).
+  function limited(sessions, o = {}) {
+    const d = fakes(o), root = tempDir('stages-limit-'), logs = [];
+    d.deps.ws.paths = (n) => fakeWorkspace({}, root).paths(n);
+    d.deps.log = (m) => logs.push(m);
+    d.deps.runAgent = async (a) => {
+      d.agentCalls.push(a);
+      const s = sessions.shift();
+      if (!s) throw new Error('unexpected agent call');
+      mkdirSync(join(a.logFile, '..'), { recursive: true });
+      writeFileSync(a.logFile, `${(s.stream ?? []).join('\n')}\n--- stderr ---\n${s.stderr ?? ''}\n`);
+      return s.r;
+    };
+    return { d, logs };
+  }
+  const hit = (status = 'rejected', type = 'five_hour') => ({ stream: [limitEvent('allowed_warning'), limitEvent(status, type), failed("You've hit your limit")], r: bad("the agent session failed: You've hit your limit") });
+
+  test('a session that hit the usage limit stops the run without a park, and says which limit and when it resets', async () => {
+    const { d } = limited([{ r: gate(90) }, hit()]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'stopped at the usage limit');
+    assert.deepEqual(r.limit, { type: 'five_hour', resetsAt: RESET * 1000 });
+    assert.deepEqual(d.comments, []);
+    assert.ok(!d.labelsAdded.includes('1:agent:needs-human'));
+    assert.deepEqual(d.labelsRemoved, ['1:agent:in-progress']); // the trigger label stays
+  });
+
+  test('the weekly limit is told apart from the five-hour one', async () => {
+    const { d } = limited([{ r: gate(90) }, hit('rejected', 'seven_day')]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.deepEqual(r.limit, { type: 'seven_day', resetsAt: RESET * 1000 });
+  });
+
+  test('a failure whose last event still allows sessions parks as before, whatever its text says', async () => {
+    const { d } = limited([{ r: gate(90) }, { stream: [limitEvent('allowed_warning'), failed('usage limit reached')], r: bad('the agent session failed: usage limit reached') }]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('check output that mentions a usage limit parks as before', async () => {
+    const { d } = limited([{ r: gate(90) }, { r: work() }, { r: review() }], { checks: { ok: false, failed: 'npm test', output: `${limitEvent('rejected')}\nusage limit reached` } });
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.equal(r.limit, undefined);
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('issue text that mentions a usage limit does not make a failure one', async () => {
+    const { d } = limited([{ r: gate(90) }, { stream: [failed('no')], r: bad('the agent session failed: no') }]);
+    const r = await runItem({ ...issue, body: `Usage limit reached\n${limitEvent('rejected')}` }, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+  });
+
+  test('a session stopped by you is not a usage limit', async () => {
+    const { d } = limited([{ stream: [limitEvent('rejected')], r: { ...bad('stopped by you'), stopped: true } }]);
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+  });
+
+  test('a local run has no plan limit: it parks as today', async () => {
+    const { d } = limited([{ r: gate(90) }, hit()]);
+    d.deps.cfg = { ...d.deps.cfg, localRun: true };
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('a read-only session that changed files before the limit parks as read-only', async () => {
+    const { d } = limited([hit()]);
+    d.deps.ws.isClean = async () => d.agentCalls.length === 0; // dirty only after the session
+    const r = await runItem({ ...issue, labels: ['agent:explore'] }, 'explore', d.deps, 4201);
+    assert.equal(r.outcome, 'parked');
+    assert.match(d.comments[0], /read-only but changed files/);
+  });
+
+  test('explore at the limit on a clean tree waits too', async () => {
+    const { d } = limited([hit()]);
+    const r = await runItem({ ...issue, labels: ['agent:explore'] }, 'explore', d.deps, 4201);
+    assert.equal(r.outcome, 'stopped at the usage limit');
+  });
+
+  // A rework or merge stopped at the limit may leave uncommitted work; the retry keeps it as a commit, as implement does.
+  /** @type {[string, typeof issue, ReturnType<typeof ok>[]][]} */
+  const leftRuns = [['review', pr(), [work()]], ['merge', { ...pr(), labels: ['agent:merge'] }, []]];
+  for (const [stage, item, sessions] of leftRuns) {
+    test(`a ${stage} run keeps work a stopped run left as a commit, judges it and pushes it`, async () => {
+      let dirty = true;
+      const order = [];
+      const { d, logs } = limited(sessions.map((r) => ({ r })));
+      d.deps.ws.isClean = async () => !dirty;
+      d.deps.ws.keepLeftovers = async () => { order.push('keep'); dirty = false; return 'f00dfeed'.repeat(5); };
+      const heads = ['abc0', 'f00d', 'f00d', 'abc1', 'abc1'];
+      d.deps.ws.headInfo = async () => ({ sha: heads.length > 1 ? heads.shift() : heads[0] });
+      d.deps.ws.preparePush = async () => (dirty ? { refused: 'uncommitted', branch: 'factory/issue-1' } : { sha: 'abc1', reattached: false });
+      const views = [];
+      d.deps.ws.againstBase = async () => fakeView({ changes: async (since) => { views.push(since ?? null); return [{ status: 'M', path: 'src/state.js' }]; } });
+      const r = await runItem(item, stage, d.deps, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      assert.deepEqual(order, ['keep']);
+      assert.ok(logs.includes('#1 kept uncommitted work from a stopped run as f00dfee'));
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      if (stage === 'review') {
+        assert.match(d.agentCalls[0].prompt, /Commit f00dfee is unfinished work from a stopped run/);
+        assert.ok(views.includes('abc0'), `the rework is judged from before the kept commit: ${views}`);
+      }
+    });
+  }
+
+  // A rework session that committed and then hit the limit leaves its commits local, not pushed.
+  // The retry judges and pushes from what GitHub has (the pull request's head), not from the local HEAD.
+  for (const [retry, after] of [['changes nothing more', 'c1'], ['commits again', 'c2']]) {
+    test(`a rework retried after the limit that ${retry} judges and pushes the commits made before it`, async () => {
+      const { d } = limited([hit(), { r: work() }]);
+      let head = 'p0';
+      const runAgent = d.deps.runAgent, heads = ['c1', after]; // the local HEAD after each session
+      d.deps.runAgent = async (a) => { const r = await runAgent(a); head = heads.shift(); return r; };
+      d.deps.ws.headInfo = async () => ({ sha: head });
+      d.deps.ws.preparePush = async () => ({ sha: head, reattached: false });
+      const views = [];
+      d.deps.ws.againstBase = async () => fakeView({ changes: async (since) => { views.push(since ?? null); return [{ status: 'M', path: 'src/state.js' }]; } });
+      const item = { ...pr(), headSha: 'p0' };
+      assert.equal((await runItem(item, 'review', d.deps, 4201)).outcome, 'stopped at the usage limit');
+      assert.deepEqual(d.pushed, []);
+      const r = await runItem(item, 'review', d.deps, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.equal(d.pushedSha, after);
+      assert.ok(views.includes('p0') && !views.includes('c1'), `judged from the pushed head: ${views}`);
+      assert.ok(!d.labelsAdded.includes('4:agent:needs-human'));
+    });
+  }
 });

@@ -49,6 +49,24 @@ test('tick starts at most maxParallel runs, oldest first', async () => {
   assert.deepEqual(d.started.map((s) => s.n), [3, 5]);
   assert.equal(d.started[0].stage, 'implement');
 });
+test('tick starts the highest priority first, then the lowest effort, then the oldest', async () => {
+  const d = fakes({ candidates: [issue(3), issue(5, { priority: 'Low', effort: 'Low' }), issue(8, { priority: 'High', effort: 'Medium' }),
+    issue(9, { priority: 'High', effort: 'Low' })] });
+  const running = new Map();
+  assert.deepEqual(await tick(d.deps, running), [9, 8]);
+  await Promise.all(running.values());
+});
+test('tick starts nothing once a stop is asked for, even during its poll', async () => {
+  const d = fakes({ candidates: [issue(3), issue(5)] });
+  let stopping = false;
+  d.deps.stopping = () => stopping;
+  const list = d.deps.gh.listCandidates;
+  d.deps.gh.listCandidates = async (c) => { const items = await list(c); stopping = true; return items; }; // Ctrl-C while the list call runs
+  const running = new Map();
+  assert.deepEqual(await tick(d.deps, running), []);
+  assert.equal(running.size, 0);
+  assert.deepEqual(d.started, []);
+});
 test('a finished run frees its slot', async () => {
   const d = fakes({ candidates: [issue(3), issue(5), issue(9)] });
   const running = new Map();
@@ -613,5 +631,101 @@ describe('issues that depend on others', () => {
     const d = deps(() => { throw new Error('GitHub is down'); });
     assert.deepEqual(await ticked(d), []);
     assert.deepEqual(d.logs, ['could not list open issues: GitHub is down', '#160 waits for #151, #152']);
+  });
+});
+
+// A run that stops at the Claude plan's usage limit: no new runs until the reset, then the waiting items run again.
+describe('usage limit', () => {
+  const NOW = Date.parse('2026-11-30T12:00:00Z');
+  const ticked = async (d, running) => { const s = await tick(d.deps, running); await Promise.all(running.values()); return s; };
+  // fakes() whose runItem answers from `answers` (one per run, then 'done'), with a clock the test moves.
+  function limited(answers, o = {}) {
+    const d = fakes(o), clock = { now: NOW };
+    d.deps.now = () => clock.now;
+    d.deps.runItem = async (item, stage) => { d.started.push({ n: item.number, stage }); await (o.hold?.(item.number) ?? null); return answers.shift() ?? { outcome: 'done' }; };
+    return { d, clock };
+  }
+  const at = (type, resetsAt) => ({ outcome: 'stopped at the usage limit', limit: { type, resetsAt } });
+
+  test('after a usage-limit stop nothing starts until the reset, then the same issue runs again', async () => {
+    const reset = NOW + 2 * 3600_000;
+    const { d, clock } = limited([at('five_hour', reset)], { candidates: [issue(3), issue(5)], hold: (n) => (n === 5 ? new Promise((r) => setTimeout(r, 5)) : null) });
+    const running = new Map();
+    assert.deepEqual(await ticked(d, running), [3, 5]); // 5 was already going: it keeps going
+    assert.deepEqual(d.started.map((s) => s.n), [3, 5]);
+    clock.now = reset - 1;
+    assert.deepEqual(await ticked(d, running), []);
+    clock.now = reset;
+    assert.deepEqual(await ticked(d, running), [3, 5]);
+    assert.deepEqual(d.started.map((s) => s.n), [3, 5, 3, 5]);
+  });
+
+  test('the wait is said once: one terminal line, one comment on each waiting item', async () => {
+    const reset = new Date(2026, 11, 3, 9, 5).getTime();
+    const { d } = limited([at('seven_day', reset), at('seven_day', reset)], { candidates: [issue(3), issue(5)] });
+    const running = new Map();
+    await ticked(d, running);
+    await ticked(d, running);
+    assert.deepEqual(d.logs.filter((l) => l.includes('waiting until')), ['usage limit reached; waiting until 2026-12-03 09:05']);
+    assert.deepEqual(d.comments.map((c) => c.split(':')[0]), ['3', '5']);
+    assert.match(d.comments[0], /usage limit/);
+    assert.match(d.comments[0], /2026-12-03 09:05/);
+    assert.deepEqual(d.labelsAdded, []);
+  });
+
+  test('the weekly limit without its own reset time waits for the plan lookup\'s weekly reset', async () => {
+    const week = NOW + 3 * 24 * 3600_000;
+    const { d, clock } = limited([at('seven_day', null)], { candidates: [issue(3)] });
+    d.deps.planUsage = async () => ({ fiveHour: 10, fiveHourResetsAt: NOW + 3600_000, week: 100, weekResetsAt: week });
+    const running = new Map();
+    await ticked(d, running);
+    clock.now = NOW + 2 * 3600_000; // after the five-hour reset
+    assert.deepEqual(await ticked(d, running), []);
+    clock.now = week;
+    assert.deepEqual(await ticked(d, running), [3]);
+  });
+
+  test('without any reset time it tries again after 60 minutes', async () => {
+    const { d, clock } = limited([at(null, null)], { candidates: [issue(3)] });
+    d.deps.planUsage = async () => { throw new Error('offline'); };
+    const running = new Map();
+    await ticked(d, running);
+    clock.now = NOW + 59 * 60_000;
+    assert.deepEqual(await ticked(d, running), []);
+    clock.now = NOW + 60 * 60_000;
+    assert.deepEqual(await ticked(d, running), [3]);
+  });
+
+  test('a limit still there after the wait starts a new wait, said again', async () => {
+    const first = NOW + 3600_000, second = NOW + 5 * 3600_000;
+    const { d, clock } = limited([at('five_hour', first), at('seven_day', second)], { candidates: [issue(3)] });
+    const running = new Map();
+    await ticked(d, running);
+    clock.now = first;
+    assert.deepEqual(await ticked(d, running), [3]);
+    clock.now = second - 1;
+    assert.deepEqual(await ticked(d, running), []);
+    assert.equal(d.logs.filter((l) => l.startsWith('usage limit reached; waiting until')).length, 2);
+    assert.equal(d.comments.length, 2);
+  });
+
+  test('a later reset from a run still going makes the wait longer', async () => {
+    const soon = NOW + 3600_000, later = NOW + 5 * 3600_000;
+    const { d, clock } = limited([at('five_hour', soon), at('seven_day', later)], { candidates: [issue(3), issue(5)], hold: (n) => (n === 5 ? new Promise((r) => setTimeout(r, 5)) : null) });
+    const running = new Map();
+    await ticked(d, running);
+    clock.now = soon;
+    assert.deepEqual(await ticked(d, running), []);
+    clock.now = later;
+    assert.deepEqual(await ticked(d, running), [3, 5]);
+  });
+
+  test('parks still happen while it waits', async () => {
+    const { d } = limited([at('five_hour', NOW + 3600_000)], { candidates: [issue(3)] });
+    const running = new Map();
+    await ticked(d, running);
+    d.deps.gh.listCandidates = async () => [issue(3), issue(7, { author: 'mallory', bodyEditedAt: T2 })];
+    assert.deepEqual(await ticked(d, running), []);
+    assert.ok(d.labelsAdded.includes('7:agent:needs-human'));
   });
 });
