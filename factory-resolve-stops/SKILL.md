@@ -77,15 +77,23 @@ Pick the kind from the stop:
 
 ## 4. Act, only on "approve"
 
+Change labels with `gh api`, never `gh … edit`: on older `gh` it queries
+classic project cards, which GitHub now rejects. The REST calls work for issues and pull requests alike.
+
 - **Reply:** `gh issue comment <n> -R <repo> --body-file <file>`, then
-  `gh issue edit <n> -R <repo> --remove-label agent:needs-human`. A reply never starts with 🏭:
+  `gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human`. A reply never starts with 🏭:
   the factory skips its own comments.
 - **Hand fix:** apply the shown edit in the worktree, run the target's checks, commit with a short
   imperative message and no trailers, then remove the label. Approval of the fix is the owner asking
   for that commit. Checks fail: stop and show the output.
 - **Push by hand:** `git push -u origin factory/issue-<n>` from the worktree, `gh pr create` with
   `Closes #<n>`, then remove `agent:needs-human` and the trigger label so the factory does not start again.
-- **Relabel:** exactly the shown `gh issue edit` call.
+- **Relabel:** exactly the shown calls, in this order (the new label first, `agent:needs-human` last):
+  ```
+  gh api repos/<repo>/issues/<n>/labels -f 'labels[]=agent:implement'
+  gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:explore
+  gh api -X DELETE repos/<repo>/issues/<n>/labels/agent:needs-human
+  ```
 - **"edit":** take the owner's changes, show the result again, wait. **"skip":** touch nothing.
 
 ## 5. End
