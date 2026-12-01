@@ -712,18 +712,18 @@ describe('live steps', () => {
     for (const end of ['#9 implement done: https://github.com/o/r/pull/3', '#9 implement parked: no', '#9 implement crashed: boom', '#9 implement stopped at the usage limit']) {
       const { show, clock } = setup({ columns: 80 });
       show(T, '#9 implement started');
-      assert.match(show.footer()[0], /^#9  implement {6}0s │ $/);
+      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ $/);
       show(T, '#9 factory step: setup');
-      assert.match(show.footer()[0], /^#9  implement {6}0s │ setup +0s$/);
+      assert.match(show.footer()[0], /^#9 {2}implement {6}0s │ setup +0s$/);
       show(T, '#9 gate session started');
       show(T, '#9 gate step: 🧠 thinking');
-      assert.match(show.footer()[0], /^#9  gate {11}0s │ 🧠 thinking +0s$/);
+      assert.match(show.footer()[0], /^#9 {2}gate {11}0s │ 🧠 thinking +0s$/);
       clock.set(65_000);
       show(T, '#9 gate session ended · 2 turns');
-      assert.match(show.footer()[0], /^#9  implement {2}1m 05s │ $/, 'the session\'s step goes with it');
+      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 05s │ $/, 'the session\'s step goes with it');
       show(T, '#9 factory step: checks');
       clock.set(70_000);
-      assert.match(show.footer()[0], /^#9  implement {2}1m 10s │ checks +5s$/);
+      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ checks +5s$/);
       show(T, end);
       assert.deepEqual(show.footer(), [], end);
     }
