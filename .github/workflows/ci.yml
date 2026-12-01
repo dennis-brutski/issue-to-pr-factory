@@ -12,7 +12,7 @@ jobs:
     outputs:
       branches: ${{ steps.test.outputs.branches }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -37,7 +37,7 @@ jobs:
     concurrency:
       group: badge
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - shell: bash
         env:
           BRANCHES: ${{ needs.check.outputs.branches }}
