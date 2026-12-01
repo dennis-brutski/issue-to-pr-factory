@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait, ELSEWHERE } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -141,7 +141,13 @@ test('autoMergedPull reads the pull request number back, only from an Auto-merge
 // Stop reasons written in protected files keep their text there; these tests tie each one to its stats label.
 describe('stop labels', () => {
   const cfg = { ...config, ...scorePad };
-  const label = (reason, stage = 'implement') => stopLabel(stopped(stage, reason, 'agent:needs-human'));
+  // Every label a real text got in this block, so the last test can check each elsewhere reason was reached.
+  const seen = new Set();
+  const label = (reason, stage = 'implement') => {
+    const got = stopLabel(stopped(stage, reason, 'agent:needs-human'));
+    seen.add(got);
+    return got;
+  };
   const dir = '/f/worktrees/issue-1';
 
   // lib/verify.mjs
@@ -178,6 +184,13 @@ describe('stop labels', () => {
     const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: '.github/workflows/ci.yml' }] }) });
     const { park } = await verifyBranch(ws, cfg, dir);
     assert.equal(label(park), 'workflow files');
+  });
+
+  test('dotfiles or editor folders at the repo root are labelled dotfiles', async () => {
+    const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'A', path: '.bashrc' }] }) });
+    const { park } = await verifyBranch(ws, cfg, dir);
+    assert.ok(park.includes('adds dotfiles or editor folders'), park);
+    assert.equal(label(park), 'dotfiles');
   });
 
   // lib/agent.mjs, as the stages wrap it: "The <step> step failed: <reason>"
@@ -241,6 +254,11 @@ describe('stop labels', () => {
     assert.equal(stopLabel(didNotStart(reason, 'agent:needs-human')), 'edited after approval');
     assert.equal(label(reason), 'edited after approval');
   });
+
+  // Runs last: a matcher no real text above reaches would let its sentence be reworded unnoticed.
+  test('every reason written elsewhere is matched by a real text above', () => {
+    for (const { label: l } of ELSEWHERE) assert.ok(seen.has(l), `no real text gets the label ${l}`);
+  });
 });
 
 // Sample arguments for every reason function. A new reason without a sample fails the first test.
@@ -280,8 +298,8 @@ test('stopLabel gives each reason function its own label, never other', () => {
   }
 });
 
-// The two verify.mjs reasons (attribution lines, protected files before setup) are asserted in
-// test/comments-protected-reasons.test.mjs, where they are produced the real way.
+// The reasons verify.mjs, agent.mjs and eligibility.mjs write are asserted in the `stop labels`
+// block above, where they are produced the real way.
 test('the four stages.mjs reasons stats used to show as other get labels of their own', () => {
   const label = (reason) => stopLabel(stopped('implement', reason, 'agent:needs-human', 'factory/issue-1'));
   assert.equal(label(reasons.readOnlyChanged('gate')), 'read-only step changed files');
