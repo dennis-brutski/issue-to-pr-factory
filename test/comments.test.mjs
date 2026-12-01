@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait, ELSEWHERE } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -141,7 +141,13 @@ test('autoMergedPull reads the pull request number back, only from an Auto-merge
 // Stop reasons written in protected files keep their text there; these tests tie each one to its stats label.
 describe('stop labels', () => {
   const cfg = { ...config, ...scorePad };
-  const label = (reason, stage = 'implement') => stopLabel(stopped(stage, reason, 'agent:needs-human'));
+  // Every label a real text got in this block, so the last test can check each elsewhere reason was reached.
+  const seen = new Set();
+  const label = (reason, stage = 'implement') => {
+    const got = stopLabel(stopped(stage, reason, 'agent:needs-human'));
+    seen.add(got);
+    return got;
+  };
   const dir = '/f/worktrees/issue-1';
 
   // lib/verify.mjs
@@ -247,6 +253,11 @@ describe('stop labels', () => {
     const reason = parked(issue({ renames: [{ actor: 'mallory', at: LATER }] }));
     assert.equal(stopLabel(didNotStart(reason, 'agent:needs-human')), 'edited after approval');
     assert.equal(label(reason), 'edited after approval');
+  });
+
+  // Runs last: a matcher no real text above reaches would let its sentence be reworded unnoticed.
+  test('every reason written elsewhere is matched by a real text above', () => {
+    for (const { label: l } of ELSEWHERE) assert.ok(seen.has(l), `no real text gets the label ${l}`);
   });
 });
 
