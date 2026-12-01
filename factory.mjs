@@ -39,8 +39,9 @@ const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), 
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
+// stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs.
 const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, checkSlots: slots(cfg.maxParallelChecks),
-  planUsage: () => planUsage({ url: cfg.planUsageUrl }) };
+  planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping };
 
 let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
@@ -50,12 +51,17 @@ let stopping = false, wake = () => {};
 /** @type {(ms: number) => Promise<void>} */
 const sleep = (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); wake = () => { clearTimeout(t); resolve(); }; });
 
+// Kills every child process, frees the lock and exits at once. Items left agent:in-progress are re-queued by recover() on the next start.
+const killNow = (code) => {
+  for (const child of children) killGroup(child);
+  release();
+  process.exit(code);
+};
+
 process.on('SIGINT', () => {
   if (stopping) {
     log('killing running agents');
-    for (const child of children) killGroup(child);
-    release();
-    process.exit(130);
+    killNow(130);
   }
   stopping = true;
   log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : 'stopping');
@@ -94,7 +100,8 @@ try {
 } catch (e) {
   out.close();
   cannotRun(e.message);
-  process.exitCode = 1;
+  // Runs still going would carry on after the lock is free, where a second factory could take the same issues.
+  killNow(1);
 } finally {
   out.close();
   release();

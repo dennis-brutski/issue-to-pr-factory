@@ -56,6 +56,17 @@ test('tick starts the highest priority first, then the lowest effort, then the o
   assert.deepEqual(await tick(d.deps, running), [9, 8]);
   await Promise.all(running.values());
 });
+test('tick starts nothing once a stop is asked for, even during its poll', async () => {
+  const d = fakes({ candidates: [issue(3), issue(5)] });
+  let stopping = false;
+  d.deps.stopping = () => stopping;
+  const list = d.deps.gh.listCandidates;
+  d.deps.gh.listCandidates = async (c) => { const items = await list(c); stopping = true; return items; }; // Ctrl-C while the list call runs
+  const running = new Map();
+  assert.deepEqual(await tick(d.deps, running), []);
+  assert.equal(running.size, 0);
+  assert.deepEqual(d.started, []);
+});
 test('a finished run frees its slot', async () => {
   const d = fakes({ candidates: [issue(3), issue(5), issue(9)] });
   const running = new Map();
