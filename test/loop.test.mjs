@@ -9,6 +9,8 @@ import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
 import { tempDir } from './fakes/tmp.mjs';
+import { reportMerged } from '../lib/loop.mjs';
+import { autoMergedOnPull, pullRequest } from '../lib/comments.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const issue = (number, o = {}) => ({
@@ -751,5 +753,51 @@ describe('usage limit', () => {
     d.deps.gh.listCandidates = async () => [issue(3), issue(7, { author: 'mallory', bodyEditedAt: T2 })];
     assert.deepEqual(await ticked(d, running), []);
     assert.ok(d.labelsAdded.includes('7:agent:needs-human'));
+  });
+});
+
+describe('reportMerged', () => {
+  const handOff = { author: 'dennis-brutski', body: autoMergedOnPull({ reviewed: 'clean', lines: 3 }), at: T };
+  const at = new Date(2026, 10, 30, 22, 24).toISOString();
+  const merged = (number, o = {}) => ({ number, headRef: `factory/issue-${number - 10}`, cross: false, mergeCommit: 'abc1234def', mergedAt: at, comments: [handOff], ...o });
+  // A fake GitHub that keeps the comments it is given, so the next poll sees them.
+  function withMerged(prs) {
+    const d = fakes();
+    d.deps.gh.listMergedPullRequests = async () => prs;
+    d.deps.gh.comment = async (c, n, body) => { d.comments.push(`${n}:${body}`); prs.find((p) => p.number === n).comments.push({ author: 'dennis-brutski', body, at }); };
+    return d;
+  }
+
+  test('a merged factory pull request handed to auto-merge gets one merged comment; the next poll posts nothing more', async () => {
+    const d = withMerged([merged(12)]);
+    await reportMerged(d.deps);
+    assert.deepEqual(d.comments, ['12:🏭 **Merged by auto-merge**\n\nMerged as abc1234 at 2026-11-30 22:24.']);
+    assert.ok(d.logs.includes('#2 merged by auto-merge as abc1234'), d.logs.join('\n'));
+    await reportMerged(d.deps);
+    assert.equal(d.comments.length, 1);
+  });
+  test('a pull request merged by hand gets nothing', async () => {
+    const d = withMerged([merged(12, { comments: [{ author: 'dennis-brutski', body: pullRequest('https://github.com/a/b/pull/12'), at: T }] })]);
+    await reportMerged(d.deps);
+    assert.deepEqual(d.comments, []);
+  });
+  test('a pull request not from a factory branch, or from a fork, gets nothing', async () => {
+    const d = withMerged([merged(12, { headRef: 'feature/x' }), merged(13, { cross: true })]);
+    await reportMerged(d.deps);
+    assert.deepEqual(d.comments, []);
+  });
+  test('a failed list is logged and the poll goes on', async () => {
+    const d = fakes();
+    d.deps.gh.listMergedPullRequests = async () => { throw new Error('GitHub is down'); };
+    await reportMerged(d.deps);
+    assert.ok(d.logs.includes('could not list merged pull requests: GitHub is down'), d.logs.join('\n'));
+  });
+  test('a failed comment is logged and the other pull requests still get theirs', async () => {
+    const d = withMerged([merged(12), merged(13)]);
+    const post = d.deps.gh.comment;
+    d.deps.gh.comment = async (c, n, body) => { if (n === 12) throw new Error('GitHub is down'); await post(c, n, body); };
+    await reportMerged(d.deps);
+    assert.deepEqual(d.comments.map((x) => x.split(':')[0]), ['13']);
+    assert.ok(d.logs.includes('#2 could not say it merged: GitHub is down'), d.logs.join('\n'));
   });
 });

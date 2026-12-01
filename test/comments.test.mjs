@@ -10,6 +10,7 @@ import { classify } from '../lib/eligibility.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { proxyServer } from '../lib/proxy.mjs';
 import { connect } from 'node:net';
+import { mergedByAutoMerge, awaitsMergedComment } from '../lib/comments.mjs';
 
 const OWNER = 'dennis-brutski', T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const LABEL = 'agent:needs-human';
@@ -499,3 +500,27 @@ test('ciFailed says CI failed, that auto-merge is off, links the failed run and 
 });
 test('ciFailed without a failed run links the checks of the pull request', () =>
   assert.match(ciFailed('https://github.com/o/r/pull/50', null, 'agent:needs-human', 'agent:review'), /Failed run: https:\/\/github\.com\/o\/r\/pull\/50\/checks\n/));
+
+describe('the merged comment on an auto-merged pull request', () => {
+  const handOff = autoMergedOnPull({ reviewed: 'clean', lines: 3 });
+  const at = new Date(2026, 10, 30, 22, 24).toISOString(); // local time, as the comment shows it
+
+  test('names the short merge commit and the local time', () => {
+    assert.equal(mergedByAutoMerge('abc1234def5678', at), '🏭 **Merged by auto-merge**\n\nMerged as abc1234 at 2026-11-30 22:24.');
+    assert.ok(isFactory(mergedByAutoMerge('abc1234', at)));
+  });
+  test('is due once the owner handed the pull request over and no merged comment is there yet', () => {
+    assert.equal(awaitsMergedComment([c(handOff)], OWNER), true);
+    assert.equal(awaitsMergedComment([c(handOff), c(mergedByAutoMerge('abc1234', at))], OWNER), false);
+  });
+  test('is not due for a pull request merged by hand, or handed over by someone else', () => {
+    assert.equal(awaitsMergedComment([], OWNER), false);
+    assert.equal(awaitsMergedComment([c(pullRequest('https://github.com/a/b/pull/2'))], OWNER), false);
+    assert.equal(awaitsMergedComment([c(handOff, T2, 'mallory')], OWNER), false);
+    // The hand-off comment on the issue names the pull request by URL; it is not the one on the pull request.
+    assert.equal(awaitsMergedComment([c(autoMerged('https://github.com/a/b/pull/2', { reviewed: 'clean', lines: 3 }))], OWNER), false);
+  });
+  test('a merged comment by someone else does not count', () => {
+    assert.equal(awaitsMergedComment([c(handOff), c(mergedByAutoMerge('abc1234', at), T2, 'mallory')], OWNER), true);
+  });
+});

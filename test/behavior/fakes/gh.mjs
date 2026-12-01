@@ -114,6 +114,15 @@ try {
     out = s.items.flatMap((i) => i.comments.filter((c) => !c.path).map((c) => JSON.stringify({ author: c.author, body: c.body, at: c.at, on: i.number }))).join('\n');
   } else if (pos[0] === 'api' && !opt.method && opt.paginate && opt.jq === OPEN_ISSUES_JQ && /^repos\/[^/]+\/[^/]+\/issues\?state=open&per_page=100$/.test(pos[1])) {
     out = s.items.filter((i) => i.kind === 'issue' && i.state === 'OPEN').map((i) => i.number).join('\n');
+  } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
+    // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
+    const limit = Number(argv[argv.indexOf('--limit') + 1]);
+    if (!(limit > 0)) unsupported();
+    const prs = s.items.filter((i) => i.kind === 'pr' && i.state === 'MERGED').sort((a, b) => b.number - a.number).slice(0, limit);
+    const shown = { number: (i) => i.number, headRefName: (i) => i.headRefName, isCrossRepository: (i) => (i.headRepo ?? opt.repo) !== opt.repo,
+      mergeCommit: (i) => ({ oid: i.mergeCommit ?? `merge${i.number}0000000000` }), mergedAt: (i) => i.mergedAt ?? now(),
+      comments: (i) => i.comments.filter((c) => !c.path).map((c) => ({ author: { login: c.author }, body: c.body, createdAt: c.at })) };
+    out = JSON.stringify(prs.map((i) => Object.fromEntries(opt.json.split(',').map((k) => [k, (shown[k] ?? unsupported)(i)]))));
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.json.split(',').includes('isCrossRepository')) {
     // isCrossRepository: the head is in another repo, a fork. An item without headRepo counts as the repo's own.
     const keys = opt.json.split(',');

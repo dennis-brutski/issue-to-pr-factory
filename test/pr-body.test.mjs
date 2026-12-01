@@ -10,7 +10,7 @@ const parts = {
 };
 // What render writes from parts.checks and parts.footer.
 const checksAndFooter = '## Checks\n\n✅ `npm test`\n\nChecks run by the factory before pushing (confined, no network): `npm test` — all passed.\n\n'
-  + '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · checks: `npm test` · session logs: runs/web-app/logs/issue-7/';
+  + '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/';
 
 describe('render', () => {
   test('a plain body has its headings in order and the footer last', () => {
@@ -117,11 +117,19 @@ const facts = { factory: 'f00ba12', model: 'opus', confidence: 87, checks: [['np
 describe('footer', () => {
   test('says how the pull request was built, as it always has', () => {
     assert.equal(footer(facts),
-      '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · checks: `npm test`, `npm run lint` · session logs: runs/web-app/logs/issue-7/');
+      '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
   });
 
-  test('an unknown factory version, no checks', () => {
-    assert.match(footer({ ...facts, factory: '', checks: [] }), /^---\n🏭 Built by issue-to-pr-factory unknown · model opus · gate confidence 87 · checks: \(none\) · /);
+  test('an unknown factory version', () => {
+    assert.match(footer({ ...facts, factory: '' }), /^---\n🏭 Built by issue-to-pr-factory unknown · model opus · gate confidence 87 · session logs: /);
+  });
+
+  test('leaves the checks to the checks section: the footer does not repeat them', () => {
+    const checks = [['npm', ['test']], ['npm', ['run', 'lint']]];
+    const body = render({ ...parts, checks, footer: facts });
+    const last = body.split('\n').at(-1);
+    assert.doesNotMatch(last, /checks:/);
+    assert.match(body, /## Checks\n\n✅ `npm test`\n✅ `npm run lint`\n/);
   });
 
   test('names the gate model and the implement model only when they differ', () => {
@@ -130,7 +138,7 @@ describe('footer', () => {
   });
 
   test('shows the agent use so far: sessions, turns and cost, or token counts on a local run', () => {
-    assert.match(footer({ ...facts, use: { sessions: 5, usage: { turns: 32, costUsd: 1.05 } } }), / · checks: .+ · agent use so far: 5 sessions · 32 turns · ≈ \$1\.05 · session logs: /);
+    assert.match(footer({ ...facts, use: { sessions: 5, usage: { turns: 32, costUsd: 1.05 } } }), / · gate confidence 87 · agent use so far: 5 sessions · 32 turns · ≈ \$1\.05 · session logs: /);
     assert.match(footer({ ...facts, use: { sessions: 1, usage: {} } }), / · agent use so far: 1 session · session logs: /);
     assert.match(footer({ ...facts, use: { sessions: 2, usage: { turns: 3, costUsd: 0, tokensIn: 1200, tokensOut: 40 }, local: true } }), / · agent use so far: 2 sessions · 3 turns · 1\.2k in · 40 out · local · session logs: /);
   });

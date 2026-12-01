@@ -357,3 +357,42 @@ describe('open issues', () => {
   });
 });
 
+
+// The poll reads recently merged pull requests to say which ones auto-merge merged; checked against the real adapter.
+describe('merged pull requests', () => {
+  const pr = (number, state, extra = {}) => ({ number, kind: 'pr', title: `#${number}`, body: '', author: 'dennis-brutski', state,
+    labels: [], labelEvents: [], comments: [], headRefName: `factory/issue-${number}`, headRepo: 'dennis-brutski/demo', createdAt: T, ...extra });
+
+  beforeEach(() => {
+    if (!existsSync(join(BIN, 'gh'))) throw new Error(`fake gh missing at ${BIN}/gh`);
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    const many = Array.from({ length: 22 }, (_, i) => pr(10 + i, 'MERGED', { mergeCommit: `sha${10 + i}`, mergedAt: T }));
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 40, calls: [], items: [
+      pr(2, 'MERGED', { mergeCommit: 'abc1234def', mergedAt: '2026-11-02T10:00:00Z',
+        comments: [{ author: 'dennis-brutski', body: 'on the pr', at: T }, { author: 'dennis-brutski', body: 'review note', at: T, path: 'a.js' }] }),
+      pr(3, 'MERGED', { headRepo: 'mallory/demo', mergeCommit: 'fff', mergedAt: T }),
+      pr(4, 'OPEN'), pr(5, 'CLOSED'), ...many,
+    ] }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test('listMergedPullRequests returns the 20 newest merged pull requests with head, merge commit, time and comments, in one read', async () => {
+    const prs = await gh.listMergedPullRequests(cfg);
+    assert.deepEqual(prs.map((p) => p.number), Array.from({ length: 20 }, (_, i) => 31 - i));
+    const { calls } = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0][0] === 'pr' && calls[0][1] === 'list' && calls[0].includes('merged'));
+  });
+
+  test('listMergedPullRequests tells a fork from the repo itself and leaves review comments out', async () => {
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    s.items = s.items.filter((i) => i.number < 10);
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(s));
+    assert.deepEqual(await gh.listMergedPullRequests(cfg), [
+      { number: 3, headRef: 'factory/issue-3', cross: true, mergeCommit: 'fff', mergedAt: T, comments: [] },
+      { number: 2, headRef: 'factory/issue-2', cross: false, mergeCommit: 'abc1234def', mergedAt: '2026-11-02T10:00:00Z',
+        comments: [{ author: 'dennis-brutski', body: 'on the pr', at: T }] },
+    ]);
+  });
+});
