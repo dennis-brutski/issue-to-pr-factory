@@ -112,6 +112,29 @@ describe('diagram direction', () => {
   test('the first diagram runs top-down so GitHub\'s zoom buttons sit over empty space', () => {
     assert.match(mermaid[0], /^flowchart TD\n/);
   });
+
+  test('the run diagram follows implement: every stop, the review after a fix as a loop, testFiles and the draft reasons', () => {
+    const run = mermaid[1];
+    assert.match(run, /^flowchart TD\n/);
+    const edge = (from, label, to) => assert.match(run, new RegExp(`\\b${from}\\b[^\\n]*-->\\|"${label}"\\|\\s*${to}\\b`), `${from} -${label}-> ${to}`);
+    edge('start', 'fail', 'setupFailed');
+    edge('gate', 'below confidenceThreshold or a contradiction', 'ask');
+    edge('impl', 'could not finish or no changes', 'implStop');
+    edge('review', 'findings', 'fix');
+    edge('fix', 'could not finish', 'fixStop');
+    edge('fix', 'after a fix: once more, findings become a note', 'review');
+    edge('checks', 'fail', 'failed');
+    assert.match(run, /checks --> testFiles\[[^\n]*testFiles, when set/);
+    assert.match(run, /testFiles --> push\["Push exactly the checked commit"\]/);
+    edge('pr', 'the brakes flagged something or a review raised a test concern', 'draft');
+    edge('auto', 'every condition below holds', 'merged');
+    edge('auto', 'otherwise', 'byYou');
+    assert.doesNotMatch(run, /review2|Second review/, 'no second review box');
+    assert.doesNotMatch(run, /simple, clean, under 100 lines|protected files changed/);
+    for (const stop of ['setupFailed', 'ask', 'implStop', 'fixStop', 'failed', 'draft'])
+      assert.match(run, new RegExp(`\\b${stop}\\["[^"]+"\\]:::stop`), `${stop} is orange`);
+    assert.match(run, /byYou\["[^"]+"\]:::you/);
+  });
 });
 
 describe('factory resolve stops', () => {
