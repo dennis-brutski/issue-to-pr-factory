@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
-import { gate, clean, implement, factoryComments } from './steps.mjs';
+import { gate, clean, implement, factoryComments, settled } from './steps.mjs';
 
 test('Ctrl-C during a poll stops at once, without waiting out pollSec', async () => {
   // A busy machine may take a while to stop, so the check allows 2 minutes; waiting out pollSec would take 10 minutes.
@@ -38,11 +38,11 @@ test('Ctrl-C during a poll starts no run', async () => {
   } finally { w.close(); }
 });
 
-test('after a fatal error no run is left going once the lock is free', async () => {
+test('when the poll sees planted git config first, the run still parks with a comment, and nothing goes on once the lock is free', async () => {
   const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
-    // The implement session plants config in the clone, which stops the whole factory on its next poll, and then runs on.
+    // The implement session plants config in the clone and then hangs, so the poll's check sees the config before the run can.
     w.script(n, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), gitConfig: { 'credential.helper': '!true' }, hang: true }]);
     const f = w.start();
     // The hanging session would end by itself after 60 seconds; the factory must not wait for it.
@@ -50,11 +50,12 @@ test('after a fatal error no run is left going once the lock is free', async () 
     assert.equal(code, 1, f.output());
     assert.match(f.output(), /clone's git config .* was changed/);
     assert.ok(!existsSync(join(w.runDir, 'factory.lock')), 'the lock is free');
-    // Nothing of the run goes on: it says nothing more on GitHub, and recover() re-queues it on the next start.
+    // The run parked before the factory exited: needs-human, and a comment naming the planted key.
+    assert.ok(settled(w, n, 'agent:needs-human')(), JSON.stringify(w.item(n).labels));
+    assert.match(factoryComments(w, n).at(-1).body, /credential\.helper/);
+    // Nothing of the run goes on: it says nothing more on GitHub.
     const calls = w.state().calls.length;
     await new Promise((r) => setTimeout(r, 3000));
     assert.equal(w.state().calls.length, calls);
-    assert.deepEqual(factoryComments(w, n), []);
-    assert.ok(w.item(n).labels.includes('agent:in-progress'));
   } finally { w.close(); }
 });

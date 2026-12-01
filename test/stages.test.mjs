@@ -2725,6 +2725,36 @@ describe('live steps and stopping by hand', () => {
     assert.equal(d.deps.stoppers.size, 0, 'no stopper left once the session ended');
   });
 
+  test('a stopper given a reason (a fatal factory error) parks the run with that reason, not "stopped by you"', async () => {
+    const d = fakes({});
+    d.deps.stoppers = new Map();
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    const a = await h.started;
+    d.deps.stoppers.get(1)("the clone's git config at x was changed: credential.helper");
+    assert.equal(a.signal.aborted, true);
+    h.finish({ ok: false, output: null, reason: 'stopped by you', sessionId: null, stopped: true });
+    const r = await done;
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /^The factory hit an error: the clone's git config .* credential\.helper/);
+    assert.doesNotMatch(d.comments[0], /stopped by you/i);
+    assert.match(d.comments[0], /credential\.helper/);
+    assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
+  });
+
+  test('after a fatal factory error (deps.halted) a run starts no session and parks with the error', async () => {
+    const d = fakes({});
+    let calls = 0;
+    d.deps.runAgent = async () => { calls++; return { ok: true, output: {}, reason: '', sessionId: null }; };
+    d.deps.halted = () => "the clone's git config at x was changed: credential.helper";
+    const r = await runItem(issue, 'implement', d.deps, 4201);
+    assert.equal(calls, 0);
+    assert.equal(r.outcome, 'parked');
+    assert.match(r.detail, /^The factory hit an error: .*credential\.helper/);
+    assert.match(d.comments[0], /credential\.helper/);
+  });
+
   test('stopping one issue leaves the other issue\'s session alone', async () => {
     const stoppers = new Map();
     const one = fakes({}), two = fakes({});
