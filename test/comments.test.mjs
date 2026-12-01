@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -113,6 +113,18 @@ test('the wording of the auto-merge comments stays word for word', () => {
     `🏭 **Auto-merge**\n\n${URL} was handed to auto-merge: simple · review clean after fix · 1 line changed · not a draft. GitHub merges it once it can; revert it if you do not like it.`);
   assert.equal(autoMergeFailed(URL, 'gh pr merge failed: not allowed'),
     `🏭 **Auto-merge did not start**\n\nGitHub refused auto-merge for ${URL}:\n\n\`\`\`\ngh pr merge failed: not allowed\n\`\`\`\n\nMerge it by hand.`);
+});
+
+test('the pull request comment says it merges by itself and names each reason, with the line count and the limit', () => {
+  assert.equal(autoMergedOnPull({ reviewed: 'clean', lines: 48 }),
+    '🏭 **Auto-merge**\n\nThis pull request merges by itself once GitHub allows it. It qualified because the issue was rated simple, the review found nothing, the held-out checks passed, 48 lines changed (under 100) and no new or changed test passes without the change. Revert it if you do not like it.');
+  assert.match(autoMergedOnPull({ reviewed: 'clean', lines: 1 }), /, 1 line changed \(under 100\) /);
+});
+
+test('the pull request comment says when the review was clean only after the fix', () => {
+  assert.match(autoMergedOnPull({ reviewed: 'clean after fix', lines: 48 }), /the review found nothing after the fix, the held-out checks passed/);
+  assert.ok(isFactory(autoMergedOnPull({ reviewed: 'clean', lines: 3 })));
+  assert.equal(autoMergedPull(autoMergedOnPull({ reviewed: 'clean', lines: 3 })), null);
 });
 
 test('the auto-merge comments are recognised as the factory\'s own', () => {
