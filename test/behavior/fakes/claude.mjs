@@ -21,7 +21,7 @@ const at = Date.now();
 appendFileSync(logFile, `${JSON.stringify({ issue, session, cwd, prompt, args: process.argv.slice(2), hadNodeModules: existsSync(join(cwd, 'node_modules')), pid: process.pid, anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL ?? null, at })}\n`);
 
 // One reader and writer at a time: parallel runs share the script file. A call that dies frees the lock on exit;
-// a killed one leaves it, and the next call takes it over (fakes/lock.mjs).
+// a killed one leaves it, and the next world.start clears it (fakes/lock.mjs).
 const lock = `${scriptFile}.lock`;
 let locked = false;
 process.on('exit', () => { if (locked) rmSync(lock, { force: true }); });

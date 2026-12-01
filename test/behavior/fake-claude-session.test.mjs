@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
@@ -72,20 +71,4 @@ test('the fake writes a stream like the real CLI: its steps reach onStep and the
   const lines = readFileSync(logFile, 'utf8').split('\n--- stderr ---')[0].split('\n');
   assert.equal(JSON.parse(lines[0]).subtype, 'init');
   assert.equal(JSON.parse(lines.at(-1)).type, 'result');
-});
-
-test('the fake takes over a script lock left by a process that has exited', async () => {
-  const root = tempDir('fake-claude-lock-'), dir = join(root, 'worktrees', 'issue-9');
-  mkdirSync(dir, { recursive: true });
-  await run('git', ['init', '-q', dir]);
-  const script = join(root, 'script.json'), log = join(root, 'log.jsonl');
-  const output = { verdict: 'clean', findings: [] };
-  writeFileSync(script, JSON.stringify({ 9: [{ session: 'review', output }] }));
-  writeFileSync(log, '');
-  writeFileSync(`${script}.lock`, String(spawnSync(process.execPath, ['-e', '']).pid));
-  if (!process.env.PATH.startsWith(FAKES_BIN)) process.env.PATH = `${FAKES_BIN}:${process.env.PATH}`;
-  const prompt = renderPrompt('review', { ...vars, number: 9, branch: 'factory/issue-9' });
-  const r = await run('claude', ['-p'], { cwd: dir, input: prompt, timeoutMs: 2000, env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log } });
-  assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(script, 'utf8')), { 9: [] });
 });
