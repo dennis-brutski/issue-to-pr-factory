@@ -3196,10 +3196,10 @@ describe('live steps and stopping by hand', () => {
   describe('parking running issues after a fatal error', () => {
     const fatal = "the clone's git config at x was changed: credential.helper";
     // Runs that share one map of running issues and one record of what was said on GitHub, in order.
-    const sharing = (n) => {
+    const sharing = (n, o = {}) => {
       const runs = new Map(), events = [];
       const all = Array.from({ length: n }, () => {
-        const d = fakes({});
+        const d = fakes(o);
         d.deps.runs = runs;
         d.deps.gh.addLabel = async (c, num, l) => { events.push(`${num}:${l}`); };
         d.deps.gh.removeLabel = async (c, num, l) => { events.push(`${num}:-${l}`); };
@@ -3278,6 +3278,75 @@ describe('live steps and stopping by hand', () => {
       assert.deepEqual(logs, ['#1 could not record the park on GitHub: HTTP 502']);
       assert.ok(comments.some((c) => c.startsWith('4:') && /The factory hit an error/.test(c)));
       assert.equal(runs.get(2).parked, true);
+    });
+
+    // Parked while its checks run (between sessions, no stopper): the run still pushes and opens its pull request.
+    const parkedInChecks = (d) => {
+      const checks = d.deps.runChecks;
+      d.deps.runChecks = async (...a) => { await parkRunning(d.deps, fatal); return checks(...a); };
+    };
+
+    test('an implement run parked during its checks keeps its pull request but is not marked done', async () => {
+      const { events, all: [d] } = sharing(1, { agent: [gate(90), work(), review()] });
+      d.deps.cfg = { ...d.deps.cfg, autoMerge: true };
+      d.deps.gh.autoMerge = async () => { throw new Error('no auto-merge for a parked run'); };
+      d.deps.gh.pullRequestSize = async () => { throw new Error('no auto-merge for a parked run'); };
+      parkedInChecks(d);
+      const r = await runItem(issue, 'implement', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50\n/);
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment', '1:comment', '1:-agent:implement', '1:-agent:in-progress']);
+      assert.match(d.comments[0], /The factory hit an error/);
+      assert.match(d.comments[1], /Pull request: https:\/\/github\.com\/x\/y\/pull\/50/);
+    });
+
+    test('an implement draft parked during its checks is done with its link, drops its trigger and says nothing more', async () => {
+      const concern = ok({ verdict: 'clean', findings: [], test_concerns: ['the undo test checks nothing'] });
+      const { events, all: [d] } = sharing(1, { agent: [gate(90), work(), concern] });
+      parkedInChecks(d);
+      const r = await runItem(issue, 'implement', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.match(r.detail, /^https:\/\/github\.com\/x\/y\/pull\/50\ndraft: /);
+      assert.equal(d.opened[0].draft, true);
+      assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment', '1:comment', '1:-agent:implement', '1:-agent:in-progress']);
+      assert.match(d.comments[1], /Pull request: /);
+    });
+
+    test('a rework parked during its checks pushes but keeps its trigger', async () => {
+      const { events, all: [d] } = sharing(1, { agent: [work()] });
+      parkedInChecks(d);
+      const r = await runItem(pr(), 'review', d.deps, 4201);
+      assert.equal(r.outcome, 'done');
+      assert.deepEqual(d.pushed, ['factory/issue-1']);
+      assert.ok(!events.includes('4:-agent:review'), events.join(', '));
+      assert.equal(events.filter((e) => e === '4:agent:needs-human').length, 1);
+      assert.equal(events.at(-1), '4:-agent:in-progress');
+    });
+
+    test('a park whose needs-human label failed names in-progress, and the run keeps in-progress on', async () => {
+      const { events, all: [d] } = sharing(1);
+      d.deps.stoppers = new Map();
+      d.deps.gh.addLabel = async (c, num, l) => {
+        if (l === 'agent:needs-human') throw new Error('HTTP 502');
+        events.push(`${num}:${l}`);
+      };
+      const logs = [];
+      d.deps.log = (m) => logs.push(m);
+      const h = held();
+      d.deps.runAgent = h.runAgent;
+      const done = runItem(issue, 'implement', d.deps, 4201);
+      await h.started;
+      await parkRunning(d.deps, fatal);
+      assert.equal(d.comments.length, 1);
+      assert.match(d.comments[0], /agent:in-progress/);
+      assert.doesNotMatch(d.comments[0], /agent:needs-human/);
+      d.deps.stoppers.get(1)(fatal);
+      h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
+      assert.equal((await done).outcome, 'parked');
+      assert.deepEqual(events, ['1:agent:in-progress', '1:comment'], 'in-progress stays on in place of needs-human');
+      assert.equal(d.comments.length, 1);
+      assert.ok(logs.includes('#1 could not record the park on GitHub: HTTP 502'));
     });
   });
 });
