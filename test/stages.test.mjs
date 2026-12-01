@@ -1943,19 +1943,18 @@ describe('provenance', () => {
     const r = await runItem(issue, 'implement', d, 4201);
     assert.equal(r.outcome, 'done', r.detail);
     const body = opened[0].body;
-    const checks = d.cfg.checks.map(([c, a]) => `\`${[c, ...a].join(' ')}\``).join(', ');
     const last = body.trimEnd().split('\n').at(-1);
-    assert.equal(last, `🏭 Built by issue-to-pr-factory f00ba12 · model opus-test · gate confidence 87 · checks: ${checks} · session logs: runs/web-app/logs/issue-7/`);
+    assert.equal(last, '🏭 Built by issue-to-pr-factory f00ba12 · model opus-test · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
     assert.match(body, /\n---\n🏭 Built by/);
     assert.match(body, /Closes #7/);
   });
 
-  test('a target without checks says (none) in the footer', async () => {
+  test('a target without checks says (none) in the checks section', async () => {
     const { d, opened } = deps();
     d.cfg = { ...d.cfg, checks: [] };
     const r = await runItem(issue, 'implement', d, 4201);
     assert.equal(r.outcome, 'done', r.detail);
-    assert.match(opened[0].body, / · checks: \(none\) · session logs: /);
+    assert.match(opened[0].body, /no network\): \(none\) — all passed\./);
   });
 
   test('an unknown factory commit says unknown', async () => {
@@ -2402,7 +2401,7 @@ describe('session usage', () => {
       assert.ok(logs.includes('#7 implement session ended · 20 turns · 4m12s · 1k in (90% cached) · 18k out · ≈ $0.70 · 2 denied'), logs.join('\n'));
       assert.ok(logs.includes('#7 review session ended'), logs.join('\n'));
       const last = opened[0].body.trimEnd().split('\n').at(-1);
-      assert.match(last, / · gate confidence 87 · checks: .+ · agent use so far: 5 sessions · 32 turns · ≈ \$1\.05 · session logs: runs\/web-app\/logs\/issue-7\/$/);
+      assert.match(last, / · gate confidence 87 · agent use so far: 5 sessions · 32 turns · ≈ \$1\.05 · session logs: runs\/web-app\/logs\/issue-7\/$/);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
