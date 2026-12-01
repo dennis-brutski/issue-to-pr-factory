@@ -1,7 +1,7 @@
 // The factory's own GitHub comments: what one module writes, the same module reads back.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait, ELSEWHERE } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, isFactory, lastStop, lastPush, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedPull, autoMergedOnPull, reasons, stopLabel, isRework, setupApprovals, isStop, ciFailed, usageLimitWait, ELSEWHERE, gateQuestions, expandAnswers, lastNotClear } from '../lib/comments.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -302,6 +302,84 @@ test('notClear shows the three scores in its first line when the gate gave them'
     'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70; clarity 2 · size 3 · checkable 1).');
   assert.equal(first(reasons.notClear(55, 70, '- Which?')),
     'This issue is not clear enough to build without guessing (confidence 55 of 100, needs 70).');
+});
+
+const BLANK = { question: 'Should the limit count blank lines?', options: ['No, only code lines', 'Yes, every line'], recommended: 0 };
+const NAME = { question: 'What is the flag called?', options: ['--max', '--limit', '--cap'], recommended: null };
+
+test('gateQuestions numbers the questions, letters the options and marks the recommended one', () => {
+  assert.deepEqual(gateQuestions([BLANK, NAME]), {
+    coded: true,
+    text: [
+      '1. Should the limit count blank lines?', '   a. No, only code lines (recommended)', '   b. Yes, every line',
+      '2. What is the flag called?', '   a. --max', '   b. --limit', '   c. --cap',
+    ].join('\n'),
+  });
+});
+
+test('gateQuestions lists an older gate\'s plain questions as before, and none as (none given)', () => {
+  assert.deepEqual(gateQuestions(['Which?', 'Where?']), { coded: false, text: '- Which?\n- Where?' });
+  assert.deepEqual(gateQuestions([]), { coded: false, text: '- (none given)' });
+  assert.deepEqual(gateQuestions(undefined), { coded: false, text: '- (none given)' });
+});
+
+test('gateQuestions makes agent text safe and keeps each question and option on one line', () => {
+  const { text } = gateQuestions([{ question: 'Ask @someone?\nReally', options: ['Fixes #9', 'b'], recommended: 5 }]);
+  assert.doesNotMatch(text, /(?<![\w.@])@someone/);
+  assert.doesNotMatch(text, /Fixes #9/);
+  assert.match(text, /^1\. Ask .*someone\? Really$/m);
+  assert.doesNotMatch(text, /recommended/);
+});
+
+test('notClear with coded questions asks for an answer like 1a', () => {
+  const body = reasons.notClear(40, 70, gateQuestions([BLANK]).text, '', '', null, true);
+  assert.equal(body, [
+    'This issue is not clear enough to build without guessing (confidence 40 of 100, needs 70).',
+    'Questions:\n\n1. Should the limit count blank lines?\n   a. No, only code lines (recommended)\n   b. Yes, every line',
+    'Answer in a comment, for example `1a`, then remove the label.',
+  ].join('\n\n'));
+  assert.match(reasons.notClear(40, 70, '- Which?'), /\n\nAnswer in a comment, then remove the label\.$/);
+});
+
+describe('expandAnswers', () => {
+  const stop = stopped('implement', reasons.notClear(40, 70, gateQuestions([BLANK, NAME]).text, '', '', null, true), LABEL);
+
+  test('replaces each code with the question and the chosen option', () => {
+    assert.equal(expandAnswers('1a', stop), 'Should the limit count blank lines? No, only code lines');
+    assert.equal(expandAnswers('1b, 2c', stop), 'Should the limit count blank lines? Yes, every line, What is the flag called? --cap');
+  });
+
+  test('keeps the text around the codes', () => {
+    assert.equal(expandAnswers('I pick 2a because it is short.', stop), 'I pick What is the flag called? --max because it is short.');
+  });
+
+  test('leaves a code with no matching question or option as written', () => {
+    assert.equal(expandAnswers('1c and 3a and 2b', stop), '1c and 3a and What is the flag called? --limit');
+  });
+
+  test('leaves the reply alone when there is no stop with questions', () => {
+    assert.equal(expandAnswers('1a', ''), '1a');
+    assert.equal(expandAnswers('1a', stopped('implement', reasons.notClear(40, 70, '- Which?'), LABEL)), '1a');
+  });
+
+  test('reads a stop comment with CRLF line endings', () => {
+    assert.equal(expandAnswers('1a', stop.replace(/\n/g, '\r\n')), 'Should the limit count blank lines? No, only code lines');
+  });
+
+  test('does not read codes inside words or numbers', () => {
+    assert.equal(expandAnswers('x1a 11a 1ab', stop), 'x1a 11a 1ab');
+  });
+});
+
+test('lastNotClear finds the newest not-clear stop by the owner', () => {
+  const older = stopped('implement', reasons.notClear(40, 70, gateQuestions([NAME]).text, '', '', null, true), LABEL);
+  const newer = stopped('implement', reasons.notClear(40, 70, gateQuestions([BLANK]).text, '', '', null, true), LABEL);
+  const other = stopped('implement', reasons.noChanges(), LABEL);
+  assert.equal(lastNotClear([c(older, T), c(newer, T2), c(other, '2026-11-01T12:00:00Z')], OWNER), newer);
+  assert.equal(lastNotClear([c(newer, T2, 'someone')], OWNER), '');
+  assert.equal(lastNotClear([], OWNER), '');
+  assert.equal(lastNotClear([c(older, T), c(newer, T2)], OWNER, T2), older, 'only stops older than the given time');
+  assert.equal(lastNotClear([c(older, T), c(newer, T2)], OWNER, T), '');
 });
 
 test('every reason function has a label and a sample here', () => {

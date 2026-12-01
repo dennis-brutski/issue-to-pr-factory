@@ -12,7 +12,9 @@ Read the issue and the code it concerns. Do not change any file.
   - `clarity`: the outcome, the scope and what done means are decided.
   - `size`: one agent session can build it without someone steering.
   - `checkable`: a test or a check can show it works.
-- `questions`: the specific questions whose answers would raise the score. Empty when confident.
+- `questions`: the specific questions whose answers would raise the score. Empty when confident. Each is `{ question, options, recommended }`. Ask only what changes what gets built; decide small things yourself.
+  - `options`: 2–4 answers of a few words each. No "other" option.
+  - `recommended`: the index of the option the code or the issue points to, listed first; `null` when none does.
 - `contradictions`: statements in the issue that cannot all hold. One line each, naming both parts, for example "Item 2 says the list stays as it is; item 4 adds a field to it." Any contradiction stops the run, whatever the confidence. Empty when there are none.
 - `missing`: files, functions or tests the issue names that do not exist in the repo and that the issue does not ask to create. One per entry. These do not stop the run on their own. Empty when there are none.
 - `difficulty`: how hard the change is to build.

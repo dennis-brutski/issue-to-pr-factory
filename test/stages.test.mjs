@@ -1973,7 +1973,7 @@ describe('park and pull request text', () => {
   };
   const OUTPUT = 'not ok 1 - undo\n  ```\n  expected 2\nnot ok 2 - redo';
 
-  /** @param {{ gate?: { confidence: number, questions: string[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
+  /** @param {{ gate?: { confidence: number, questions: (string | { question: string, options: string[], recommended: number | null })[], contradictions?: string[], missing?: string[], scores?: { clarity: number, size: number, checkable: number } }, changes?: { status: string, path: string }[], runSetup?: () => Promise<object>, runChecks?: () => Promise<object>, factoryCommit?: string }} [opts] */
   function deps({ gate = { confidence: 87, questions: [] }, changes = [{ status: 'M', path: 'src/state.js' }], ...extra } = {}) {
     const opened = [], comments = [];
     const queue = [ok(gate), ok({ status: 'complete', summary: 'Changed undo.', detail: '' }), ok({ verdict: 'clean', findings: [] })];
@@ -2110,6 +2110,56 @@ describe('park and pull request text', () => {
       'Missing:\n\n- lib/undo.mjs',
       'Answer in a comment, then remove the label.',
     ].join('\n\n'));
+  });
+
+  const BLANK = { question: 'Should the limit count blank lines?', options: ['No, only code lines', 'Yes, every line'], recommended: 0 };
+
+  test('the gate\'s stop numbers questions with options and asks for an answer like 1a', async () => {
+    const { d, comments } = deps({ gate: { confidence: 20, questions: [BLANK], contradictions: [], missing: [] } });
+    const r = await runItem(issue, 'implement', d, 4201);
+    assert.equal(r.detail, [
+      `This issue is not clear enough to build without guessing (confidence 20 of 100, needs ${d.cfg.confidenceThreshold}).`,
+      'Questions:\n\n1. Should the limit count blank lines?\n   a. No, only code lines (recommended)\n   b. Yes, every line',
+      'Answer in a comment, for example `1a`, then remove the label.',
+    ].join('\n\n'));
+    assert.equal(stopLabel(comments.at(-1)), 'not clear enough');
+  });
+
+  test('a reply like 1a reaches every session as the question and the chosen option', async () => {
+    const first = deps({ gate: { confidence: 20, questions: [BLANK] } });
+    await runItem(issue, 'implement', first.d, 4201);
+    const answered = { ...issue, comments: [
+      { author: 'dennis-brutski', body: stopped('implement', first.comments.at(-1).split('\n\n').slice(1, -1).join('\n\n'), 'agent:needs-human'), at: T },
+      { author: 'dennis-brutski', body: '1a, please', at: T2 },
+    ] };
+    const { d } = deps();
+    const prompts = [], run = d.runAgent;
+    d.runAgent = async (a) => { prompts.push(a); return run(a); };
+    await runItem(answered, 'implement', d, 4201);
+    assert.equal(prompts.length, 3);
+    for (const a of prompts) assert.match(a.prompt, /^- Should the limit count blank lines\? No, only code lines, please$/m);
+    assert.doesNotMatch(prompts[0].prompt, /Factory stopped/);
+  });
+
+  test('each reply like 1a is read against the newest not-clear stop before it', async () => {
+    const NAME = { question: 'What is the flag called?', options: ['--max', '--limit'], recommended: 0 };
+    const stopFor = async (q) => {
+      const s = deps({ gate: { confidence: 20, questions: [q] } });
+      await runItem(issue, 'implement', s.d, 4201);
+      return stopped('implement', s.comments.at(-1).split('\n\n').slice(1, -1).join('\n\n'), 'agent:needs-human');
+    };
+    const answered = { ...issue, comments: [
+      { author: 'dennis-brutski', body: await stopFor(BLANK), at: '2026-11-01T10:00:00Z' },
+      { author: 'dennis-brutski', body: '1a', at: '2026-11-01T11:00:00Z' },
+      { author: 'dennis-brutski', body: await stopFor(NAME), at: '2026-11-01T12:00:00Z' },
+      { author: 'dennis-brutski', body: '1b', at: '2026-11-01T13:00:00Z' },
+    ] };
+    const { d } = deps();
+    const prompts = [], run = d.runAgent;
+    d.runAgent = async (a) => { prompts.push(a); return run(a); };
+    await runItem(answered, 'implement', d, 4201);
+    assert.match(prompts[0].prompt, /^- Should the limit count blank lines\? No, only code lines$/m);
+    assert.match(prompts[0].prompt, /^- What is the flag called\? --limit$/m);
   });
 
   test('missing entries alone do not stop a run, and later stops do not list them', async () => {
