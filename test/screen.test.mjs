@@ -285,6 +285,52 @@ describe('colours', () => {
     assert.equal(code256(tagOf(256, 57)), code256(tagOf(256, 57)));
     assert.equal(code256(tagOf(256, 57)), code256(tagOf(256, 63)), 'picked by n % 6');
   }));
+
+  // A screen on a 256-colour terminal and the code of an issue's tag in a log line and in its footer row.
+  function terminal(depth = 256) {
+    const show = screen({ repo: 'o/r', columns: 100, stream: fakeStream(depth), now: () => 0 });
+    const row = (n) => show.footer().find((r) => r.includes(`#${n}`));
+    return { show, row };
+  }
+  const code16 = (s) => s.match(/\u001b\[(\d+)m#\d+/)?.[1];
+
+  test('two issues running at once with the same n % 6 get different colours, in log lines and footer rows', () => plainEnv(() => {
+    const { show, row } = terminal();
+    const a = show(T, '#245 implement started');
+    const b = show(T, '#269 implement started');
+    assert.notEqual(code256(a), code256(b));
+    assert.equal(code256(row(245)), code256(a), 'footer row of #245 matches its log line');
+    assert.equal(code256(row(269)), code256(b), 'footer row of #269 matches its log line');
+    assert.equal(code256(show(T, '#269 implement session started')), code256(b), 'an issue keeps its colour while it runs');
+    assert.equal(code256(show(T, '#269 implement done: https://github.com/o/r/pull/1')), code256(b), 'its done line too');
+  }));
+
+  test('an issue running alone gets the colour picked by n % 6', () => plainEnv(() => {
+    const { show } = terminal();
+    assert.equal(code256(show(T, '#269 implement started')), code256(tagOf(256, 245)));
+  }));
+
+  test('once an issue is done, its colour is free for the next issue with the same n % 6', () => plainEnv(() => {
+    const { show } = terminal();
+    const a = show(T, '#245 implement started');
+    show(T, '#269 implement started');
+    show(T, '#245 implement done: https://github.com/o/r/pull/1');
+    assert.equal(code256(show(T, '#251 implement started')), code256(a));
+  }));
+
+  test('more running issues than hues: the extra issue gets the colour picked by n % 6', () => plainEnv(() => {
+    const { show } = terminal();
+    for (let n = 1; n <= 6; n++) show(T, `#${n} implement started`);
+    assert.equal(code256(show(T, '#12 implement started')), code256(tagOf(256, 6)));
+  }));
+
+  test('without a colour depth, two issues running at once with the same n % 6 get different colours', () => withColour(() => {
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0 });
+    const a = show(T, '#245 implement started');
+    const b = show(T, '#269 implement started');
+    assert.ok(code16(a), JSON.stringify(a));
+    assert.notEqual(code16(a), code16(b));
+  }));
 });
 
 describe('aligned columns', () => {
