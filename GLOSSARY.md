@@ -18,3 +18,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **usage-limit wait**: after a session fails at the Claude plan's usage limit (a `rate_limit_event` line from the CLI whose status is not `allowed` or `allowed_warning`, `lib/limit.mjs`), the factory starts no new runs until the reset; the item keeps its trigger label and gets no `agent:needs-human`. Held in memory only (`lib/loop.mjs`).
 
 **halt**: what the factory does to its running runs after a fatal error (`board.halt` in `lib/runs.mjs`): no run starts another session, every run not yet parked is parked on GitHub with the error, and only then is each running session stopped.
+
+**cockpit**: the local web page the factory serves when `webPort` is set (`lib/web.mjs`): live runs and, later, inbox, history, stats and settings. Opened only through the link the terminal prints (ADR 0011).
