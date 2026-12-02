@@ -329,11 +329,11 @@ describe('failed CI under auto-merge', () => {
     const running = new Map();
     await tick(d.deps, running);
     await tick(d.deps, running);
-    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['disableAutoMerge', 10], ['addLabel', 10], ['comment', 10]]);
+    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['disableAutoMerge', 10], ['comment', 10]]);
     const body = d.calls[2][2];
     assert.match(body, /^🏭 \*\*Factory stopped \(CI\)\.\*\*/);
     assert.ok(body.includes(URL) && body.includes(RUN) && body.includes('agent:review'), body);
-    assert.equal(d.calls[1][2], 'agent:needs-human');
+    assert.equal(d.calls[0][2], 'agent:needs-human');
     assert.deepEqual(d.logs.filter((l) => /CI failed/.test(l)), [`#3 parked: CI failed on ${URL}; auto-merge is off`]);
     assert.deepEqual(d.started, []);
   });
@@ -367,20 +367,47 @@ describe('failed CI under auto-merge', () => {
       await tick(d.deps, running);
       await Promise.all(running.values());
       assert.deepEqual(d.started, []);
-      assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['disableAutoMerge', 10], ['addLabel', 10], ['comment', 10]]);
+      assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['disableAutoMerge', 10], ['comment', 10]]);
     });
   test('when the label cannot be added to a failed CI pull request, no comment is posted and the failure is logged', async () => {
     const d = fakes([pull()], { labelFails: true });
     await tick(d.deps, new Map());
-    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['disableAutoMerge', 10], ['addLabel', 10]]);
+    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10]]);
     assert.ok(d.logs.includes('#3 could not be parked: GitHub is down'), d.logs.join('\n'));
+  });
+  test('when the label fails on one poll and works on the next, the next poll parks the pull request once', async () => {
+    const d = fakes([pull()]);
+    const addLabel = d.deps.gh.addLabel;
+    let fails = 1;
+    d.deps.gh.addLabel = async (cfg, n, l) => {
+      if (fails-- > 0) { d.calls.push(['addLabel', n, l]); throw new Error('GitHub is down'); }
+      return addLabel(cfg, n, l);
+    };
+    const running = new Map();
+    await tick(d.deps, running);
+    await tick(d.deps, running);
+    await tick(d.deps, running);
+    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['addLabel', 10], ['disableAutoMerge', 10], ['comment', 10]]);
+    assert.deepEqual(d.started, []);
+  });
+  test('when the label cannot be added to a failed CI pull request, it is not logged as parked', async () => {
+    const d = fakes([pull()], { labelFails: true });
+    await tick(d.deps, new Map());
+    assert.deepEqual(d.logs.filter((l) => /^#\d+ parked:/.test(l)), [], d.logs.join('\n'));
+  });
+  test('when the comment cannot be posted on a failed CI pull request, it is not logged as parked', async () => {
+    const d = fakes([pull()]);
+    d.deps.gh.comment = async () => { throw new Error('GitHub is down'); };
+    await tick(d.deps, new Map());
+    assert.deepEqual(d.logs.filter((l) => l.includes('parked')), ['#3 could not be parked: GitHub is down'], d.logs.join('\n'));
   });
   test('when auto-merge cannot be turned off, nothing is posted and the next poll tries again', async () => {
     const d = fakes([pull()], { disableFails: true });
     await tick(d.deps, new Map());
     await tick(d.deps, new Map());
-    assert.deepEqual(d.calls, [['disableAutoMerge', 10], ['disableAutoMerge', 10]]);
+    assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['disableAutoMerge', 10], ['addLabel', 10], ['disableAutoMerge', 10]]);
     assert.ok(d.logs.some((l) => l === '#3 could not turn auto-merge off: GitHub is down'), d.logs.join('\n'));
+    assert.deepEqual(d.logs.filter((l) => /^#\d+ parked:/.test(l)), [], d.logs.join('\n'));
   });
 });
 
