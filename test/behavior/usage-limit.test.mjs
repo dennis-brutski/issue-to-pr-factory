@@ -50,7 +50,11 @@ test('a poll during the wait names the usage limit and its reset time, not label
     const n = w.issue({ labels: ['agent:implement'] });
     const resetsAt = Math.ceil(Date.now() / 1000) + 3600;
     const reset = new Date(resetsAt * 1000);
-    const hhmm = `${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`;
+    const pad = (v) => String(v).padStart(2, '0');
+    const today = new Date();
+    const sameDay = reset.getFullYear() === today.getFullYear() && reset.getMonth() === today.getMonth() && reset.getDate() === today.getDate();
+    // Only the time when the reset is today; past midnight the factory prints the date too.
+    const hhmm = `${sameDay ? '' : `${reset.getFullYear()}-${pad(reset.getMonth() + 1)}-${pad(reset.getDate())} `}${pad(reset.getHours())}:${pad(reset.getMinutes())}`;
     w.script(n, [limitHit({ resetsAt })]);
     const f = w.start();
     await w.until(() => /usage limit reached; waiting until/.test(f.output()), 20000, 'the wait');
