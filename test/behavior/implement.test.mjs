@@ -122,6 +122,23 @@ test('an issue that contradicts itself parks even with high confidence, listing 
   } finally { w.close(); }
 });
 
+test('an issue whose claim the code does not support parks even with high confidence, listing the claim and its evidence', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const claims = [{ claim: 'a.js never sets b', verdict: 'wrong', evidence: 'src/a.js:1 sets it' }];
+    w.script(n, [{ session: 'gate', output: { confidence: 95, questions: [], contradictions: [], missing: [], claims } }]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human without agent:in-progress');
+    const park = factoryComments(w, n);
+    assert.equal(park.length, 1);
+    assert.match(park[0].body, /not clear enough to build without guessing \(confidence 95 of 100, needs \d+\)\.\n\nClaims the code does not support:\n\n- a\.js never sets b: src\/a\.js:1 sets it\n\nQuestions:/);
+    assert.equal(w.claudeCalls().length, 1);
+    assert.equal(w.pr(), undefined);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
 test('agent text in the summary cannot close, notify or fetch, and the pull request still closes its own issue', async () => {
   const w = await world();
   try {
