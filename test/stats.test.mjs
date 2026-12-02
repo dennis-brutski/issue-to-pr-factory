@@ -161,6 +161,29 @@ test('with a target only that target prints', async () => {
   assert.deepEqual([...new Set(gh.calls)], ['me/two']);
 });
 
+test('--current prints only the target of the folder\'s remote, with --since too', async () => {
+  const r = root({ one: 'me/one', two: 'me/two' });
+  const gh = fakeGh();
+  const lines = [];
+  const ok = await runStats(['--current', '--since', '2026-11-01'], { factoryRoot: r, gh, remote: async () => 'git@github.com:me/two.git', log: (s) => lines.push(s) });
+  assert.equal(ok, true);
+  assert.match(lines.join('\n'), /^me\/two since 2026-11-01\n/);
+  assert.deepEqual([...new Set(gh.calls)], ['me/two']);
+});
+
+test('--current outside a target is an error', async () => {
+  const r = root({ one: 'me/one' });
+  await assert.rejects(runStats(['--current'], { factoryRoot: r, gh: fakeGh(), remote: async () => '', log: () => {} }),
+    /this folder is not a target/);
+});
+
+test('a named target that fails prints its line and reports failure', async () => {
+  const r = root({ one: 'me/one' });
+  const { ok, out } = await stats(r, ['one'], fakeGh(['me/one']));
+  assert.equal(ok, false);
+  assert.equal(out, 'one: could not read stats: gh cannot reach the repo');
+});
+
 test('no targets at all is an error', async () => {
   await assert.rejects(runStats([], { factoryRoot: root({}), gh: fakeGh(), log: () => {} }), /no targets/);
 });

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// How the factory is doing: node stats.mjs [<target>] [--since YYYY-MM-DD]; no target means all of them.
+// How the factory is doing: node stats.mjs [<target> | --current] [--since YYYY-MM-DD]; no target means all of them.
 // Read only: it changes nothing on GitHub.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { issueOfBranch, issueOfWorktree } from './lib/names.mjs';
 import { addUp, count, usageOf } from './lib/usage.mjs';
-import { loadSettings, targetNames } from './lib/settings.mjs';
+import { forEachTarget } from './lib/settings.mjs';
+import { run } from './lib/exec.mjs';
 import { autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/comments.mjs';
 import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
@@ -205,9 +206,15 @@ async function statsOf(cfg, gh, since) {
   ].join('\n');
 }
 
-// With a target: its stats. Without: every target in targets/, one blank line apart; a target
-// that fails prints one line and the others still print. Returns false if any target failed.
-export async function runStats(argv, { factoryRoot, gh, log = console.log }) {
+/**
+ * Prints the stats of every target, one named target, or the current folder's target, one blank line
+ * apart; a target that fails prints one line and the others still print.
+ * @param {string[]} argv `[<target> | --current] [--since YYYY-MM-DD]`
+ * @param {{ factoryRoot: string, gh: object, remote?: () => Promise<string>, log?: (line: string) => void }} deps `remote` gives the origin URL, for --current
+ * @returns {Promise<boolean>} false if any target failed
+ * @throws on a bad --since, an unknown target, --current outside a target, or no targets at all
+ */
+export async function runStats(argv, { factoryRoot, gh, remote = async () => '', log = console.log }) {
   const args = [...argv];
   let since = null;
   const i = args.indexOf('--since');
@@ -216,28 +223,19 @@ export async function runStats(argv, { factoryRoot, gh, log = console.log }) {
     args.splice(i, 2);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(since ?? '') || Number.isNaN(Date.parse(since))) throw new Error('--since needs a date: YYYY-MM-DD');
   }
-  if (args[0] !== undefined) {
-    log(await statsOf(await loadSettings(args[0], { factoryRoot }), gh, since));
-    return true;
-  }
-  const names = targetNames(join(factoryRoot, 'targets'));
-  if (!names.length) throw new Error('no targets in targets/');
-  let ok = true;
-  for (const [n, name] of names.entries()) {
+  const { ok, report } = await forEachTarget(args, { factoryRoot, remote }, async (cfg) => ({ target: cfg.target, text: await statsOf(cfg, gh, since) }));
+  if (!report.length) throw new Error('no targets in targets/');
+  for (const [n, r] of report.entries()) {
     if (n > 0) log('');
-    try {
-      log(await statsOf(await loadSettings(name, { factoryRoot }), gh, since));
-    } catch (e) {
-      ok = false;
-      log(`${name}: could not read stats: ${e.message}`);
-    }
+    log('error' in r ? `${r.target}: could not read stats: ${r.error}` : r.text);
   }
   return ok;
 }
 
 async function main(argv) {
   const gh = await import('./lib/github.mjs');
-  const ok = await runStats(argv, { factoryRoot: dirname(fileURLToPath(import.meta.url)), gh });
+  const remote = async () => (await run('git', ['remote', 'get-url', 'origin'])).stdout.trim();
+  const ok = await runStats(argv, { factoryRoot: dirname(fileURLToPath(import.meta.url)), gh, remote });
   if (!ok) process.exitCode = 1;
 }
 
