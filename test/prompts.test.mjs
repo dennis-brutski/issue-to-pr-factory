@@ -202,6 +202,16 @@ test('the gate prompt explains claims', () => {
   assert.match(p, /Only claims about the current code, not about what to build/);
 });
 
+// On a retry the branch may hold earlier work; the gate judges claims against the base commit, not the worktree.
+test('the gate prompt judges claims against baseSha', () => {
+  const p = renderPrompt('gate', vars);
+  assert.ok(p.includes(`git log ${vars.baseSha}..HEAD`));
+  assert.ok(p.includes(`git show ${vars.baseSha}:<path>`));
+  assert.ok(p.includes(`git grep <text> ${vars.baseSha}`));
+  assert.match(p, /judge each one against the base commit/);
+  assert.match(p, /Earlier work on the branch is not a reason to say the issue is done/);
+});
+
 // The gate scores three parts of the issue; its prompt explains each and that a 1 stops the run.
 test('the gate prompt explains the three scores', () => {
   const p = renderPrompt('gate', vars);
