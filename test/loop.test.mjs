@@ -369,6 +369,25 @@ describe('failed CI under auto-merge', () => {
       assert.deepEqual(d.started, []);
       assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['disableAutoMerge', 10], ['comment', 10]]);
     });
+  for (const [failure, o] of [['the label cannot be added', { labelFails: true }], ['auto-merge cannot be turned off', { disableFails: true }]]) {
+    test(`when ${failure}, a failed CI pull request that also conflicts is not run on the same poll`, async () => {
+      const d = fakes([pull({ mergeable: 'CONFLICTING' })], o);
+      const running = new Map();
+      await tick(d.deps, running);
+      await Promise.all(running.values());
+      assert.deepEqual(d.started, []);
+    });
+    test(`when ${failure}, a failed CI pull request labelled agent:review is not run on the same poll`, async () => {
+      const pr = pull({ labels: ['agent:review'] });
+      const d = fakes([pr], o);
+      d.deps.gh.listCandidates = async () => [{ ...pr }];
+      d.deps.classify = () => ({ action: 'run', stage: 'rework' });
+      const running = new Map();
+      await tick(d.deps, running);
+      await Promise.all(running.values());
+      assert.deepEqual(d.started, []);
+    });
+  }
   test('when the label cannot be added to a failed CI pull request, no comment is posted and the failure is logged', async () => {
     const d = fakes([pull()], { labelFails: true });
     await tick(d.deps, new Map());
