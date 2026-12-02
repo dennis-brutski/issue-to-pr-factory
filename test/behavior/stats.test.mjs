@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { run } from '../../lib/exec.mjs';
 import { world, FAKES_BIN } from './world.mjs';
 import { autoMerged } from '../../lib/comments.mjs';
@@ -38,9 +39,11 @@ function seed(w) {
   return file;
 }
 
-const stats = (w, file, args = []) => {
+// The output with colour codes taken out: a terminal's FORCE_COLOR reaches stats.mjs, and its colour should still run.
+const plain = (r) => ({ ...r, stdout: stripVTControlCharacters(r.stdout) });
+const stats = async (w, file, args = []) => {
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  return run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 });
+  return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 }));
 };
 
 test('stats prints pull request counts and stops by reason, and changes nothing', async () => {
@@ -50,8 +53,8 @@ test('stats prints pull request counts and stops by reason, and changes nothing'
     const before = JSON.parse(readFileSync(file, 'utf8')).items;
     const r = await stats(w, file);
     assert.equal(r.code, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /factory\/issue-\* branches: 4 opened · 2 merged · 1 closed unmerged · 1 open/);
-    assert.match(r.stdout, /:\n {3}2 {2}a check failed\n {3}2 {2}not clear enough\n {3}1 {2}edited after approval\n$/);
+    assert.match(r.stdout, /^pull requests {3}4 opened · 2 merged · 1 closed unmerged · 1 open$/m);
+    assert.match(r.stdout, /\nstops\n {5}2 {2}a check failed\n {5}2 {2}not clear enough\n {5}1 {2}edited after approval\n/);
     const after = JSON.parse(readFileSync(file, 'utf8'));
     assert.deepEqual(after.items, before);
     assert.ok(after.calls.every((c) => c[0] === 'api' && !c.includes('-X')), JSON.stringify(after.calls));
@@ -65,8 +68,8 @@ test('stats --since counts only pull requests and comments from that day on', as
     const r = await stats(w, file, ['--since', '2026-11-01']);
     assert.equal(r.code, 0, r.stderr + r.stdout);
     assert.match(r.stdout, /since 2026-11-01/);
-    assert.match(r.stdout, /: 3 opened · 1 merged · 1 closed unmerged · 1 open/);
-    assert.match(r.stdout, /:\n {3}2 {2}a check failed\n {3}1 {2}edited after approval\n {3}1 {2}not clear enough\n$/);
+    assert.match(r.stdout, /^pull requests {3}3 opened · 1 merged · 1 closed unmerged · 1 open$/m);
+    assert.match(r.stdout, /\nstops\n {5}2 {2}a check failed\n {5}1 {2}edited after approval\n {5}1 {2}not clear enough\n/);
   } finally { w.close(); }
 });
 
@@ -102,9 +105,9 @@ describe('automerge', () => {
       );
       writeFileSync(file, JSON.stringify(s));
       const { NODE_TEST_CONTEXT, ...env } = process.env;
-      const r = await run(process.execPath, [STATS, w.settingsFile], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 });
+      const r = plain(await run(process.execPath, [STATS, w.settingsFile], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 }));
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /^auto-merged: 2 · reverted: 1$/m);
+      assert.match(r.stdout, /^ {16}auto-merged 2 · reverted 1$/m);
     } finally { w.close(); }
   });
 });
@@ -113,9 +116,9 @@ describe('automerge', () => {
 describe('session usage', () => {
   const STATS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'stats.mjs');
 
-  const stats = (w, args = []) => {
+  const stats = async (w, args = []) => {
     const { NODE_TEST_CONTEXT, ...env } = process.env;
-    return run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: join(w.dir, 'gh.json') }, timeoutMs: 20000 });
+    return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: join(w.dir, 'gh.json') }, timeoutMs: 20000 }));
   };
 
   test('stats says when there are no session logs yet', async () => {
@@ -123,7 +126,7 @@ describe('session usage', () => {
     try {
       const r = await stats(w);
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /\nagent use: no session logs yet\n/);
+      assert.match(r.stdout, /\nagent use {7}no session logs yet\n/);
     } finally { w.close(); }
   });
 
@@ -138,13 +141,14 @@ describe('session usage', () => {
       writeFileSync(join(dir, `${at + 1}-2-review.json`), 'Killed\n--- stderr ---\n');
       const r = await stats(w);
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /\nagent use \(from session logs; ≈ cost is an estimate at API list price, not your bill\)\n/);
+      assert.match(r.stdout, /\nagent use\n/);
+      assert.match(r.stdout, /\n {2}\(from session logs; ≈ cost is an estimate at API list price, not your bill\)\n/);
       assert.match(r.stdout, /\n {2}implement +1 +12 +4k \(75%\) +2\.5k +\$1\.50\n/);
       assert.match(r.stdout, /\n {2}most used: #4 ≈ \$1\.50\n/);
       assert.match(r.stdout, /\n {2}stopped early: 1 max_turns · 1 unreadable \(timed out or crashed\)\n/);
       assert.match(r.stdout, /\n {2}tool calls refused: 1\n/);
       const later = await stats(w, ['--since', '2026-11-11']);
-      assert.match(later.stdout, /\nagent use: no sessions since 2026-11-11\n/);
+      assert.match(later.stdout, /\nagent use {7}no sessions since 2026-11-11\n/);
     } finally { w.close(); }
   });
 });
@@ -174,7 +178,7 @@ describe('review load', () => {
     try {
       const r = await stats(w, seedLoad(w));
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /^review load: 1\.3 reworks or stops per merged PR · median 4h to merge$/m);
+      assert.match(r.stdout, /^review {10}1\.3 reworks or stops per merged PR · median 4h to merge$/m);
     } finally { w.close(); }
   });
 
@@ -183,7 +187,7 @@ describe('review load', () => {
     try {
       const r = await stats(w, seedLoad(w), ['--since', '2026-11-01']);
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /^review load: 0\.5 reworks or stops per merged PR · median 2h to merge$/m);
+      assert.match(r.stdout, /^review {10}0\.5 reworks or stops per merged PR · median 2h to merge$/m);
     } finally { w.close(); }
   });
 
@@ -192,7 +196,7 @@ describe('review load', () => {
     try {
       const r = await stats(w, join(w.dir, 'gh.json'));
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, /^review load: - reworks or stops per merged PR · median - to merge$/m);
+      assert.match(r.stdout, /^review {10}- reworks or stops per merged PR · median - to merge$/m);
     } finally { w.close(); }
   });
 });
@@ -205,7 +209,7 @@ describe('gate calibration', () => {
   const c = (body) => ({ author: OWNER, body, at: '2026-11-10T10:00:00Z' });
   const CONTRADICTS = stopped('This issue is not clear enough to build without guessing (confidence 90 of 100, needs 70).\n\nContradictions:\n\n- A; not A\n\nQuestions:\n\n- Which?');
 
-  test('stats prints the gate section after the review load line and before the stops list', async () => {
+  test('stats prints the gate section after the review line and before the stops list', async () => {
     const w = await world();
     try {
       const file = join(w.dir, 'gh.json');
@@ -223,16 +227,22 @@ describe('gate calibration', () => {
       writeFileSync(file, JSON.stringify(s));
       const r = await stats(w, file);
       assert.equal(r.code, 0, r.stderr + r.stdout);
-      assert.match(r.stdout, new RegExp(['^review load: [^\\n]+',
-        'gate confidence of factory pull requests: merged without rework · merged after rework · closed unmerged',
-        '   70–79  1 · 0 · 0',
-        '   80–89  0 · 1 · 0',
-        '     90\\+  1 · 0 · 1',
-        '   other  1 · 0 · 0',
-        'gate stops \\(not clear enough\\): 2',
-        'pull requests from factory/issue-\\* branches: [^\\n]+',
-        'stops \\(agent:needs-human comments, by first line of the reason\\):',
-        ' {3}2 {2}not clear enough\\n$'].join('\\n'), 'm'));
+      assert.match(r.stdout, new RegExp(['^review {10}[^\\n]+',
+        '',
+        'gate',
+        '  confidence  clean  reworked  unmerged',
+        '       70–79      1         0         0',
+        '       80–89      0         1         0',
+        '         90\\+      1         0         1',
+        '       other      1         0         0',
+        '  not clear enough stops: 2',
+        '  \\(clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged\\)',
+        '',
+        'stops',
+        ' {5}2 {2}not clear enough',
+        '  \\(agent:needs-human comments, by first line of the reason\\)',
+        '',
+        'agent use'].join('\\n'), 'm'));
     } finally { w.close(); }
   });
 });
