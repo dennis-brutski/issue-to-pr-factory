@@ -11,19 +11,18 @@ const fatal = "the clone's git config at x was changed: credential.helper";
 // A board whose gh calls and stoppers write to one list of events, in order.
 /** @param {{ addLabel?: (c: any, n: number, l: string) => Promise<void> }} [o] */
 function board({ addLabel = async () => {} } = {}) {
-  const events = [], comments = [], logs = [], stoppers = new Map();
+  const events = [], comments = [], logs = [];
   const gh = {
     addLabel: async (c, n, l) => { await addLabel(c, n, l); events.push(`${n}:${l}`); },
     comment: async (c, n, b) => { events.push(`${n}:comment`); comments.push(b); },
   };
-  return { events, comments, logs, stoppers, board: runBoard({ cfg, gh, log: (m) => logs.push(m), stoppers }) };
+  return { events, comments, logs, board: runBoard({ cfg, gh, log: (m) => logs.push(m) }) };
 }
 
 test('halt parks every run before it calls any stopper', async () => {
   const b = board();
-  b.board.start(1, { target: 1, stage: 'implement' });
-  b.board.start(2, { target: 4, stage: 'rework' });
-  for (const n of [1, 2]) b.stoppers.set(n, (why) => b.events.push(`stop ${n}: ${why}`));
+  const runs = [b.board.start(1, { target: 1, stage: 'implement' }), b.board.start(2, { target: 4, stage: 'rework' })];
+  for (const [i, h] of runs.entries()) h.onStop((why) => b.events.push(`stop ${i + 1}: ${why}`));
   assert.equal(b.board.halted(), null);
   await b.board.halt(fatal);
   assert.deepEqual(b.events.slice(-2), [`stop 1: ${fatal}`, `stop 2: ${fatal}`]);
@@ -48,7 +47,7 @@ test('halted() is set while halt parks', async () => {
     addLabel: async () => { seen.push(b.halted()); },
     comment: async () => { seen.push(b.halted()); },
   };
-  b = runBoard({ cfg, gh, stoppers: new Map() });
+  b = runBoard({ cfg, gh });
   b.start(1, { target: 1, stage: 'implement' });
   await b.halt(fatal);
   assert.deepEqual(seen, [fatal, fatal]);
@@ -100,7 +99,7 @@ test('a failed gh call is logged, the other runs are still parked, and halt neve
     addLabel: async (c, n) => { if (n === 1) throw new Error('HTTP 502'); },
     comment: async (c, n, b) => { comments.push(`${n}:${b}`); },
   };
-  const b = runBoard({ cfg, gh, log: (m) => logs.push(m), stoppers: new Map() });
+  const b = runBoard({ cfg, gh, log: (m) => logs.push(m) });
   b.start(1, { target: 1, stage: 'implement' });
   const two = b.start(2, { target: 4, stage: 'rework' });
   await b.halt(fatal);
@@ -114,4 +113,51 @@ test('a run that ended is not parked by halt', async () => {
   b.board.start(1, { target: 1, stage: 'implement' }).end();
   await b.board.halt(fatal);
   assert.deepEqual(b.events, []);
+});
+
+test('stop returns false for a run the board does not have', () => {
+  const b = board();
+  b.board.start(1, { target: 1, stage: 'implement' }).onStop(() => assert.fail('not this run'));
+  assert.equal(b.board.stop(2), false);
+});
+
+test('stop returns false once the run\'s session ended', () => {
+  const b = board();
+  const h = b.board.start(1, { target: 1, stage: 'implement' });
+  assert.equal(b.board.stop(1), false, 'no session yet');
+  const off = h.onStop(() => assert.fail('the session ended'));
+  off();
+  assert.equal(b.board.stop(1), false);
+});
+
+test('stop calls the stopper of that run only, with no reason, and returns true', () => {
+  const b = board();
+  const calls = [];
+  b.board.start(1, { target: 1, stage: 'implement' }).onStop((why) => calls.push(`1: ${why}`));
+  b.board.start(2, { target: 4, stage: 'rework' }).onStop((...a) => calls.push(`2: ${a.length}`));
+  assert.equal(b.board.stop(2), true);
+  assert.deepEqual(calls, ['2: 0']);
+});
+
+test('a stopper removed after a newer one was set leaves the newer one', () => {
+  const b = board();
+  const h = b.board.start(1, { target: 1, stage: 'implement' });
+  const calls = [];
+  const off = h.onStop(() => calls.push('old'));
+  h.onStop(() => calls.push('new'));
+  off();
+  assert.equal(b.board.stop(1), true);
+  assert.deepEqual(calls, ['new']);
+});
+
+test('halt calls the stoppers the board holds, and not those removed or of ended runs', async () => {
+  const b = board();
+  const calls = [];
+  b.board.start(1, { target: 1, stage: 'implement' }).onStop((why) => calls.push(`1: ${why}`));
+  b.board.start(2, { target: 4, stage: 'rework' }).onStop(() => calls.push('2'))();
+  const three = b.board.start(3, { target: 5, stage: 'review' });
+  three.onStop(() => calls.push('3'));
+  three.end();
+  await b.board.halt(fatal);
+  assert.deepEqual(calls, [`1: ${fatal}`]);
 });
