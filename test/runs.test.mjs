@@ -9,6 +9,7 @@ const cfg = { ...config, ...scorePad };
 const fatal = "the clone's git config at x was changed: credential.helper";
 
 // A board whose gh calls and stoppers write to one list of events, in order.
+/** @param {{ addLabel?: (c: any, n: number, l: string) => Promise<void> }} [o] */
 function board({ addLabel = async () => {} } = {}) {
   const events = [], comments = [], logs = [], stoppers = new Map();
   const gh = {

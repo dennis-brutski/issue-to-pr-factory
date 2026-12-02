@@ -10,7 +10,8 @@ import { workspace } from './lib/workspace.mjs';
 import { runAgent } from './lib/agent.mjs';
 import { planUsage } from './lib/plan.mjs';
 import { runChecks, runSetup, runTestFiles } from './lib/checks.mjs';
-import { runItem, parkRunning } from './lib/stages.mjs';
+import { runItem } from './lib/stages.mjs';
+import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, reportMerged, acquireLock, preflight, pollLine } from './lib/loop.mjs';
@@ -32,8 +33,6 @@ const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // che
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: cfg.pollSec });
 // The running sessions' stop functions (lib/stages.mjs), for `k` in the footer.
 const stoppers = new Map();
-// Every run from its start until it ends (lib/stages.mjs), so a fatal error can park them all.
-const runs = new Map();
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stoppers, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
@@ -41,20 +40,20 @@ const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), 
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
+// Every run from its start until it ends (lib/runs.mjs), so a fatal error can halt them all: after it, runs start no more sessions.
+const board = runBoard({ cfg, gh, log, stoppers });
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
-// stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs. halted: after a fatal error, runs start no more sessions.
+// stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs.
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, runs, checkSlots: slots(cfg.maxParallelChecks),
+const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, board, checkSlots: slots(cfg.maxParallelChecks),
   downloadImage,
-  planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping, halted: () => fatal };
+  planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping };
 
 let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
 
 const running = new Map();
 let stopping = false, wake = () => {};
-/** @type {string | null} the fatal error's message, once one came */
-let fatal = null;
 // After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
 const WRAP_UP_MS = 15_000;
 /** @type {(ms: number) => Promise<void>} */
@@ -115,11 +114,9 @@ try {
   // also runs between sessions, then stops each run's session and waits for the runs to end.
   // A run's own stop path (git, then gh) may be slow, so it says nothing more once parked.
   // What has not wrapped up after WRAP_UP_MS is killed, and recover() re-queues its item on the next start.
-  stopping = true; fatal = e.message;
-  const message = e.message;
+  stopping = true;
   const wrapUp = async () => {
-    await parkRunning(deps, message);
-    for (const stop of stoppers.values()) stop(message);
+    await board.halt(e.message);
     await Promise.all(running.values());
   };
   await Promise.race([wrapUp(), new Promise((resolve) => setTimeout(resolve, WRAP_UP_MS))]);

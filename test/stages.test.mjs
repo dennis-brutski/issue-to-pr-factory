@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
+import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
@@ -19,6 +19,7 @@ import { agentSettings } from '../lib/agent.mjs';
 import { parse } from '../lib/pr-body.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 import { fakeGh, notFaked } from './fakes/gh.mjs';
+import { runBoard } from '../lib/runs.mjs';
 /** @import { Deps } from '../lib/stages.mjs' */
 
 // Wraps the fake's worktree commands: when broken() is true they throw message(), as the real checks do.
@@ -3270,11 +3271,12 @@ describe('live steps and stopping by hand', () => {
     assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
   });
 
-  test('after a fatal factory error (deps.halted) a run starts no session and parks with the error', async () => {
+  test('after a fatal factory error (a halted board) a run starts no session and parks with the error', async () => {
     const d = fakes({});
     let calls = 0;
     d.deps.runAgent = async () => { calls++; return { ok: true, output: {}, reason: '', sessionId: null }; };
-    d.deps.halted = () => "the clone's git config at x was changed: credential.helper";
+    d.deps.board = runBoard({ cfg: d.deps.cfg, gh: d.deps.gh, stoppers: new Map() });
+    await d.deps.board.halt("the clone's git config at x was changed: credential.helper");
     const r = await runItem(issue, 'implement', d.deps, 4201);
     assert.equal(calls, 0);
     assert.equal(r.outcome, 'parked');
@@ -3298,25 +3300,35 @@ describe('live steps and stopping by hand', () => {
     await Promise.all([d1, d2]);
   });
 
-  // After a fatal error the factory parks every running issue itself (parkRunning), before it stops their sessions.
+  // After a fatal error the factory parks every running issue itself (board.halt), before it stops their sessions.
   describe('parking running issues after a fatal error', () => {
     const fatal = "the clone's git config at x was changed: credential.helper";
-    // Runs that share one map of running issues and one record of what was said on GitHub, in order.
+    // Runs that share one board and one record of what was said on GitHub, in order.
+    // runs: the board's runs from their start until they end, under their issue number, with their handle.
     const sharing = (n, o = {}) => {
       const runs = new Map(), events = [];
       const all = Array.from({ length: n }, () => {
         const d = fakes(o);
-        d.deps.runs = runs;
         d.deps.gh.addLabel = async (c, num, l) => { events.push(`${num}:${l}`); };
         d.deps.gh.removeLabel = async (c, num, l) => { events.push(`${num}:-${l}`); };
         d.deps.gh.comment = async (c, num, b) => { events.push(`${num}:comment`); d.comments.push(b); };
         return d;
       });
-      return { runs, events, all };
+      // Its gh calls and log lines go to the first run's, read when called; the tests stop the sessions themselves.
+      const gh = { addLabel: (...a) => all[0].deps.gh.addLabel(...a), comment: (...a) => all[0].deps.gh.comment(...a) };
+      const board = runBoard({ cfg: all[0].deps.cfg, gh, log: (m) => all[0].deps.log(m) });
+      const start = board.start;
+      board.start = (num, run) => {
+        const h = start(num, run);
+        runs.set(num, { ...run, handle: h });
+        return { ...h, end: () => { runs.delete(num); h.end(); } };
+      };
+      for (const d of all) d.deps.board = board;
+      return { runs, events, all, board };
     };
 
-    test('parkRunning labels each running issue needs-human before one comment with the error; a second call adds nothing', async () => {
-      const { runs, events, all: [one, two] } = sharing(2);
+    test('halt labels each running issue needs-human before one comment with the error; a second call adds nothing', async () => {
+      const { runs, events, all: [one, two], board } = sharing(2);
       const h1 = held(), h2 = held();
       one.deps.runAgent = h1.runAgent; two.deps.runAgent = h2.runAgent;
       const d1 = runItem(issue, 'implement', one.deps, 4201), d2 = runItem({ ...issue, number: 2 }, 'implement', two.deps, 4202);
@@ -3324,23 +3336,24 @@ describe('live steps and stopping by hand', () => {
       assert.deepEqual([...runs.keys()].sort(), [1, 2]);
       events.length = 0;
       const comments = [];
-      await parkRunning({ ...one.deps, gh: fakeGh({ ...one.deps.gh, comment: async (c, n, b) => { events.push(`${n}:comment`); comments.push(b); } }) }, fatal);
+      await board.halt(fatal);
+      comments.push(...one.comments);
       for (const n of [1, 2]) {
         const mine = events.filter((e) => e.startsWith(`${n}:`));
         assert.deepEqual(mine, [`${n}:agent:needs-human`, `${n}:comment`]);
       }
       assert.equal(comments.length, 2);
       for (const c of comments) assert.match(c, /The factory hit an error: the clone's git config at x was changed: credential\.helper/);
-      assert.ok([...runs.values()].every((r) => r.parked));
+      assert.ok([...runs.values()].every((r) => r.handle.parked()));
       const said = events.length;
-      await parkRunning(one.deps, fatal);
+      await board.halt(fatal);
       assert.equal(events.length, said, 'a second call says nothing more');
       h1.finish(); h2.finish();
       await Promise.all([d1, d2]);
     });
 
     test('a run between sessions, with no stopper, is parked too', async () => {
-      const { runs, events, all: [d] } = sharing(1);
+      const { runs, events, all: [d], board } = sharing(1);
       d.deps.stoppers = new Map();
       let inSetup, endSetup;
       const reached = new Promise((r) => { inSetup = r; });
@@ -3348,22 +3361,23 @@ describe('live steps and stopping by hand', () => {
       const done = runItem(issue, 'implement', d.deps, 4201);
       await reached;
       assert.equal(d.deps.stoppers.size, 0);
-      assert.deepEqual(runs.get(1), { target: 1, stage: 'implement', parked: false });
-      await parkRunning(d.deps, fatal);
+      const { handle, ...run } = runs.get(1);
+      assert.deepEqual({ ...run, parked: handle.parked() }, { target: 1, stage: 'implement', parked: false });
+      await board.halt(fatal);
       assert.deepEqual(events, ['1:agent:in-progress', '1:agent:needs-human', '1:comment']);
       assert.match(d.comments[0], /The factory hit an error: .*credential\.helper/);
       endSetup({ ok: false, failed: 'npm ci', output: 'killed' });
       await done;
     });
 
-    test('a run parked by parkRunning says nothing more when its stage then fails; in-progress still goes', async () => {
-      const { runs, events, all: [d] } = sharing(1);
+    test('a run parked by halt says nothing more when its stage then fails; in-progress still goes', async () => {
+      const { runs, events, all: [d], board } = sharing(1);
       d.deps.stoppers = new Map();
       const h = held();
       d.deps.runAgent = h.runAgent;
       const done = runItem(issue, 'implement', d.deps, 4201);
       await h.started;
-      await parkRunning(d.deps, fatal);
+      await board.halt(fatal);
       d.deps.stoppers.get(1)(fatal);
       h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
       const r = await done;
@@ -3373,23 +3387,10 @@ describe('live steps and stopping by hand', () => {
       assert.equal(runs.size, 0, 'the run is no longer recorded once it ended');
     });
 
-    test('a failed gh call is logged, the other runs are still parked, and parkRunning never throws', async () => {
-      const logs = [], comments = [];
-      const runs = new Map([[1, { target: 1, stage: 'implement', parked: false }], [2, { target: 4, stage: 'rework', parked: false }]]);
-      const gh = {
-        addLabel: async (c, n) => { if (n === 1) throw new Error('HTTP 502'); },
-        comment: async (c, n, b) => { comments.push(`${n}:${b}`); },
-      };
-      await parkRunning({ cfg: { ...config, ...scorePad }, gh, log: (m) => logs.push(m), runs }, fatal);
-      assert.deepEqual(logs, ['#1 could not record the park on GitHub: HTTP 502']);
-      assert.ok(comments.some((c) => c.startsWith('4:') && /The factory hit an error/.test(c)));
-      assert.equal(runs.get(2).parked, true);
-    });
-
     // Parked while its checks run (between sessions, no stopper): the run still pushes and opens its pull request.
     const parkedInChecks = (d) => {
       const checks = d.deps.runChecks;
-      d.deps.runChecks = async (...a) => { await parkRunning(d.deps, fatal); return checks(...a); };
+      d.deps.runChecks = async (...a) => { await d.deps.board.halt(fatal); return checks(...a); };
     };
 
     test('an implement run parked during its checks keeps its pull request but is not marked done', async () => {
@@ -3443,7 +3444,7 @@ describe('live steps and stopping by hand', () => {
       d.deps.runAgent = h.runAgent;
       const done = runItem(issue, 'implement', d.deps, 4201);
       await h.started;
-      await parkRunning(d.deps, fatal);
+      await d.deps.board.halt(fatal);
       assert.equal(d.comments.length, 1);
       assert.match(d.comments[0], /agent:in-progress/);
       assert.doesNotMatch(d.comments[0], /agent:needs-human/);
