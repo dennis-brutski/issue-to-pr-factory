@@ -19,7 +19,11 @@ git push --follow-tags
 gh release create v0.2.0 --generate-notes
 ```
 
-Put any change users must act on at the top of the release notes, with what to do.
+Then rewrite the generated notes by hand, in the shape of the earlier releases:
+
+- `## Before you upgrade`: each change users must act on, with what to do, as a bullet that starts with a bold lead.
+- `## What's new`: merged pull requests grouped by topic, one bullet per group, each ending with its numbers, like `(#284, #285)`. The factory's own development (tests, refactors, Dependabot) goes into one last bullet. Leave out the release pull request itself.
+- No "by @login", no "New Contributors" and no "Full Changelog" link.
 
 ## Which release built a pull request
 
