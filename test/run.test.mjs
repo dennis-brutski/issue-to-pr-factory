@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -60,6 +60,57 @@ test('the prompt gets the expanded 1a answer', async () => {
   const stop = stopped('implement', reasons.notClear(20, 70, q.text, '', '', undefined, q.coded, ''), 'agent:needs-human');
   const item = { ...issue, comments: [{ author: 'dennis-brutski', body: stop, at: T }, { author: 'dennis-brutski', body: '1a, please', at: T2 }] };
   const { run, calls } = opened(item, [{ r: { ok: true, output: { confidence: 90 }, reason: '' } }]);
-  assert.deepEqual(await run.session('gate', {}, schemas.gate, { readOnly: true }), { confidence: 90 });
+  assert.deepEqual(await run.session('gate', { baseSha: 'b' }, schemas.gate, { readOnly: true }), { confidence: 90 });
   assert.match(calls[0].prompt, /^- Should the limit count blank lines\? No, only code lines, please$/m);
+});
+
+// verifyAndPush: a failed check gets one fix session, then the brakes and checks again.
+describe('run.verifyAndPush after a failed check', () => {
+  const failed = { ok: false, failed: 'npm test', output: 'boom' };
+  const work = (status = 'complete') => ({ r: { ok: true, output: { status, summary: 'fixed', detail: '' }, reason: '' } });
+  const clean = { r: { ok: true, output: { verdict: 'clean', findings: [], test_concerns: [] }, reason: '' } };
+  // A run whose checks answer in turn from `results`, and whose head moves after the first session when `commits`.
+  function checked(results, sessions, { commits = true } = {}) {
+    let sha = 'abc', checkRuns = 0;
+    const pushes = [];
+    const o = opened(issue, sessions, {
+      headInfo: async () => ({ sha }),
+      preparePush: async () => ({ sha, reattached: false }),
+      push: async (dir, branch, head) => { pushes.push([dir, branch, head]); },
+    });
+    o.run.deps.runChecks = async (_dir, _cfg, _port, gitDir) => { checkRuns++; o.gitDirs.push(gitDir); return results.shift(); };
+    const agent = o.run.deps.runAgent;
+    o.run.deps.runAgent = async (a) => { const r = await agent(a); if (commits && a.session === 'fix') sha = 'def'; return r; };
+    o.gitDirs = [];
+    o.checkRuns = () => checkRuns;
+    o.pushes = pushes;
+    return o;
+  }
+
+  test('starts one fix session, then a review, and pushes', async () => {
+    const o = checked([failed, { ok: true }], [work(), clean]);
+    const { fixed } = await o.run.verifyAndPush();
+    assert.deepEqual(o.calls.map((c) => c.session), ['fix', 'review']);
+    assert.equal(fixed.failed, 'npm test');
+    assert.equal(fixed.review.verdict, 'clean');
+    assert.equal(o.checkRuns(), 2);
+    assert.deepEqual(o.gitDirs, [o.run.gitDir, o.run.gitDir]);
+    assert.equal(o.run.gitDir, join(o.run.p.clone, '.git'));
+    assert.deepEqual(o.pushes, [[o.run.dir, o.run.p.branch, 'def']]);
+  });
+
+  test('a second failure parks', async () => {
+    const o = checked([failed, failed], [work(), clean]);
+    await assert.rejects(o.run.verifyAndPush(), (e) => e instanceof Park && /`npm test` failed when the factory ran the checks/.test(e.message));
+    assert.deepEqual(o.calls.map((c) => c.session), ['fix', 'review']);
+    assert.equal(o.checkRuns(), 2);
+  });
+
+  test('a fix that committed nothing runs the checks once more without a review', async () => {
+    const o = checked([failed, { ok: true }], [work()], { commits: false });
+    const { fixed } = await o.run.verifyAndPush();
+    assert.deepEqual(o.calls.map((c) => c.session), ['fix']);
+    assert.equal(fixed.review, null);
+    assert.equal(o.checkRuns(), 2);
+  });
 });
