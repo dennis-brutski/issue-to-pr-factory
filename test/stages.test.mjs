@@ -3103,7 +3103,8 @@ describe('tests that pass without the change', () => {
     d.deps.cfg = { ...d.deps.cfg, testFiles: [['node', ['--test', '{files}']]], testSupport: ['test/fakes/'] };
     d.onBase = [];
     d.deps.ws.testsOnBase = async (dir, sha, testDirs, run) => { d.onBase.push({ dir, sha, testDirs, pushedYet: d.pushed.length }); return run(files); };
-    d.deps.runTestFiles = async (dir, cfg, port, gitDir, fs) => { d.ranFiles = fs; d.ranGitDir = gitDir; return { passed, timedOut }; };
+    d.ranFiles = [];
+    d.deps.runTestFiles = async (dir, cfg, port, gitDir, fs) => { d.ranFiles.push(...fs); d.ranGitDir = gitDir; return { passed, timedOut }; };
     return d;
   };
 
@@ -3146,13 +3147,20 @@ describe('tests that pass without the change', () => {
     assert.doesNotMatch(d.opened[0].body, /Tests that pass without the change/);
   });
 
-  test('a timeout on the base stops the run like a failed check, with no push', async () => {
-    const d = on(fakes({ agent: [gate(90), work(), review()] }), { timedOut: { failed: 'node --test test/undo.test.js', output: '(timed out after 15 min)' } });
-    const r = await runItem(issue, 'implement', d.deps, 4201);
-    assert.equal(r.outcome, 'parked');
-    assert.match(r.detail, /`node --test test\/undo\.test\.js` failed when the factory ran the checks/);
-    assert.match(r.detail, /timed out/);
-    assert.deepEqual(d.pushed, []);
+  test('a test that times out on the base counts as not passing; the other files still run and the run pushes', async () => {
+    const d = on(fakes({ agent: [gate(90), work(), review()] }), { files: ['test/hang.test.js', 'test/undo.test.js'] });
+    d.lines = []; d.deps.log = (l) => d.lines.push(l);
+    d.deps.runTestFiles = async (dir, cfg, port, gitDir, fs) => {
+      d.ranFiles.push(...fs);
+      if (fs.includes('test/hang.test.js')) return { passed: [], timedOut: { failed: 'node --test test/hang.test.js', output: '(timed out after 15 min)' } };
+      return { passed: ['test/hang.test.js', 'test/undo.test.js'], timedOut: null };
+    };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.ranFiles, ['test/hang.test.js', 'test/undo.test.js']);
+    assert.deepEqual(d.pushed, ['factory/issue-1']);
+    assert.match(d.opened[0].body, /## Tests that pass without the change\n\n.+\n\n- `test\/undo\.test\.js`\n/);
+    assert.doesNotMatch(d.opened[0].body, /hang\.test\.js/);
+    assert.ok(d.lines.includes('#1 test/hang.test.js timed out on the base; counted as not passing'), d.lines.join('\n'));
   });
 
   test('a branch that cannot be restored stops the run, with no push', async () => {
