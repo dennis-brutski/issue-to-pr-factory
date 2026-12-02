@@ -16,3 +16,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **maxParallelChecks**: how many check runs (the checks, the held-out checks, the `testFiles` runs on the base) the factory's parallel runs may start at once; the others wait for a free slot (`lib/slots.mjs`). 1 by default, in `lib/settings.mjs`.
 
 **usage-limit wait**: after a session fails at the Claude plan's usage limit (a `rate_limit_event` line from the CLI whose status is not `allowed` or `allowed_warning`, `lib/limit.mjs`), the factory starts no new runs until the reset; the item keeps its trigger label and gets no `agent:needs-human`. Held in memory only (`lib/loop.mjs`).
+
+**halt**: what the factory does to its running runs after a fatal error (`board.halt` in `lib/runs.mjs`): no run starts another session, every run not yet parked is parked on GitHub with the error, and only then is each running session stopped.
