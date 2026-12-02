@@ -2,7 +2,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { countPullRequests, stopLabel, groupStops, formatStats, runStats, countAutoMerges, formatAutoMerges, groupAgentUse, formatAgentUse, agentUseSection, readSessions, countReviewLoad, formatReviewLoad, countGate, formatGate } from '../stats.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { autoMerged, autoMergeFailed, stopped, reasons, rework } from '../lib/comments.mjs';
 import { count } from '../lib/usage.mjs';
 import { tempDir } from './fakes/tmp.mjs';
@@ -597,4 +599,14 @@ describe('gate calibration', () => {
       'gate stops (not clear enough): 3',
     ].join('\n'));
   });
+});
+
+test('run as a script with --current, it reads the remote of the folder npm was called from (INIT_CWD)', () => {
+  const folder = tempDir('factory-stats-init-cwd-');
+  execFileSync('git', ['init', '-q', folder]);
+  execFileSync('git', ['-C', folder, 'remote', 'add', 'origin', 'https://github.com/me/not-a-target.git']);
+  const script = fileURLToPath(new URL('../stats.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, '--current'], { encoding: 'utf8', cwd: dirname(script), env: { ...process.env, INIT_CWD: folder } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /this folder is not a target: https:\/\/github.com\/me\/not-a-target.git/);
 });

@@ -234,7 +234,9 @@ export async function runStats(argv, { factoryRoot, gh, remote = async () => '',
 
 async function main(argv) {
   const gh = await import('./lib/github.mjs');
-  const remote = async () => (await run('git', ['remote', 'get-url', 'origin'])).stdout.trim();
+  // `npm run stats` starts in the factory folder; npm keeps the folder it was called from in INIT_CWD.
+  const cwd = process.env.INIT_CWD ?? process.cwd();
+  const remote = async () => (await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim();
   const ok = await runStats(argv, { factoryRoot: dirname(fileURLToPath(import.meta.url)), gh, remote });
   if (!ok) process.exitCode = 1;
 }
