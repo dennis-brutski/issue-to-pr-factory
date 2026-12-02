@@ -2448,6 +2448,20 @@ describe('session usage', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  test('a .json file that is not a session log does not count in the agent use', async () => {
+    const gate = { confidence: 87, questions: [] }, work = { status: 'complete', summary: 'Changed undo.', detail: '' }, review = { verdict: 'clean', findings: [] };
+    const { d, opened, root } = setup([{ stdout: result(gate, 2, 0.1), r: ok(gate) }, { r: ok(work) }, { r: ok(review) }]);
+    try {
+      const logDir = d.ws.paths(7).logs;
+      mkdirSync(logDir, { recursive: true });
+      writeFileSync(join(logDir, 'checks-smoke.json'), `${result(work, 10, 0.25)}\n--- stderr ---\n\n`);
+      const r = await runItem(issue, 'implement', d, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      const last = opened[0].body.trimEnd().split('\n').at(-1);
+      assert.match(last, / · agent use so far: 1 session · 2 turns · ≈ \$0\.10 · session logs: /);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   const zero = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
 
   test('a local run logs no cost, and says when the server gave no token counts', async () => {
