@@ -57,7 +57,8 @@ function fakes(o = {}) {
     },
     runAgent: async (a) => { d.agentCalls.push(a); const r = queue.shift(); if (!r) throw new Error('unexpected agent call'); return r; },
     runChecks: async (dir, cfg, port) => { d.checkPort = port; d.checksRan = true; return o.checks ?? { ok: true, failed: null, output: '' }; },
-    gh: fakeGh({
+    // A full object, not fakeGh(): the typecheck then fails when a method the stages call is missing here.
+    gh: {
       addLabel: async (c, n, l) => { d.labelsAdded.push(`${n}:${l}`); },
       removeLabel: async (c, n, l) => { d.labelsRemoved.push(`${n}:${l}`); },
       comment: async (c, n, b) => { d.comments.push(b); },
@@ -69,7 +70,7 @@ function fakes(o = {}) {
       pullRequestSize: notFaked('pullRequestSize'),
       autoMerge: notFaked('autoMerge'),
       disableAutoMerge: notFaked('disableAutoMerge'),
-    }),
+    },
     // After an agent session the real workspace finds a planted config or .git link
     // before its next git command; here every worktree command after a session throws.
     ws: fakeWorkspace(guarded(() => d.agentCalls.length && (o.configChanged || o.gitLinkChanged), {
