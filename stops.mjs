@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chooseTargets } from './lib/settings.mjs';
+import { forEachTarget } from './lib/settings.mjs';
 import { inboxOf } from './lib/stops.mjs';
 import { run } from './lib/exec.mjs';
 
@@ -16,19 +16,12 @@ import { run } from './lib/exec.mjs';
  * The open stops of every target, one named target, or the current folder's target.
  * @param {string[]} argv `[]`, `[<target>]` or `['--current']`
  * @param {{ factoryRoot: string, gh: { listCandidates: Function }, remote: () => Promise<string> }} deps
- * @returns {Promise<{ ok: boolean, report: Report[] }>} ok is false when a target could not be read; its entry has `error`
+ * @returns {Promise<{ ok: boolean, report: Report[] }>} ok is false when a target could not be loaded or read; its entry has `error`
  * @throws when the target is unknown, or --current runs outside a target's folder
  */
 export async function runInbox(argv, { factoryRoot, gh, remote }) {
-  const configs = await chooseTargets(argv, { factoryRoot, remote });
-  let ok = true;
-  const report = [];
-  for (const cfg of configs) {
-    try {
-      report.push({ target: cfg.target, repo: cfg.repo, stops: inboxOf(await gh.listCandidates(cfg), cfg, existsSync) });
-    } catch (e) { ok = false; report.push({ target: cfg.target, error: e.message }); }
-  }
-  return { ok, report };
+  return forEachTarget(argv, { factoryRoot, remote },
+    async (cfg) => ({ target: cfg.target, repo: cfg.repo, stops: inboxOf(await gh.listCandidates(cfg), cfg, existsSync) }));
 }
 
 async function main(argv) {

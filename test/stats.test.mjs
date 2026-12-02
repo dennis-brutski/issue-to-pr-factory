@@ -2,8 +2,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { countPullRequests, stopLabel, groupStops, formatPullRequests, formatStops, paintStats, runStats, countAutoMerges, formatAutoMerges, groupAgentUse, formatAgentUse, agentUseSection, countReviewLoad, formatReviewLoad, countGate, formatGate } from '../stats.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import { join } from 'node:path';
 import { autoMerged, autoMergeFailed, stopped, reasons, rework } from '../lib/comments.mjs';
 import { count } from '../lib/usage.mjs';
 import { readSessions } from '../lib/sessions.mjs';
@@ -164,6 +166,29 @@ test('with a target only that target prints', async () => {
   assert.equal(ok, true);
   assert.match(out, /^me\/two\n/);
   assert.deepEqual([...new Set(gh.calls)], ['me/two']);
+});
+
+test('--current prints only the target of the folder\'s remote, with --since too', async () => {
+  const r = root({ one: 'me/one', two: 'me/two' });
+  const gh = fakeGh();
+  const lines = [];
+  const ok = await runStats(['--current', '--since', '2026-11-01'], { factoryRoot: r, gh, remote: async () => 'git@github.com:me/two.git', log: (s) => lines.push(s) });
+  assert.equal(ok, true);
+  assert.match(stripVTControlCharacters(lines.join('\n')), /^me\/two since 2026-11-01\n/);
+  assert.deepEqual([...new Set(gh.calls)], ['me/two']);
+});
+
+test('--current outside a target is an error', async () => {
+  const r = root({ one: 'me/one' });
+  await assert.rejects(runStats(['--current'], { factoryRoot: r, gh: fakeGh(), remote: async () => '', log: () => {} }),
+    /this folder is not a target/);
+});
+
+test('a named target that fails prints its line and reports failure', async () => {
+  const r = root({ one: 'me/one' });
+  const { ok, out } = await stats(r, ['one'], fakeGh(['me/one']));
+  assert.equal(ok, false);
+  assert.equal(out, 'one: could not read stats: gh cannot reach the repo');
 });
 
 test('a target prints its sections in order, one blank line apart', async () => {
@@ -632,4 +657,14 @@ describe('gate calibration', () => {
       '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
     ].join('\n'));
   });
+});
+
+test('run as a script with --current, it reads the remote of the folder npm was called from (INIT_CWD)', () => {
+  const folder = tempDir('factory-stats-init-cwd-');
+  execFileSync('git', ['init', '-q', folder]);
+  execFileSync('git', ['-C', folder, 'remote', 'add', 'origin', 'https://github.com/me/not-a-target.git']);
+  const script = fileURLToPath(new URL('../stats.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, '--current'], { encoding: 'utf8', cwd: dirname(script), env: { ...process.env, INIT_CWD: folder } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /this folder is not a target: https:\/\/github.com\/me\/not-a-target.git/);
 });

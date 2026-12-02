@@ -4,7 +4,7 @@
 // node ready.mjs [<target> | --current]
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chooseTargets } from './lib/settings.mjs';
+import { forEachTarget } from './lib/settings.mjs';
 import { readiness, sortReady } from './lib/ready.mjs';
 import { run } from './lib/exec.mjs';
 
@@ -28,17 +28,11 @@ async function reportOf(cfg, gh) {
  * each with its priority and effort; the ready ones in the order to build them (see sortReady).
  * @param {string[]} argv `[]`, `[<target>]` or `['--current']`
  * @param {{ factoryRoot: string, gh: { listOpenIssues: Function }, remote: () => Promise<string> }} deps
- * @returns {Promise<{ ok: boolean, report: Report[] }>} ok is false when a target could not be read; its entry has `error`
+ * @returns {Promise<{ ok: boolean, report: Report[] }>} ok is false when a target could not be loaded or read; its entry has `error`
  * @throws when the target is unknown, or --current runs outside a target's folder
  */
 export async function runReady(argv, { factoryRoot, gh, remote }) {
-  const configs = await chooseTargets(argv, { factoryRoot, remote });
-  let ok = true;
-  const report = [];
-  for (const cfg of configs) {
-    try { report.push(await reportOf(cfg, gh)); } catch (e) { ok = false; report.push({ target: cfg.target, error: e.message }); }
-  }
-  return { ok, report };
+  return forEachTarget(argv, { factoryRoot, remote }, (cfg) => reportOf(cfg, gh));
 }
 
 async function main(argv) {

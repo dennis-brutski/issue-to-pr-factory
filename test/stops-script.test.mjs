@@ -55,6 +55,14 @@ test('a named target reports only that one', async () => {
   assert.deepEqual(report.map((t) => t.target), ['two']);
 });
 
+test('a target file that cannot be loaded is reported as that target\'s error; the others still report', async () => {
+  const r = root({ one: 'me/one' });
+  writeFileSync(join(r, 'targets', 'broken.mjs'), 'export default { repo: "x/y" };\n');
+  const { ok, report } = await runInbox([], { factoryRoot: r, gh: fakeGh({ 'me/one': [] }), remote: remote('') });
+  assert.equal(ok, false);
+  assert.deepEqual(report, [{ target: 'broken', error: 'target broken: repo and baseBranch are required' }, { target: 'one', repo: 'me/one', stops: [] }]);
+});
+
 test('--current picks the target of the folder\'s remote', async () => {
   const r = root({ one: 'me/one', two: 'me/two' });
   const { report } = await runInbox(['--current'], { factoryRoot: r, gh: fakeGh({ 'me/two': [] }), remote: remote('https://github.com/me/two.git') });
