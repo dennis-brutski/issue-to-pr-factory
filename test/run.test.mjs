@@ -114,3 +114,61 @@ describe('run.verifyAndPush after a failed check', () => {
     assert.equal(o.checkRuns(), 2);
   });
 });
+
+// The item and worktree helpers: each wraps one gh or ws method with the run's target or worktree.
+describe('run helpers', () => {
+  // A run on pull request 7 of issue 3, whose gh and ws methods record their calls.
+  function recorded() {
+    const calls = [];
+    const rec = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
+    const gh = { comment: rec('comment'), addLabel: rec('addLabel'), removeLabel: rec('removeLabel'), setDraft: rec('setDraft'), updatePullRequestBody: rec('updatePullRequestBody') };
+    const ws = {
+      headInfo: rec('headInfo', { sha: 'abc' }), againstBase: rec('againstBase', { sha: 'base' }), mergeBase: rec('mergeBase', 'clean'),
+      mergeResolved: rec('mergeResolved', true), isClean: rec('isClean', true), abortMerge: rec('abortMerge'), keepLeftovers: rec('keepLeftovers', null),
+    };
+    const o = opened({ ...issue, number: 7, kind: 'pr', headRef: 'factory/issue-3' }, [], ws);
+    o.run.deps.gh = gh;
+    return { run: o.run, calls, logs: o.logs, cfg: o.run.deps.cfg };
+  }
+
+  test('say, label, unlabel, setDraft and updateBody act on the run\'s target', async () => {
+    const { run, calls, cfg } = recorded();
+    await run.say('hello');
+    await run.label('agent:done');
+    await run.unlabel('agent:review');
+    await run.setDraft();
+    await run.updateBody('new body');
+    assert.deepEqual(calls, [
+      ['comment', cfg, 7, 'hello'], ['addLabel', cfg, 7, 'agent:done'], ['removeLabel', cfg, 7, 'agent:review'],
+      ['setDraft', cfg, 7, true], ['updatePullRequestBody', cfg, 7, 'new body'],
+    ]);
+  });
+
+  test('tree asks the workspace about the run\'s worktree', async () => {
+    const { run, calls } = recorded();
+    run.dir = '/w/issue-3';
+    assert.deepEqual(await run.tree.head(), { sha: 'abc' });
+    assert.deepEqual(await run.tree.againstBase(), { sha: 'base' });
+    await run.tree.againstBase({ local: true });
+    assert.equal(await run.tree.mergeBase(), 'clean');
+    assert.equal(await run.tree.mergeResolved(), true);
+    assert.equal(await run.tree.isClean(), true);
+    await run.tree.abortMerge();
+    assert.equal(await run.tree.keepLeftovers(), null);
+    assert.deepEqual(calls, [
+      ['headInfo', '/w/issue-3'], ['againstBase', '/w/issue-3', undefined], ['againstBase', '/w/issue-3', { local: true }],
+      ['mergeBase', '/w/issue-3'], ['mergeResolved', '/w/issue-3'], ['isClean', '/w/issue-3'], ['abortMerge', '/w/issue-3'], ['keepLeftovers', '/w/issue-3'],
+    ]);
+  });
+
+  test('step logs a factory step for the issue', () => {
+    const { run, logs } = recorded();
+    run.step('push');
+    assert.deepEqual(logs, ['#3 factory step: push']);
+  });
+
+  test('park throws Park with the reason', () => {
+    const { run } = recorded();
+    assert.throws(() => run.park('needs you'), (e) => e instanceof Park && e.message === 'needs you');
+  });
+});
