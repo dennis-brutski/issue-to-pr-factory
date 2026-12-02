@@ -4,14 +4,14 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, reviewOutcome } from '../lib/stages.mjs';
+import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
-import { stopped, autoMerged, autoMergedOnPull } from '../lib/comments.mjs';
+import { stopped, autoMerged, autoMergedOnPull, reasons } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
 import { classify } from '../lib/eligibility.mjs';
 import factory from './fixtures/factory-target.mjs';
@@ -2861,6 +2861,53 @@ test('a missing or unknown difficulty gets model', () => {
 test('without simpleModel every issue gets model', () => {
   for (const simpleModel of [undefined, null, ''])
     assert.equal(implementModel(simple, { ...cfg, simpleModel }, { lastStop: '' }), 'opus');
+});
+
+// Whether the gate's answer lets a run go on, and with which model the first draft is written.
+describe('gateDecision', () => {
+  const gcfg = { ...cfg, confidenceThreshold: 70 };
+  const clear = { ...simple, contradictions: [], missing: [], scores: { clarity: 3, size: 3, checkable: 3 } };
+
+  test('a confidence under the threshold stops with the not-clear reason', () => {
+    const d = gateDecision({ ...clear, confidence: 60, questions: ['Which file?'] }, gcfg, { lastStop: '' });
+    assert.deepEqual(d, { go: false, reason: reasons.notClear(60, 70, '- Which file?', '', '', clear.scores, false) });
+  });
+
+  test('a contradiction stops whatever the confidence', () => {
+    const d = gateDecision({ ...clear, contradictions: ['A says x, B says y'], missing: ['the limit'] }, gcfg, { lastStop: '' });
+    assert.equal(d.go, false);
+    assert.equal(d.reason, reasons.notClear(90, 70, '- (none given)', '- A says x, B says y', '- the limit', clear.scores, false));
+  });
+
+  test('a score of 1 stops whatever the confidence', () => {
+    for (const key of ['clarity', 'size', 'checkable']) {
+      const scores = { ...clear.scores, [key]: 1 };
+      const d = gateDecision({ ...clear, scores }, gcfg, { lastStop: '' });
+      assert.deepEqual(d, { go: false, reason: reasons.notClear(90, 70, '- (none given)', '', '', scores, false) });
+    }
+  });
+
+  test('coded questions stop with the coded answer line', () => {
+    const questions = [{ question: 'Which file?', options: ['a.mjs', 'b.mjs'], recommended: 0 }];
+    const d = gateDecision({ ...clear, confidence: 50, questions }, gcfg, { lastStop: '' });
+    assert.equal(d.go, false);
+    assert.match(d.reason, /Answer in a comment, for example `1a`/);
+  });
+
+  test('an older gate answer without lists or scores goes on when confident', () => {
+    assert.deepEqual(gateDecision({ confidence: 90, questions: [] }, gcfg, { lastStop: '' }), { go: true, model: 'opus' });
+    assert.equal(gateDecision({ confidence: 50, questions: [] }, gcfg, { lastStop: '' }).go, false);
+  });
+
+  test('a clear simple answer goes on with simpleModel', () => {
+    assert.deepEqual(gateDecision(clear, gcfg, { lastStop: '' }), { go: true, model: 'sonnet' });
+    assert.deepEqual(gateDecision(clear, gcfg), { go: true, model: 'sonnet' });
+  });
+
+  test('a clear answer goes on with model after a stop or when not simple', () => {
+    assert.deepEqual(gateDecision(clear, gcfg, { lastStop: 'The implement step failed: timeout' }), { go: true, model: 'opus' });
+    assert.deepEqual(gateDecision({ ...clear, difficulty: 'normal' }, gcfg, { lastStop: '' }), { go: true, model: 'opus' });
+  });
 });
 
 // Checks kept outside the agents' reach: the factory runs them, agents never read them.
