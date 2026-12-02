@@ -13,4 +13,4 @@ Report it privately: on GitHub, open the **Security** tab and choose **Report a 
 
 ## Known limits
 
-What the factory does not protect against is listed in the README under *Confinement*, in "What stays outside".
+What the factory does not protect against is listed in [`docs/confinement.md`](docs/confinement.md), under *⚠ Risks you accept*.
