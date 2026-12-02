@@ -369,7 +369,9 @@ describe('failed CI under auto-merge', () => {
       assert.deepEqual(d.started, []);
       assert.deepEqual(d.calls.map((c) => c.slice(0, 2)), [['addLabel', 10], ['disableAutoMerge', 10], ['comment', 10]]);
     });
-  for (const [failure, o] of [['the label cannot be added', { labelFails: true }], ['auto-merge cannot be turned off', { disableFails: true }]]) {
+  /** @type {[string, { disableFails?: boolean, labelFails?: boolean }][]} */
+  const parkFailures = [['the label cannot be added', { labelFails: true }], ['auto-merge cannot be turned off', { disableFails: true }]];
+  for (const [failure, o] of parkFailures) {
     test(`when ${failure}, a failed CI pull request that also conflicts is not run on the same poll`, async () => {
       const d = fakes([pull({ mergeable: 'CONFLICTING' })], o);
       const running = new Map();
