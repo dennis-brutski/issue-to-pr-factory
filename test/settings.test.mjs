@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../config.mjs';
-import { loadSettings, cloneUrl, parseFactoryArgs, targetNames, repoOfRemote, chooseTargets } from '../lib/settings.mjs';
+import { loadSettings, cloneUrl, parseFactoryArgs, targetNames, repoOfRemote, forEachTarget } from '../lib/settings.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const tmp = () => tempDir('factory-settings-');
@@ -194,26 +194,57 @@ test('repoOfRemote of anything else is null', () => {
   for (const url of ['/tmp/x', '', 'https://gitlab.com/me/repo.git']) assert.equal(repoOfRemote(url), null, url);
 });
 
-describe('chooseTargets', () => {
+describe('forEachTarget', () => {
   const two = () => root({ one: target({ repo: 'me/one' }), two: target({ repo: 'me/two' }) });
   const remote = (url) => async () => url;
+  const repoOf = async (cfg) => ({ target: cfg.target, repo: cfg.repo });
   test('no argument: every target, in name order', async () => {
-    const cfgs = await chooseTargets([], { factoryRoot: two(), remote: remote('') });
-    assert.deepEqual(cfgs.map((c) => c.target), ['one', 'two']);
+    const { ok, report } = await forEachTarget([], { factoryRoot: two(), remote: remote('') }, repoOf);
+    assert.equal(ok, true);
+    assert.deepEqual(report, [{ target: 'one', repo: 'me/one' }, { target: 'two', repo: 'me/two' }]);
   });
   test('a name: only that target', async () => {
-    const cfgs = await chooseTargets(['two'], { factoryRoot: two(), remote: remote('') });
-    assert.deepEqual(cfgs.map((c) => c.target), ['two']);
+    const { report } = await forEachTarget(['two'], { factoryRoot: two(), remote: remote('') }, repoOf);
+    assert.deepEqual(report, [{ target: 'two', repo: 'me/two' }]);
   });
   test('an unknown name is refused', async () => {
-    await assert.rejects(chooseTargets(['three'], { factoryRoot: two(), remote: remote('') }), /unknown target "three"/);
+    await assert.rejects(forEachTarget(['three'], { factoryRoot: two(), remote: remote('') }, repoOf), /unknown target "three"/);
   });
   test('--current: the target of the remote, whatever its case', async () => {
-    const cfgs = await chooseTargets(['--current'], { factoryRoot: two(), remote: remote('git@github.com:Me/Two.git') });
-    assert.deepEqual(cfgs.map((c) => c.target), ['two']);
+    const { report } = await forEachTarget(['--current'], { factoryRoot: two(), remote: remote('git@github.com:Me/Two.git') }, repoOf);
+    assert.deepEqual(report, [{ target: 'two', repo: 'me/two' }]);
   });
   test('--current outside a target says so', async () => {
-    await assert.rejects(chooseTargets(['--current'], { factoryRoot: two(), remote: remote('') }),
+    await assert.rejects(forEachTarget(['--current'], { factoryRoot: two(), remote: remote('') }, repoOf),
       /this folder is not a target: \(no origin remote\)/);
+  });
+  test('the remote is asked only for --current', async () => {
+    let asked = false;
+    await forEachTarget([], { factoryRoot: two(), remote: async () => { asked = true; return ''; } }, repoOf);
+    assert.equal(asked, false);
+  });
+  test('a target whose report fails is recorded with its error; the others still report', async () => {
+    const failOne = async (cfg) => { if (cfg.target === 'one') throw new Error('gh cannot reach the repo'); return repoOf(cfg); };
+    const { ok, report } = await forEachTarget([], { factoryRoot: two(), remote: remote('') }, failOne);
+    assert.equal(ok, false);
+    assert.deepEqual(report, [{ target: 'one', error: 'gh cannot reach the repo' }, { target: 'two', repo: 'me/two' }]);
+  });
+  test('a target file that cannot be loaded is that target\'s error; the others still report', async () => {
+    const r = root({ broken: 'export default { repo: "x/y" };\n', one: target({ repo: 'me/one' }) });
+    const { ok, report } = await forEachTarget([], { factoryRoot: r, remote: remote('') }, repoOf);
+    assert.equal(ok, false);
+    assert.deepEqual(report, [{ target: 'broken', error: 'target broken: repo and baseBranch are required' }, { target: 'one', repo: 'me/one' }]);
+  });
+  test('a named target file that cannot be loaded is that target\'s error', async () => {
+    const r = root({ broken: 'export default { repo: "x/y" };\n' });
+    const { ok, report } = await forEachTarget(['broken'], { factoryRoot: r, remote: remote('') }, repoOf);
+    assert.equal(ok, false);
+    assert.deepEqual(report, [{ target: 'broken', error: 'target broken: repo and baseBranch are required' }]);
+  });
+  test('--current finds its target past one that cannot be loaded', async () => {
+    const r = root({ broken: 'export default { repo: "x/y" };\n', two: target({ repo: 'me/two' }) });
+    const { ok, report } = await forEachTarget(['--current'], { factoryRoot: r, remote: remote('https://github.com/me/two.git') }, repoOf);
+    assert.equal(ok, true);
+    assert.deepEqual(report, [{ target: 'two', repo: 'me/two' }]);
   });
 });
