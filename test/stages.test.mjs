@@ -144,6 +144,19 @@ test('each session is started with its session type', async () => {
   await runItem(issue, 'implement', d.deps, 4201);
   assert.deepEqual(d.agentCalls.map((a) => a.session), ['gate', 'implement', 'review', 'fix', 'review']);
 });
+// The gate judges the issue's claims against the base commit, not a branch that may hold earlier work.
+test('the gate gets baseSha from againstBase, and the review gets the same commit', async () => {
+  const d = fakes({ agent: [gate(90), work(), review()] });
+  const view = d.deps.ws.againstBase, first = 'a'.repeat(40), later = 'f'.repeat(40);
+  // Read before any session: the base the gate is given. Read after one: a later base the review must not get.
+  d.deps.ws.againstBase = async (dir, opts) => ({ ...(await view(dir, opts)), sha: d.agentCalls.length ? later : first });
+  await runItem(issue, 'implement', d.deps, 4201);
+  const [g, , r] = d.agentCalls;
+  assert.equal(g.session, 'gate');
+  assert.ok(g.prompt.includes(first), 'the gate prompt names the base commit');
+  assert.equal(r.session, 'review');
+  assert.ok(r.prompt.includes(first) && !r.prompt.includes(later), 'the review uses the same commit');
+});
 test('a failed fix session parks', async () => {
   const d = fakes({ agent: [gate(90), work(), review(['x']), work('incomplete', 'cannot reproduce')] });
   const r = await runItem(issue, 'implement', d.deps, 4201);
@@ -434,11 +447,11 @@ test('files still uncommitted after the leftovers are removed park', async () =>
 test('renderPrompt throws on a missing variable', () =>
   assert.throws(() => renderPrompt('gate', { number: 1 }), /missing/i));
 test('renderPrompt fills variables and the shared rules', () => {
-  const p = renderPrompt('gate', { number: 7, branch: 'factory/issue-7', title: 'T', body: 'B', comments: 'C' });
+  const p = renderPrompt('gate', { number: 7, branch: 'factory/issue-7', title: 'T', body: 'B', comments: 'C', baseSha: 'b'.repeat(40) });
   assert.match(p, /issue #7/); assert.match(p, /factory\/issue-7/); assert.ok(!p.includes('{{'));
 });
 test('text from the issue cannot inject template variables', () => {
-  const p = renderPrompt('gate', { number: 7, branch: 'b', title: 'T', body: 'see {{rules}} and {{nope}}', comments: '' });
+  const p = renderPrompt('gate', { number: 7, branch: 'b', title: 'T', body: 'see {{rules}} and {{nope}}', comments: '', baseSha: 'b'.repeat(40) });
   assert.ok(p.includes('see {{rules}} and {{nope}}'));
 });
 test('schemas require every field', () => {
