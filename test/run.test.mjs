@@ -72,15 +72,18 @@ describe('run.verifyAndPush after a failed check', () => {
   // A run whose checks answer in turn from `results`, and whose head moves after the first session when `commits`.
   function checked(results, sessions, { commits = true } = {}) {
     let sha = 'abc', checkRuns = 0;
+    const pushes = [];
     const o = opened(issue, sessions, {
       headInfo: async () => ({ sha }),
       preparePush: async () => ({ sha, reattached: false }),
+      push: async (dir, branch, head) => { pushes.push([dir, branch, head]); },
     });
     o.run.deps.runChecks = async (_dir, _cfg, _port, gitDir) => { checkRuns++; o.gitDirs.push(gitDir); return results.shift(); };
     const agent = o.run.deps.runAgent;
     o.run.deps.runAgent = async (a) => { const r = await agent(a); if (commits && a.session === 'fix') sha = 'def'; return r; };
     o.gitDirs = [];
     o.checkRuns = () => checkRuns;
+    o.pushes = pushes;
     return o;
   }
 
@@ -93,6 +96,7 @@ describe('run.verifyAndPush after a failed check', () => {
     assert.equal(o.checkRuns(), 2);
     assert.deepEqual(o.gitDirs, [o.run.gitDir, o.run.gitDir]);
     assert.equal(o.run.gitDir, join(o.run.p.clone, '.git'));
+    assert.deepEqual(o.pushes, [[o.run.dir, o.run.p.branch, 'def']]);
   });
 
   test('a second failure parks', async () => {
