@@ -1825,6 +1825,15 @@ describe('implement model', () => {
     assert.ok(required.includes('contradictions') && required.includes('missing'));
   });
 
+  test('the gate checks the issue\'s claims, each with a verdict and evidence', () => {
+    const { properties, required } = schemas.gate;
+    assert.deepEqual(properties.claims, { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['claim', 'verdict', 'evidence'],
+      properties: { claim: { type: 'string' }, verdict: { type: 'string', enum: ['holds', 'wrong', 'unclear'] }, evidence: { type: 'string' } },
+    } });
+    assert.ok(required.includes('claims'));
+  });
+
   test('the gate scores clarity, size and checkable, each 1 to 3', () => {
     const { properties, required } = schemas.gate;
     const score = { type: 'integer', minimum: 1, maximum: 3 };
@@ -2876,6 +2885,21 @@ describe('gateDecision', () => {
     const d = gateDecision({ ...clear, contradictions: ['A says x, B says y'], missing: ['the limit'] }, gcfg, { lastStop: '' });
     assert.equal(d.go, false);
     assert.equal(d.reason, reasons.notClear(90, 70, '- (none given)', '- A says x, B says y', '- the limit', clear.scores, false));
+  });
+
+  test('a wrong claim stops whatever the confidence, and the stop lists it with its evidence', () => {
+    const claims = [
+      { claim: 'look.mjs drops lines without an icon', verdict: 'wrong', evidence: 'lib/look.mjs:12 keeps them' },
+      { claim: 'the list is sorted', verdict: 'holds', evidence: 'lib/look.mjs:20' },
+    ];
+    const d = gateDecision({ ...clear, confidence: 95, claims }, gcfg, { lastStop: '' });
+    assert.deepEqual(d, { go: false, reason: reasons.notClear(95, 70, '- (none given)', '', '', clear.scores, false,
+      '- look.mjs drops lines without an icon: lib/look.mjs:12 keeps them') });
+  });
+
+  test('unclear claims alone do not stop the run', () => {
+    const claims = [{ claim: 'the cache is never cleared', verdict: 'unclear', evidence: 'cleared somewhere at runtime?' }];
+    assert.deepEqual(gateDecision({ ...clear, claims }, gcfg, { lastStop: '' }), { go: true, model: 'sonnet' });
   });
 
   test('a score of 1 stops whatever the confidence', () => {

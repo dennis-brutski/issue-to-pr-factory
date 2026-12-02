@@ -297,6 +297,12 @@ const SAMPLES = {
   mergeDraft: ['- package.json'],
 };
 
+test('notClear lists the claims the code does not support after the contradictions', () => {
+  const body = reasons.notClear(95, 70, '- Which?', '- A says x, B says y', '', null, false, '- a.mjs drops lines: a.mjs:3 keeps them');
+  assert.match(body, /\n\nContradictions:\n\n- A says x, B says y\n\nClaims the code does not support:\n\n- a\.mjs drops lines: a\.mjs:3 keeps them\n\nQuestions:\n\n- Which\?/);
+  assert.doesNotMatch(reasons.notClear(95, 70, '- Which?'), /Claims the code/);
+});
+
 test('notClear shows the three scores in its first line when the gate gave them', () => {
   const first = (body) => body.split('\n')[0];
   assert.equal(first(reasons.notClear(55, 70, '- Which?', '', '', { clarity: 2, size: 3, checkable: 1 })),
