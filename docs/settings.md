@@ -1,0 +1,22 @@
+[← Back to the README](../README.md)
+
+## Settings you change
+`config.mjs` holds the shared defaults. Change them in `local.mjs` (for every target) or in a target file (for one).
+
+| Key | Default | What |
+|---|---|---|
+| `maxParallel` | 2 | runs at a time |
+| `maxParallelChecks` | 1 | check runs at a time across those runs (the checks, held-out checks and `testFiles` on the base); the others wait, logged as `#n waits for a free check slot`. Its default is in `lib/settings.mjs` |
+| `confidenceThreshold` | 70 | the gate score an issue needs before it is built |
+| `maxTurns` | 150 | turns per agent session, unless `turns` sets one for its type |
+| `turns` | `{ gate: 30, review: 60, explore: 80, implement: 80 }` | turns per session type; fix, rework and merge get `maxTurns` |
+| `commandMaxMin` | 20 | the longest time limit an agent may ask for on one command (Claude Code's `BASH_MAX_TIMEOUT_MS`); a command over it is ended and the agent is told it timed out. A target with slow tests (Playwright) can raise it |
+| `sessionIdleMin` | 25 | minutes without a new step before a session is stopped as stuck. Must be above `commandMaxMin`, since a running command shows no new step; the factory refuses to start otherwise |
+| `sessionTimeoutMin` | 120 | minutes per agent session in all, for one that keeps stepping without end |
+| `checkTimeoutMin` | 15 | minutes per setup or check command |
+| `model` | `opus` | every session except the gate and the first draft of simple issues |
+| `gateModel` | `sonnet` | the gate (it only reads and scores); unset, the gate uses `model` |
+| `simpleModel` | `sonnet` | the first draft of `simple` issues; unset, `model` |
+| `pollSec` | 300 | seconds between polls |
+| `autoMerge` | off | experimental; see [*How a run works*](how-a-run-works.md) |
+| `maxBudgetUsd` | `null` | what one agent session may spend, by Claude Code's own estimate; `null` means no cap |

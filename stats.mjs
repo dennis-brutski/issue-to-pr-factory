@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // How the factory is doing: node stats.mjs [<target>] [--since YYYY-MM-DD]; no target means all of them.
 // Read only: it changes nothing on GitHub.
-import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { issueOfBranch, issueOfWorktree } from './lib/names.mjs';
-import { addUp, count, usageOf } from './lib/usage.mjs';
+import { issueOfBranch } from './lib/names.mjs';
+import { addUp, count } from './lib/usage.mjs';
+import { readSessions } from './lib/sessions.mjs';
 import { loadSettings, targetNames } from './lib/settings.mjs';
 import { autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/comments.mjs';
 import { same } from './lib/text.mjs';
@@ -160,28 +160,6 @@ export function formatAgentUse(g, since = null) {
     `  stopped early: ${early.join(' · ') || 'none'}`,
     `  tool calls refused: ${g.denials}`,
   ].join('\n');
-}
-
-// Session logs are <logs>/issue-<n>/<ms>-<seq>-<session>.json; other files are left out.
-const LOG = /^(\d+)-\d+-(.+)\.json$/;
-
-// Every session log under the logs folder, or null when there is no such folder.
-export function readSessions(logs) {
-  let dirs;
-  try { dirs = readdirSync(logs, { withFileTypes: true }); } catch { return null; }
-  const sessions = [];
-  for (const d of dirs) {
-    const issue = issueOfWorktree(d.name);
-    if (!d.isDirectory() || issue === null) continue;
-    for (const f of readdirSync(join(logs, d.name))) {
-      const m = LOG.exec(f);
-      if (!m) continue;
-      let text = '';
-      try { text = readFileSync(join(logs, d.name, f), 'utf8'); } catch { /* unreadable */ }
-      sessions.push({ issue, stage: m[2], at: Number(m[1]), usage: usageOf(text) });
-    }
-  }
-  return sessions;
 }
 
 export function agentUseSection(logs, since = null) {

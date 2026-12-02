@@ -110,6 +110,8 @@ test('local.mjs holds your own settings: over the defaults, under the target', a
   const cfg = await loadSettings('one', { factoryRoot: r });
   assert.deepEqual([cfg.owner, cfg.ownerName, cfg.pollSec, cfg.maxParallel], ['alex', 'Alex', 60, 1]);
 });
+test('the missing-owner error points to Getting started in the README', async () =>
+  assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, null) }), /see "Getting started" in the README/));
 test('without an owner in local.mjs or the target the factory does not start', async () => {
   await assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, null) }), /owner is not set.*local\.mjs/);
   const cfg = await loadSettings('one', { factoryRoot: root({ one: target({ owner: 'sam' }) }, null) });
