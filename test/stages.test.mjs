@@ -18,6 +18,7 @@ import factory from './fixtures/factory-target.mjs';
 import { agentSettings } from '../lib/agent.mjs';
 import { parse } from '../lib/pr-body.mjs';
 import { tempDir } from './fakes/tmp.mjs';
+import { fakeGh, notFaked } from './fakes/gh.mjs';
 /** @import { Deps } from '../lib/stages.mjs' */
 
 // Wraps the fake's worktree commands: when broken() is true they throw message(), as the real checks do.
@@ -46,7 +47,8 @@ function fakes(o = {}) {
   const d = { installs: [], agentCalls: [], comments: [], labelsAdded: [], labelsRemoved: [], pushed: [], opened: [], drafts: [], bodies: [], worktrees: [] };
   const head = () => (o.noNewCommits ? 'abc' : `abc${d.agentCalls.filter((a) => !a.readOnly).length}`);
   const queue = [...(o.agent ?? [])];
-  d.deps = {
+  /** @type {Deps} */
+  const deps = {
     cfg: { ...config, ...scorePad }, root: '/f', log: () => {},
     runSetup: async (dir, cfg, port, gitDir) => {
       d.installs.push({ cmd: cfg.setup.map(([c, a]) => [c, ...a].join(' ')).join(' && '), cwd: dir, agentCallsSoFar: d.agentCalls.length, gitDir });
@@ -55,6 +57,7 @@ function fakes(o = {}) {
     },
     runAgent: async (a) => { d.agentCalls.push(a); const r = queue.shift(); if (!r) throw new Error('unexpected agent call'); return r; },
     runChecks: async (dir, cfg, port) => { d.checkPort = port; d.checksRan = true; return o.checks ?? { ok: true, failed: null, output: '' }; },
+    // A full object, not fakeGh(): the typecheck then fails when a method the stages call is missing here.
     gh: {
       addLabel: async (c, n, l) => { d.labelsAdded.push(`${n}:${l}`); },
       removeLabel: async (c, n, l) => { d.labelsRemoved.push(`${n}:${l}`); },
@@ -63,6 +66,10 @@ function fakes(o = {}) {
       openPullRequest: async (c, a) => { d.opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
       setDraft: async (c, n, v) => { d.drafts.push(v); },
       updatePullRequestBody: async (c, n, b) => { d.bodies.push(b); },
+      pullRequestBody: notFaked('pullRequestBody'),
+      pullRequestSize: notFaked('pullRequestSize'),
+      autoMerge: notFaked('autoMerge'),
+      disableAutoMerge: notFaked('disableAutoMerge'),
     },
     // After an agent session the real workspace finds a planted config or .git link
     // before its next git command; here every worktree command after a session throws.
@@ -84,6 +91,7 @@ function fakes(o = {}) {
         : !(o.clean ?? true) ? { refused: 'uncommitted', branch: 'factory/issue-1' } : { sha: head(), reattached: false }),
     }, () => (o.configChanged ? "the clone's git config at /f/repo was changed: credential.helper" : "the worktree's .git link at /f/worktrees/issue-1 was changed"))),
   };
+  d.deps = deps;
   return d;
 }
 
@@ -1084,7 +1092,7 @@ describe('automerge', () => {
         return queue.shift() ?? { ok: false, reason: 'no more scripted sessions' };
       },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async (c, n, l) => { labels.push(l); }, removeLabel: async () => {},
         comment: async (c, n, body) => { comments.push(body); posted.push([n, body]); },
         findPullRequest: async () => existing,
@@ -1092,7 +1100,7 @@ describe('automerge', () => {
         setDraft: async () => {}, updatePullRequestBody: async () => {},
         pullRequestSize: async (c, n) => { calls.push(['size', n]); return size; },
         autoMerge: async (c, n) => { calls.push(['merge', n]); if (mergeFails) throw new Error(mergeFails); },
-      },
+      }),
       ws: fakeWorkspace({
         headInfo: async () => ({ sha: `abc${commits}` }),
         againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: protectedChange ? 'package.json' : 'src/state.js' }] }),
@@ -1354,13 +1362,13 @@ describe('merge session', () => {
         return ok({ status: 'complete', summary: 'Merged.', detail: 'Could not decide.' });
       },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {},
         comment: async (c, n, b) => { d.comments.push(b); },
         findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: false }),
         mergeBase: async () => { d.events.push('mergeBase'); return merge; },
@@ -1436,13 +1444,13 @@ describe('base branch merge', () => {
       runSetup: async () => { d.events.push('setup'); return { ok: true, failed: null, output: '' }; },
       runAgent: async (a) => { d.events.push('agent'); return queue.shift(); },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {},
         comment: async (c, n, b) => { d.comments.push(b); },
         findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: false }),
         mergeBase: async (dir) => { d.events.push(`mergeBase ${dir}`); return merge; },
@@ -1504,12 +1512,12 @@ describe('owner comments in prompts', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { calls.push(a); const r = queue.shift(); if (!r) throw new Error('unexpected agent call'); return r; },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         headInfo: async () => ({ sha: `abc${calls.filter((a) => !a.readOnly).length}` }),
         againstBase: async () => fakeView({ messages: async () => ['Fix undo on empty ledger'] }),
@@ -1550,11 +1558,11 @@ describe('detached HEAD', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => { const r = queue.shift(); if (!queue.length) onBranch = false; return r; },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {}, findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         // As the real one: only a detached HEAD on top of the branch is moved.
         preparePush: async (dir, branch) => {
@@ -1612,12 +1620,12 @@ describe('draft stops', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { if (!a.readOnly) sessions++; return queue.shift(); },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async (c, n, body) => { comments.push(body); },
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: `abc${sessions}` }),
@@ -1733,12 +1741,12 @@ describe('gate model', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { seen.push(a.cfg.model); if (!a.readOnly) sessions++; return queue.shift(); },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: `abc${sessions}` }),
@@ -1800,12 +1808,12 @@ describe('implement model', () => {
         return queue.shift();
       },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: `abc${sessions}` }),
@@ -1909,11 +1917,11 @@ describe('leftovers', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => { const r = queue.shift(); if (!queue.length) sessionsDone = true; return r; },
       runChecks: async () => { order.push('checks'); return { ok: true, failed: null, output: '' }; },
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {}, findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         isClean: async () => { if (sessionsDone) order.push('clean?'); return true; }, // the review's read-only check
         preparePush: async () => { if (sessionsDone) order.push('leftovers, clean?'); return { sha: 'abc', reattached: false }; },
@@ -1943,12 +1951,12 @@ describe('provenance', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { if (!a.readOnly) sessions++; return queue.shift(); },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: `abc${sessions}` }),
@@ -2005,12 +2013,12 @@ describe('park and pull request text', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { if (!a.readOnly) sessions++; return queue.shift(); },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async (c, n, body) => { comments.push(body); },
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: `abc${sessions}` }),
@@ -2259,11 +2267,11 @@ describe('skipped tests', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => queue.shift() ?? (() => { throw new Error('unexpected agent call'); })(),
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {}, findPullRequest: async () => null,
         openPullRequest: async (cfg, pr) => { opened.push(pr); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         againstBase: async () => fakeView({
           changes: async () => [{ status: 'A', path: 'test/undo.test.js' }],
@@ -2395,12 +2403,12 @@ describe('session usage', () => {
         return s.r;
       },
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({}, root),
     };
     return { d, logs, opened, root };
@@ -2565,12 +2573,12 @@ describe('warning lines', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => queue.shift(),
       runChecks: async () => ({ ok: true, failed: null, output: '' }),
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {},
         findPullRequest: async () => null,
         openPullRequest: async (c, a) => { opened.push(a); return { number: 50, url: 'https://github.com/x/y/pull/50' }; },
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: `/f/worktrees/issue-${n}`, created: true }),
         headInfo: async () => ({ sha: 'abc' }),
@@ -2654,13 +2662,13 @@ describe('last stop reason', () => {
         return r;
       },
       runChecks: async () => d.o.checks ?? { ok: true, failed: null, output: '' },
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {},
         comment: async (c, n, b) => { d.comments.push(b); d.posted.push({ author: 'dennis-brutski', body: b, at: T2 }); },
         findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: join(root, 'worktrees', `issue-${n}`), created: true }),
         headInfo: async () => { if (d.o.crash) { d.o.crash = false; throw new Error('disk on fire'); } return { sha: `abc${commits}` }; },
@@ -2839,13 +2847,13 @@ describe('last stop after a base merge', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async (a) => { calls.push(a); const r = agent.shift(); if (!r) throw new Error('unexpected agent call'); return r; },
       runChecks: async () => checks,
-      gh: {
+      gh: fakeGh({
         addLabel: async () => {}, removeLabel: async () => {},
         comment: async (c, n, body) => { posted.push({ author: 'dennis-brutski', body, at: T2 }); },
         findPullRequest: async () => null,
         openPullRequest: async () => ({ number: 50, url: 'https://github.com/x/y/pull/50' }),
         setDraft: async () => {}, updatePullRequestBody: async () => {},
-      },
+      }),
       ws: fakeWorkspace({
         ensureWorktree: async (n) => ({ dir: join(root, 'worktrees', `issue-${n}`), created: false }),
         headInfo: async () => ({ sha: `abc-${head}` }),
@@ -3074,7 +3082,7 @@ describe('held-out checks', () => {
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => queue.shift(),
       runChecks: async () => ({ ok: false, failed: 'sh /h/check.sh', output: 'SECRET-ASSERTION', heldOut: true }),
-      gh: { addLabel: async () => {}, removeLabel: async () => {}, comment: async (c, n, b) => { comments.push(b); }, findPullRequest: async () => null },
+      gh: fakeGh({ addLabel: async () => {}, removeLabel: async () => {}, comment: async (c, n, b) => { comments.push(b); }, findPullRequest: async () => null }),
       ws: fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: 'src/a.js' }] }) }),
     };
     const issue = { number: 1, kind: 'issue', title: 'T', body: 'B', author: 'dennis-brutski', bodyEditedAt: null, labels: ['agent:implement'],
@@ -3316,7 +3324,7 @@ describe('live steps and stopping by hand', () => {
       assert.deepEqual([...runs.keys()].sort(), [1, 2]);
       events.length = 0;
       const comments = [];
-      await parkRunning({ ...one.deps, gh: { ...one.deps.gh, comment: async (c, n, b) => { events.push(`${n}:comment`); comments.push(b); } } }, fatal);
+      await parkRunning({ ...one.deps, gh: fakeGh({ ...one.deps.gh, comment: async (c, n, b) => { events.push(`${n}:comment`); comments.push(b); } }) }, fatal);
       for (const n of [1, 2]) {
         const mine = events.filter((e) => e.startsWith(`${n}:`));
         assert.deepEqual(mine, [`${n}:agent:needs-human`, `${n}:comment`]);
