@@ -45,7 +45,7 @@ const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim()
 // stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs. halted: after a fatal error, runs start no more sessions.
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
 const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, runs, checkSlots: slots(cfg.maxParallelChecks),
-  downloadImage: (link) => downloadImage(link),
+  downloadImage,
   planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping, halted: () => fatal };
 
 let release;
