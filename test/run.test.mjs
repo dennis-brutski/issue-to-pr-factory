@@ -8,6 +8,7 @@ import { openRun, Park, UsageLimit } from '../lib/run.mjs';
 import { schemas } from '../lib/prompts.mjs';
 import { stopped, reasons, gateQuestions } from '../lib/comments.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
+import { fakeGh } from './fakes/gh.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
@@ -22,7 +23,7 @@ function opened(item, sessions, ws = {}) {
   const root = tempDir('run-'), calls = [], logs = [];
   const deps = {
     cfg: { ...config, ...scorePad }, log: (m) => logs.push(m),
-    gh: {}, runSetup: async () => ({ ok: true }), runChecks: async () => ({ ok: true }),
+    gh: fakeGh(), runSetup: async () => ({ ok: true }), runChecks: async () => ({ ok: true }),
     ws: fakeWorkspace(ws, root),
     runAgent: async (a) => {
       calls.push(a);
@@ -121,7 +122,7 @@ describe('run helpers', () => {
   function recorded() {
     const calls = [];
     const rec = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
-    const gh = { comment: rec('comment'), addLabel: rec('addLabel'), removeLabel: rec('removeLabel'), setDraft: rec('setDraft'), updatePullRequestBody: rec('updatePullRequestBody') };
+    const gh = fakeGh({ comment: rec('comment'), addLabel: rec('addLabel'), removeLabel: rec('removeLabel'), setDraft: rec('setDraft'), updatePullRequestBody: rec('updatePullRequestBody') });
     const ws = {
       headInfo: rec('headInfo', { sha: 'abc' }), againstBase: rec('againstBase', { sha: 'base' }), mergeBase: rec('mergeBase', 'clean'),
       mergeResolved: rec('mergeResolved', true), isClean: rec('isClean', true), abortMerge: rec('abortMerge'), keepLeftovers: rec('keepLeftovers', null),
@@ -171,4 +172,14 @@ describe('run helpers', () => {
     const { run } = recorded();
     assert.throws(() => run.park('needs you'), (e) => e instanceof Park && e.message === 'needs you');
   });
+});
+
+test('a run gives its stages gh, cfg, log, the branch and the log folder as plain fields', () => {
+  const { run, logs } = opened(issue, []);
+  assert.equal(run.gh, run.deps.gh);
+  assert.equal(run.cfg, run.deps.cfg);
+  assert.equal(run.branch, 'factory/issue-1');
+  assert.equal(run.logs, run.p.logs);
+  run.log('hello');
+  assert.deepEqual(logs, ['hello']);
 });
