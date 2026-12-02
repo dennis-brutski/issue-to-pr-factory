@@ -50,15 +50,15 @@ test('a poll during the wait names the usage limit and its reset time, not label
     const n = w.issue({ labels: ['agent:implement'] });
     const resetsAt = Math.ceil(Date.now() / 1000) + 3600;
     const reset = new Date(resetsAt * 1000);
-    const pad = (x) => String(x).padStart(2, '0');
-    const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const hhmm = `${pad(reset.getHours())}:${pad(reset.getMinutes())}`;
-    // A reset an hour ahead falls on the next day after 23:00; then the line names the date too.
-    const until = day(reset) === day(new Date()) ? hhmm : `${day(reset)} ${hhmm}`;
+    const pad = (v) => String(v).padStart(2, '0');
+    const today = new Date();
+    const sameDay = reset.getFullYear() === today.getFullYear() && reset.getMonth() === today.getMonth() && reset.getDate() === today.getDate();
+    // Only the time when the reset is today; past midnight the factory prints the date too.
+    const hhmm = `${sameDay ? '' : `${reset.getFullYear()}-${pad(reset.getMonth() + 1)}-${pad(reset.getDate())} `}${pad(reset.getHours())}:${pad(reset.getMinutes())}`;
     w.script(n, [limitHit({ resetsAt })]);
     const f = w.start();
     await w.until(() => /usage limit reached; waiting until/.test(f.output()), 20000, 'the wait');
-    await w.until(() => f.output().includes(`0 eligible · usage limit until ${until}`), 20000, 'a poll during the wait');
+    await w.until(() => f.output().includes(`0 eligible · usage limit until ${hhmm}`), 20000, 'a poll during the wait');
     const afterWait = f.output().slice(f.output().indexOf('usage limit reached; waiting until'));
     assert.doesNotMatch(afterWait, /labelled issues/);
     assert.doesNotMatch(afterWait, /0 eligible(?! · usage limit)/);
