@@ -3676,3 +3676,56 @@ describe('reviewOutcome', () => {
     assert.notEqual(out.concerns[0], '@someone');
   });
 });
+
+// Images embedded in the issue are saved under the issue's log folder before the first session,
+// and the prompt names the saved file in place of the link (lib/images.mjs).
+describe('embedded images', () => {
+  const IMG = 'https://github.com/user-attachments/assets/1111-aaaa';
+  const OTHER = 'https://github.com/user-attachments/assets/2222-bbbb';
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+  const withImage = { ...issue, body: `Undo fails:\n\n<img alt="Screenshot" src="${IMG}" />` };
+  const setUp = (root, download) => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    d.asked = [];
+    d.deps.downloadImage = async (link) => { d.asked.push(link); return download(link); };
+    return d;
+  };
+
+  test("an issue with an embedded image: the agent's prompt names a file that exists", async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => PNG);
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    const file = join(root, 'logs', 'issue-1', 'images', 'image-1.png');
+    assert.deepEqual(readFileSync(file), PNG);
+    for (const c of d.agentCalls) {
+      assert.ok(c.prompt.includes(`src="${file}"`), c.session);
+      assert.ok(!c.prompt.includes(IMG), c.session);
+    }
+    assert.deepEqual(d.asked, [IMG]); // once per run, not once per session
+  });
+
+  test("a link in the owner's comment is saved; one in another author's comment is ignored", async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => PNG);
+    const item = { ...issue, comments: [
+      { author: 'mallory', body: `![x](${OTHER})`, at: T },
+      { author: 'dennis-brutski', body: `Also: ![y](${IMG})`, at: T2 },
+    ] };
+    assert.equal((await runItem(item, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.asked, [IMG]);
+  });
+
+  test('a download that fails leaves the link with a note and never stops the run', async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => { throw new Error('HTTP 404'); });
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.ok(d.agentCalls[0].prompt.includes(`${IMG} (image not loaded: HTTP 404)`));
+  });
+
+  test('without a download function the prompt keeps the link', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.ok(d.agentCalls[0].prompt.includes(`src="${IMG}"`));
+  });
+});
