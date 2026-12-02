@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { config, config as defaults } from './fixtures/config.mjs';
 import { recover, tick, cleanup, acquireLock, preflight, freePort, shortTitle, pollLine } from '../lib/loop.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
+import { fakeGh } from './fakes/gh.mjs';
 import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
@@ -447,7 +448,7 @@ describe('pull request tags', () => {
     const logs = [];
     const deps = {
       cfg: { ...config, ...scorePad }, root: '/f', log: (m) => logs.push(m),
-      gh: { addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {} },
+      gh: fakeGh({ addLabel: async () => {}, removeLabel: async () => {}, comment: async () => {} }),
       ws: fakeWorkspace({}),
       runSetup: async () => ({ ok: true, failed: null, output: '' }),
       runAgent: async () => ({ ok: false, reason: 'boom' }),
