@@ -2,6 +2,7 @@
 // How the factory is doing: node stats.mjs [<target>] [--since YYYY-MM-DD]; no target means all of them.
 // Read only: it changes nothing on GitHub.
 import { dirname, join, resolve } from 'node:path';
+import { styleText } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { issueOfBranch } from './lib/names.mjs';
 import { addUp, count } from './lib/usage.mjs';
@@ -10,6 +11,11 @@ import { loadSettings, targetNames } from './lib/settings.mjs';
 import { autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/comments.mjs';
 import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
+import { paint } from './lib/look.mjs';
+
+// Every section starts with its name at the left edge; a one-line section has its text after the name, in one column.
+const heading = (name) => name.padEnd(16);
+const under = heading('');
 
 const after = (at, since) => !since || Date.parse(at) >= Date.parse(since);
 
@@ -37,7 +43,8 @@ export function countAutoMerges(comments, prs, cfg, since = null) {
   return { autoMerged: handed.length, reverted: reverted.size };
 }
 
-export const formatAutoMerges = (a) => `auto-merged: ${a.autoMerged} · reverted: ${a.reverted}`;
+// A second line of the pull requests section.
+export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · reverted ${a.reverted}`;
 
 // Merged factory pull requests opened since `since` ({ number, ref, repo, at, mergedAt }), and comments
 // with the number they are on: how many reworks and stops the owner had to answer on each pull request
@@ -55,7 +62,7 @@ export function countReviewLoad(merged, comments, cfg, since = null) {
 
 // Whole minutes under an hour, otherwise whole hours.
 const wait = (ms) => (ms < 3600000 ? `${Math.floor(ms / 60000)}m` : `${Math.floor(ms / 3600000)}h`);
-export const formatReviewLoad = (l) => `review load: ${l.merged ? (l.steps / l.merged).toFixed(1) : '-'} reworks or stops per merged PR`
+export const formatReviewLoad = (l) => `${heading('review')}${l.merged ? (l.steps / l.merged).toFixed(1) : '-'} reworks or stops per merged PR`
   + ` · median ${l.medianMs === null ? '-' : wait(l.medianMs)} to merge`;
 
 // Closed factory pull requests ({ number, ref, repo, state, merged, at }) by the gate confidence in
@@ -80,10 +87,15 @@ export function countGate(prs, bodies, commentsOn, comments, cfg, since = null) 
   return { groups: [...groups], stops };
 }
 
+// Each column is as wide as its name, plus two spaces between columns and two before the first.
+const GATE_COLUMNS = ['confidence', 'clean', 'reworked', 'unmerged'];
+const gateRow = (cells) => cells.map((cell, i) => String(cell).padStart(GATE_COLUMNS[i].length + 2)).join('');
 export const formatGate = (g) => [
-  'gate confidence of factory pull requests: merged without rework · merged after rework · closed unmerged',
-  ...g.groups.map(([label, counts]) => `${label.padStart(8)}  ${counts.join(' · ')}`),
-  `gate stops (not clear enough): ${g.stops}`,
+  'gate',
+  gateRow(GATE_COLUMNS),
+  ...g.groups.map(([label, counts]) => gateRow([label, ...counts])),
+  `  not clear enough stops: ${g.stops}`,
+  '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
 ].join('\n');
 
 // The stop labels and reasons live in lib/comments.mjs, next to the text they label.
@@ -100,11 +112,24 @@ export function groupStops(comments, cfg, since = null) {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-export function formatStats(p, stops) {
+/**
+ * The first line of the pull requests section: factory pull requests by outcome.
+ * @param {{ opened: number, merged: number, closedUnmerged: number, open: number }} p
+ * @returns {string}
+ */
+export const formatPullRequests = (p) => `${heading('pull requests')}${p.opened} opened · ${p.merged} merged · ${p.closedUnmerged} closed unmerged · ${p.open} open`;
+
+/**
+ * The stops section, most first; one line saying none when there are none.
+ * @param {[string, number][]} stops [label, count] pairs from groupStops
+ * @returns {string}
+ */
+export function formatStops(stops) {
+  if (!stops.length) return `${heading('stops')}none`;
   return [
-    `pull requests from factory/issue-* branches: ${p.opened} opened · ${p.merged} merged · ${p.closedUnmerged} closed unmerged · ${p.open} open`,
-    'stops (agent:needs-human comments, by first line of the reason):',
-    ...(stops.length ? stops.map(([label, n]) => `${String(n).padStart(4)}  ${label}`) : ['   none']),
+    'stops',
+    ...stops.map(([label, n]) => `${String(n).padStart(6)}  ${label}`),
+    '  (agent:needs-human comments, by first line of the reason)',
   ].join('\n');
 }
 
@@ -148,17 +173,18 @@ const row = (name, u) => `  ${name.padEnd(12)}${String(u.sessions).padStart(8)}$
 
 // The "agent use" section. g is null when there is no log folder.
 export function formatAgentUse(g, since = null) {
-  if (!g || (!g.total.sessions && !since)) return 'agent use: no session logs yet';
-  if (!g.total.sessions) return `agent use: no sessions since ${since}`;
+  if (!g || (!g.total.sessions && !since)) return `${heading('agent use')}no session logs yet`;
+  if (!g.total.sessions) return `${heading('agent use')}no sessions since ${since}`;
   const early = [...g.early.map(([reason, n]) => `${n} ${reason}`), ...(g.unreadable ? [`${g.unreadable} unreadable (timed out or crashed)`] : [])];
   return [
-    'agent use (from session logs; ≈ cost is an estimate at API list price, not your bill)',
+    'agent use',
     `  ${'stage'.padEnd(12)}${'sessions'.padStart(8)}${'turns'.padStart(8)}${'tokens in (cached)'.padStart(21)}${'out'.padStart(9)}${'≈ cost'.padStart(9)}`,
     ...g.stages.map(([name, u]) => row(name, u)),
     row('total', g.total),
     ...(g.top.length ? [`  most used: ${g.top.map(([n, cost]) => `#${n} ≈ ${dollars(cost)}`).join(' · ')}`] : []),
     `  stopped early: ${early.join(' · ') || 'none'}`,
     `  tool calls refused: ${g.denials}`,
+    '  (from session logs; ≈ cost is an estimate at API list price, not your bill)',
   ].join('\n');
 }
 
@@ -167,25 +193,39 @@ export function agentUseSection(logs, since = null) {
   return formatAgentUse(sessions && groupAgentUse(sessions, since), since);
 }
 
-// One target's stats as text, under the repo as its heading.
-async function statsOf(cfg, gh, since) {
+/**
+ * Colours the stats text for a stream: the text at the left edge up to two spaces (a heading) bold,
+ * a line that is all in brackets (a note) dim. styleText drops colour when the stream is not a terminal or NO_COLOR is set.
+ * @param {string} text
+ * @param {NodeJS.WritableStream} stream
+ * @returns {string}
+ */
+export function paintStats(text, stream) {
+  return text.split('\n').map((line) => {
+    if (/^\s*\(.*\)$/.test(line)) return paint(line, 'dim', stream);
+    const [, head, rest = ''] = line.match(/^(\S.*?)( {2}.*)?$/) ?? [];
+    return head ? styleText('bold', head, { stream }) + rest : line;
+  }).join('\n');
+}
+
+// One target's stats as text, under the repo as its heading, one blank line between sections.
+async function statsOf(cfg, gh, since, stream) {
   // One read of each list; the counts below filter them in memory.
   const [prs, comments] = await Promise.all([gh.listAllPullRequests(cfg), gh.listAllIssueComments(cfg)]);
   const merged = prs.filter((p) => p.merged === true);
-  const pulls = countPullRequests(prs, cfg, since);
-  return [
+  return paintStats([
     `${cfg.repo}${since ? ` since ${since}` : ''}`,
-    agentUseSection(join(cfg.runDir, 'logs'), since),
-    formatAutoMerges(countAutoMerges(comments, prs, cfg, since)),
+    `${formatPullRequests(countPullRequests(prs, cfg, since))}\n${formatAutoMerges(countAutoMerges(comments, prs, cfg, since))}`,
     formatReviewLoad(countReviewLoad(merged, comments, cfg, since)),
     formatGate(countGate(prs, prs, comments, comments, cfg, since)),
-    formatStats(pulls, groupStops(comments, cfg, since)),
-  ].join('\n');
+    formatStops(groupStops(comments, cfg, since)),
+    agentUseSection(join(cfg.runDir, 'logs'), since),
+  ].join('\n\n'), stream);
 }
 
 // With a target: its stats. Without: every target in targets/, one blank line apart; a target
 // that fails prints one line and the others still print. Returns false if any target failed.
-export async function runStats(argv, { factoryRoot, gh, log = console.log }) {
+export async function runStats(argv, { factoryRoot, gh, log = console.log, stream = process.stdout }) {
   const args = [...argv];
   let since = null;
   const i = args.indexOf('--since');
@@ -195,7 +235,7 @@ export async function runStats(argv, { factoryRoot, gh, log = console.log }) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(since ?? '') || Number.isNaN(Date.parse(since))) throw new Error('--since needs a date: YYYY-MM-DD');
   }
   if (args[0] !== undefined) {
-    log(await statsOf(await loadSettings(args[0], { factoryRoot }), gh, since));
+    log(await statsOf(await loadSettings(args[0], { factoryRoot }), gh, since, stream));
     return true;
   }
   const names = targetNames(join(factoryRoot, 'targets'));
@@ -204,7 +244,7 @@ export async function runStats(argv, { factoryRoot, gh, log = console.log }) {
   for (const [n, name] of names.entries()) {
     if (n > 0) log('');
     try {
-      log(await statsOf(await loadSettings(name, { factoryRoot }), gh, since));
+      log(await statsOf(await loadSettings(name, { factoryRoot }), gh, since, stream));
     } catch (e) {
       ok = false;
       log(`${name}: could not read stats: ${e.message}`);
