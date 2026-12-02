@@ -4,8 +4,9 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision } from '../lib/stages.mjs';
+import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
+import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
@@ -3618,5 +3619,60 @@ describe('factory steps', () => {
     d.deps.log = (l) => lines.push(l);
     assert.equal((await runItem(pr(), 'review', d.deps, 4201)).outcome, 'done');
     assert.deepEqual(steps(lines), ['setup', 'brakes', 'checks', 'push']);
+  });
+});
+
+// The review answers folded into one outcome: what auto-merge judges, the findings left after a fix, the test concerns.
+describe('reviewOutcome', () => {
+  const clean = (concerns = []) => ({ verdict: 'clean', findings: [], test_concerns: concerns });
+  const findings = (list, concerns = []) => ({ verdict: 'findings', findings: list, test_concerns: concerns });
+
+  test('clean first time', () => {
+    assert.deepEqual(reviewOutcome({ first: clean() }), { reviewed: 'clean', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings, then clean', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: clean() }),
+      { reviewed: 'clean after fix', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings, then findings', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['b'], concerns: [] });
+  });
+
+  test('findings that started no fix leave nothing to auto-merge on', () => {
+    assert.deepEqual(reviewOutcome({ first: findings([]) }), { reviewed: null, findingsAfterFix: [], concerns: [] });
+  });
+
+  test('clean, then a check fix whose review finds something', () => {
+    assert.deepEqual(reviewOutcome({ first: clean(), afterCheckFix: findings(['c']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['c'], concerns: [] });
+  });
+
+  test('clean, then a check fix whose review is clean', () => {
+    assert.deepEqual(reviewOutcome({ first: clean(), afterCheckFix: clean() }),
+      { reviewed: 'clean after fix', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings after the fix and after the check fix are listed once', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']), afterCheckFix: findings(['b', 'c']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['b', 'c'], concerns: [] });
+  });
+
+  test('a clean check-fix review keeps findings after fix', () => {
+    assert.equal(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']), afterCheckFix: clean() }).reviewed, 'findings after fix');
+  });
+
+  test('test concerns from more than one review are listed once', () => {
+    const out = reviewOutcome({ first: findings(['a'], ['x']), afterFix: clean(['x', 'y']), afterCheckFix: clean(['y', 'z']) });
+    assert.deepEqual(out.concerns, ['x', 'y', 'z']);
+  });
+
+  test('agent text is made safe', () => {
+    const out = reviewOutcome({ first: findings(['a'], ['@someone']), afterFix: findings(['@other']) });
+    assert.deepEqual(out.concerns, [agentText('@someone')]);
+    assert.deepEqual(out.findingsAfterFix, [agentText('@other')]);
+    assert.notEqual(out.concerns[0], '@someone');
   });
 });
