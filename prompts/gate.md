@@ -3,6 +3,8 @@
 
 Read the issue and the code it concerns. Do not change any file.
 
+The branch may already hold earlier work on this issue (`git log {{baseSha}}..HEAD`). The issue's claims are about the code before this issue's work: judge each one against the base commit `{{baseSha}}` (`git show {{baseSha}}:<path>`, `git grep <text> {{baseSha}}`), not against the worktree. Earlier work on the branch is not a reason to say the issue is done.
+
 {{rules}}
 
 ## What to report
@@ -17,7 +19,7 @@ Read the issue and the code it concerns. Do not change any file.
   - `recommended`: the index of the option the code or the issue points to, listed first; `null` when none does.
 - `contradictions`: statements in the issue that cannot all hold. One line each, naming both parts, for example "Item 2 says the list stays as it is; item 4 adds a field to it." Any contradiction stops the run, whatever the confidence. Empty when there are none.
 - `missing`: files, functions or tests the issue names that do not exist in the repo and that the issue does not ask to create. One per entry. These do not stop the run on their own. Empty when there are none.
-- `claims`: each statement the issue makes about how the code behaves today, for example "`look.mjs` drops lines without an icon" or "the failure is in `X` because `Y` is never set". Only claims about the current code, not about what to build. Treat the issue as the claim under test and the code as the source of truth: read the code each claim is about before you judge it. Each is `{ claim, verdict, evidence }`.
+- `claims`: each statement the issue makes about how the code behaves today, for example "`look.mjs` drops lines without an icon" or "the failure is in `X` because `Y` is never set". Only claims about the current code, not about what to build. Treat the issue as the claim under test and the code as the source of truth: read the code each claim is about, as it is at the base commit, before you judge it. Each is `{ claim, verdict, evidence }`.
   - `claim`: one checkable statement, in a single line.
   - `verdict` is `holds`, `wrong` or `unclear`. `wrong` only when the code shows otherwise; `unclear` when the code alone cannot tell, for example it depends on runtime data.
   - `evidence`: the file and line that shows it, or why it can't be told.
