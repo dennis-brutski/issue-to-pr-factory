@@ -1,12 +1,14 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { countPullRequests, stopLabel, groupStops, formatStats, runStats, countAutoMerges, formatAutoMerges, groupAgentUse, formatAgentUse, agentUseSection, readSessions, countReviewLoad, formatReviewLoad, countGate, formatGate } from '../stats.mjs';
+import { countPullRequests, stopLabel, groupStops, formatPullRequests, formatStops, paintStats, runStats, countAutoMerges, formatAutoMerges, groupAgentUse, formatAgentUse, agentUseSection, countReviewLoad, formatReviewLoad, countGate, formatGate } from '../stats.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { autoMerged, autoMergeFailed, stopped, reasons, rework } from '../lib/comments.mjs';
 import { count } from '../lib/usage.mjs';
+import { readSessions } from '../lib/sessions.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 describe('counts and stop reasons', () => {
@@ -83,15 +85,18 @@ describe('counts and stop reasons', () => {
     assert.deepEqual(groupStops(comments, cfg, '2026-11-02'), [['no changes', 1]]);
   });
 
-  test('formatStats prints the counts and the stops', () => {
-    const out = formatStats({ opened: 3, merged: 1, closedUnmerged: 1, open: 1 }, [['a check failed', 12], ['no changes', 3]]);
-    assert.equal(out, [
-      'pull requests from factory/issue-* branches: 3 opened · 1 merged · 1 closed unmerged · 1 open',
-      'stops (agent:needs-human comments, by first line of the reason):',
-      '  12  a check failed',
-      '   3  no changes',
+  test('formatPullRequests prints the counts after the section name', () => {
+    assert.equal(formatPullRequests({ opened: 3, merged: 1, closedUnmerged: 1, open: 1 }), 'pull requests   3 opened · 1 merged · 1 closed unmerged · 1 open');
+  });
+
+  test('formatStops prints the stops most first, under the section name', () => {
+    assert.equal(formatStops([['a check failed', 12], ['no changes', 3]]), [
+      'stops',
+      '    12  a check failed',
+      '     3  no changes',
+      '  (agent:needs-human comments, by first line of the reason)',
     ].join('\n'));
-    assert.match(formatStats({ opened: 0, merged: 0, closedUnmerged: 0, open: 0 }, []), /stops .*:\n {3}none$/);
+    assert.equal(formatStops([]), 'stops           none');
   });
 });
 
@@ -116,7 +121,7 @@ const fakeGh = (failing = []) => {
 async function stats(r, args, gh) {
   const lines = [];
   const ok = await runStats(args, { factoryRoot: r, gh, log: (s) => lines.push(s) });
-  return { ok, out: lines.join('\n') };
+  return { ok, out: stripVTControlCharacters(lines.join('\n')) };
 }
 
 test('no target prints every target under its own heading, in name order, one blank line apart', async () => {
@@ -125,7 +130,7 @@ test('no target prints every target under its own heading, in name order, one bl
   assert.equal(ok, true);
   const a = out.indexOf('me/alpha-repo\n'), z = out.indexOf('me/zeta-repo\n');
   assert.ok(a === 0 && z > a, out);
-  assert.match(out, /none\n\nme\/zeta-repo\n/);
+  assert.match(out, /no session logs yet\n\nme\/zeta-repo\n/);
   assert.equal(out.match(/opened/g).length, 2);
 });
 
@@ -169,7 +174,7 @@ test('--current prints only the target of the folder\'s remote, with --since too
   const lines = [];
   const ok = await runStats(['--current', '--since', '2026-11-01'], { factoryRoot: r, gh, remote: async () => 'git@github.com:me/two.git', log: (s) => lines.push(s) });
   assert.equal(ok, true);
-  assert.match(lines.join('\n'), /^me\/two since 2026-11-01\n/);
+  assert.match(stripVTControlCharacters(lines.join('\n')), /^me\/two since 2026-11-01\n/);
   assert.deepEqual([...new Set(gh.calls)], ['me/two']);
 });
 
@@ -184,6 +189,52 @@ test('a named target that fails prints its line and reports failure', async () =
   const { ok, out } = await stats(r, ['one'], fakeGh(['me/one']));
   assert.equal(ok, false);
   assert.equal(out, 'one: could not read stats: gh cannot reach the repo');
+});
+
+test('a target prints its sections in order, one blank line apart', async () => {
+  const r = root({ one: 'me/one' });
+  const { out } = await stats(r, ['one'], fakeGh());
+  assert.equal(out, [
+    'me/one',
+    '',
+    'pull requests   0 opened · 0 merged · 0 closed unmerged · 0 open',
+    '                auto-merged 0 · reverted 0',
+    '',
+    'review          - reworks or stops per merged PR · median - to merge',
+    '',
+    'gate',
+    '  confidence  clean  reworked  unmerged',
+    '       70–79      0         0         0',
+    '       80–89      0         0         0',
+    '         90+      0         0         0',
+    '       other      0         0         0',
+    '  not clear enough stops: 0',
+    '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
+    '',
+    'stops           none',
+    '',
+    'agent use       no session logs yet',
+  ].join('\n'));
+});
+
+test('paintStats makes headings bold and notes in brackets dim, and leaves other lines alone', () => {
+  const { FORCE_COLOR, NO_COLOR } = process.env;
+  process.env.FORCE_COLOR = '1';
+  delete process.env.NO_COLOR;
+  try {
+    const out = paintStats('me/one since 2026-11-01\n\nreview          1.0 per PR\ngate\n       70–79      0\n  (clean: merged)', process.stdout);
+    assert.deepEqual(out.split('\n'), [
+      '\x1b[1mme/one since 2026-11-01\x1b[22m',
+      '',
+      '\x1b[1mreview\x1b[22m          1.0 per PR',
+      '\x1b[1mgate\x1b[22m',
+      '       70–79      0',
+      '\x1b[2m  (clean: merged)\x1b[22m',
+    ]);
+  } finally {
+    if (FORCE_COLOR === undefined) delete process.env.FORCE_COLOR; else process.env.FORCE_COLOR = FORCE_COLOR;
+    if (NO_COLOR !== undefined) process.env.NO_COLOR = NO_COLOR;
+  }
 });
 
 test('no targets at all is an error', async () => {
@@ -223,7 +274,7 @@ test('countAutoMerges with since leaves out older Auto-merge comments', () => {
 });
 
 test('formatAutoMerges prints one line', () => {
-  assert.equal(formatAutoMerges({ autoMerged: 3, reverted: 1 }), 'auto-merged: 3 · reverted: 1');
+  assert.equal(formatAutoMerges({ autoMerged: 3, reverted: 1 }), '                auto-merged 3 · reverted 1');
 });
 
 test('the stats of a target show the auto-merge line', async () => {
@@ -239,7 +290,7 @@ test('the stats of a target show the auto-merge line', async () => {
   };
   const lines = [];
   assert.equal(await runStats(['demo'], { factoryRoot: root, gh, log: (s) => lines.push(s) }), true);
-  assert.match(lines.join('\n'), /^auto-merged: 2 · reverted: 1$/m);
+  assert.match(stripVTControlCharacters(lines.join('\n')), /^ {16}auto-merged 2 · reverted 1$/m);
 });
 
 test('the stats of a target read pull requests once and comments once, whatever was merged or closed', async () => {
@@ -268,11 +319,11 @@ test('the stats of a target read pull requests once and comments once, whatever 
   const lines = [];
   assert.equal(await runStats(['demo'], { factoryRoot: root, gh, log: (s) => lines.push(s) }), true);
   assert.deepEqual(calls.sort(), ['comments', 'pulls']);
-  const out = lines.join('\n');
-  assert.match(out, /^auto-merged: 1 · reverted: 0$/m);
-  assert.match(out, /^review load: 1\.0 reworks or stops per merged PR · median 2h to merge$/m);
-  assert.match(out, /^ {3}80–89 {2}0 · 1 · 0$/m);
-  assert.match(out, /^ {3}other {2}0 · 0 · 1$/m);
+  const out = stripVTControlCharacters(lines.join('\n'));
+  assert.match(out, /^ {16}auto-merged 1 · reverted 0$/m);
+  assert.match(out, /^review {10}1\.0 reworks or stops per merged PR · median 2h to merge$/m);
+  assert.match(out, /^ {7}80–89 {6}0 {9}1 {9}0$/m);
+  assert.match(out, /^ {7}other {6}0 {9}0 {9}1$/m);
 });
 
 // Stats counts draft stops by their new wording as well as the old.
@@ -360,7 +411,7 @@ describe('session usage', () => {
       s(12, 'gate', null),
     ]);
     assert.equal(formatAgentUse(g), [
-      'agent use (from session logs; ≈ cost is an estimate at API list price, not your bill)',
+      'agent use',
       '  stage       sessions   turns   tokens in (cached)      out   ≈ cost',
       '  gate               1       -                    -        -        -',
       '  implement          1     200            12M (94%)     170k    $6.10',
@@ -369,15 +420,16 @@ describe('session usage', () => {
       '  most used: #21 ≈ $6.10 · #12 ≈ $3.10',
       '  stopped early: 1 max_turns · 1 unreadable (timed out or crashed)',
       '  tool calls refused: 5',
+      '  (from session logs; ≈ cost is an estimate at API list price, not your bill)',
     ].join('\n'));
   });
 
   test('formatAgentUse says when there are no logs, or none since the date', () => {
-    assert.equal(formatAgentUse(null), 'agent use: no session logs yet');
-    assert.equal(formatAgentUse(groupAgentUse([])), 'agent use: no session logs yet');
-    assert.equal(formatAgentUse(groupAgentUse([], '2026-11-02'), '2026-11-02'), 'agent use: no sessions since 2026-11-02');
+    assert.equal(formatAgentUse(null), 'agent use       no session logs yet');
+    assert.equal(formatAgentUse(groupAgentUse([])), 'agent use       no session logs yet');
+    assert.equal(formatAgentUse(groupAgentUse([], '2026-11-02'), '2026-11-02'), 'agent use       no sessions since 2026-11-02');
     const quiet = formatAgentUse(groupAgentUse([s(1, 'gate', u(1, 10, 0, 5))]));
-    assert.match(quiet, /\n {2}stopped early: none\n {2}tool calls refused: 0$/);
+    assert.match(quiet, /\n {2}stopped early: none\n {2}tool calls refused: 0\n {2}\(from session logs; [^\n]+\)$/);
   });
 
   const result = (extra = {}) => JSON.stringify({ type: 'result', num_turns: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 }, total_cost_usd: 0.25, permission_denials: [], terminal_reason: 'completed', ...extra });
@@ -403,16 +455,17 @@ describe('session usage', () => {
     ].sort());
 
     const out = agentUseSection(logs);
-    assert.match(out, /^agent use \(from session logs; ≈ cost is an estimate at API list price, not your bill\)\n/);
+    assert.match(out, /^agent use\n/);
+    assert.match(out, /\n {2}\(from session logs; ≈ cost is an estimate at API list price, not your bill\)$/);
     assert.match(out, /\n {2}gate\s+1\s+3\s+1k \(90%\)\s+50\s+\$0\.25\n/);
     assert.match(out, /\n {2}implement\s+2\s+40\s/);
     assert.match(out, /\n {2}total\s+3\s+43\s/);
     assert.match(out, /most used: #7 ≈ \$0\.50\n/);
     assert.match(out, /stopped early: 1 max_turns · 1 unreadable \(timed out or crashed\)\n/);
-    assert.match(out, /tool calls refused: 2$/);
+    assert.match(out, /tool calls refused: 2\n/);
 
-    assert.equal(agentUseSection(logs, '2026-12-01'), 'agent use: no sessions since 2026-12-01');
-    assert.equal(agentUseSection(join(root, 'missing')), 'agent use: no session logs yet');
+    assert.equal(agentUseSection(logs, '2026-12-01'), 'agent use       no sessions since 2026-12-01');
+    assert.equal(agentUseSection(join(root, 'missing')), 'agent use       no session logs yet');
     assert.equal(readSessions(join(root, 'missing')), null);
   });
 
@@ -434,13 +487,14 @@ describe('session usage', () => {
     const g = groupAgentUse([s(1, 'gate', u(1, 10, 0, 5, { costUsd: undefined })), s(2, 'implement', null)]);
     assert.deepEqual(g.top, []);
     assert.equal(formatAgentUse(g), [
-      'agent use (from session logs; ≈ cost is an estimate at API list price, not your bill)',
+      'agent use',
       '  stage       sessions   turns   tokens in (cached)      out   ≈ cost',
       '  gate               1       1              10 (0%)        5        -',
       '  implement          1       -                    -        -        -',
       '  total              2       1              10 (0%)        5        -',
       '  stopped early: 1 unreadable (timed out or crashed)',
       '  tool calls refused: 0',
+      '  (from session logs; ≈ cost is an estimate at API list price, not your bill)',
     ].join('\n'));
   });
 
@@ -508,17 +562,17 @@ describe('review load', () => {
   });
 
   test('formatReviewLoad shows the average and the median wait', () => {
-    assert.equal(formatReviewLoad({ merged: 5, steps: 4, medianMs: 14.9 * H }), 'review load: 0.8 reworks or stops per merged PR · median 14h to merge');
-    assert.equal(formatReviewLoad({ merged: 1, steps: 0, medianMs: 72 * H }), 'review load: 0.0 reworks or stops per merged PR · median 72h to merge');
+    assert.equal(formatReviewLoad({ merged: 5, steps: 4, medianMs: 14.9 * H }), 'review          0.8 reworks or stops per merged PR · median 14h to merge');
+    assert.equal(formatReviewLoad({ merged: 1, steps: 0, medianMs: 72 * H }), 'review          0.0 reworks or stops per merged PR · median 72h to merge');
   });
 
   test('formatReviewLoad shows whole minutes under an hour', () => {
-    assert.equal(formatReviewLoad({ merged: 2, steps: 3, medianMs: 45.9 * 60000 }), 'review load: 1.5 reworks or stops per merged PR · median 45m to merge');
-    assert.equal(formatReviewLoad({ merged: 2, steps: 3, medianMs: H }), 'review load: 1.5 reworks or stops per merged PR · median 1h to merge');
+    assert.equal(formatReviewLoad({ merged: 2, steps: 3, medianMs: 45.9 * 60000 }), 'review          1.5 reworks or stops per merged PR · median 45m to merge');
+    assert.equal(formatReviewLoad({ merged: 2, steps: 3, medianMs: H }), 'review          1.5 reworks or stops per merged PR · median 1h to merge');
   });
 
   test('formatReviewLoad with no merged pull requests shows - , not NaN', () => {
-    assert.equal(formatReviewLoad({ merged: 0, steps: 0, medianMs: null }), 'review load: - reworks or stops per merged PR · median - to merge');
+    assert.equal(formatReviewLoad({ merged: 0, steps: 0, medianMs: null }), 'review          - reworks or stops per merged PR · median - to merge');
   });
 });
 
@@ -583,20 +637,24 @@ describe('gate calibration', () => {
 
   test('formatGate prints every row, zeros included', () => {
     assert.equal(formatGate(countGate([], [], [], [], cfg)), [
-      'gate confidence of factory pull requests: merged without rework · merged after rework · closed unmerged',
-      '   70–79  0 · 0 · 0',
-      '   80–89  0 · 0 · 0',
-      '     90+  0 · 0 · 0',
-      '   other  0 · 0 · 0',
-      'gate stops (not clear enough): 0',
+      'gate',
+      '  confidence  clean  reworked  unmerged',
+      '       70–79      0         0         0',
+      '       80–89      0         0         0',
+      '         90+      0         0         0',
+      '       other      0         0         0',
+      '  not clear enough stops: 0',
+      '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
     ].join('\n'));
     assert.equal(formatGate({ groups: [['70–79', [1, 0, 0]], ['80–89', [2, 1, 0]], ['90+', [4, 0, 1]], ['other', [0, 0, 0]]], stops: 3 }), [
-      'gate confidence of factory pull requests: merged without rework · merged after rework · closed unmerged',
-      '   70–79  1 · 0 · 0',
-      '   80–89  2 · 1 · 0',
-      '     90+  4 · 0 · 1',
-      '   other  0 · 0 · 0',
-      'gate stops (not clear enough): 3',
+      'gate',
+      '  confidence  clean  reworked  unmerged',
+      '       70–79      1         0         0',
+      '       80–89      2         1         0',
+      '         90+      4         0         1',
+      '       other      0         0         0',
+      '  not clear enough stops: 3',
+      '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
     ].join('\n'));
   });
 });

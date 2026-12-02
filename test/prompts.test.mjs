@@ -192,6 +192,16 @@ test('the gate prompt explains contradictions and missing', () => {
   assert.match(p, /- `missing`: files, functions or tests the issue names that do not exist in the repo and that the issue does not ask to create/);
 });
 
+// The gate checks each claim the issue makes about today's code; a wrong one stops the run.
+test('the gate prompt explains claims', () => {
+  const p = renderPrompt('gate', vars);
+  assert.match(p, /- `claims`: each statement the issue makes about how the code behaves today/);
+  assert.match(p, /`\{ claim, verdict, evidence \}`/);
+  assert.match(p, /`verdict` is `holds`, `wrong` or `unclear`/);
+  assert.match(p, /Any `wrong` claim stops the run, whatever the confidence/);
+  assert.match(p, /Only claims about the current code, not about what to build/);
+});
+
 // The gate scores three parts of the issue; its prompt explains each and that a 1 stops the run.
 test('the gate prompt explains the three scores', () => {
   const p = renderPrompt('gate', vars);

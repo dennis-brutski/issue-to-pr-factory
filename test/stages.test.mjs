@@ -4,8 +4,9 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision } from '../lib/stages.mjs';
+import { runItem, parkRunning, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
+import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
@@ -1825,6 +1826,15 @@ describe('implement model', () => {
     assert.ok(required.includes('contradictions') && required.includes('missing'));
   });
 
+  test('the gate checks the issue\'s claims, each with a verdict and evidence', () => {
+    const { properties, required } = schemas.gate;
+    assert.deepEqual(properties.claims, { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['claim', 'verdict', 'evidence'],
+      properties: { claim: { type: 'string' }, verdict: { type: 'string', enum: ['holds', 'wrong', 'unclear'] }, evidence: { type: 'string' } },
+    } });
+    assert.ok(required.includes('claims'));
+  });
+
   test('the gate scores clarity, size and checkable, each 1 to 3', () => {
     const { properties, required } = schemas.gate;
     const score = { type: 'integer', minimum: 1, maximum: 3 };
@@ -2448,6 +2458,20 @@ describe('session usage', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  test('a .json file that is not a session log does not count in the agent use', async () => {
+    const gate = { confidence: 87, questions: [] }, work = { status: 'complete', summary: 'Changed undo.', detail: '' }, review = { verdict: 'clean', findings: [] };
+    const { d, opened, root } = setup([{ stdout: result(gate, 2, 0.1), r: ok(gate) }, { r: ok(work) }, { r: ok(review) }]);
+    try {
+      const logDir = d.ws.paths(7).logs;
+      mkdirSync(logDir, { recursive: true });
+      writeFileSync(join(logDir, 'checks-smoke.json'), `${result(work, 10, 0.25)}\n--- stderr ---\n\n`);
+      const r = await runItem(issue, 'implement', d, 4201);
+      assert.equal(r.outcome, 'done', r.detail);
+      const last = opened[0].body.trimEnd().split('\n').at(-1);
+      assert.match(last, / · agent use so far: 1 session · 2 turns · ≈ \$0\.10 · session logs: /);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   const zero = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
 
   test('a local run logs no cost, and says when the server gave no token counts', async () => {
@@ -2876,6 +2900,21 @@ describe('gateDecision', () => {
     const d = gateDecision({ ...clear, contradictions: ['A says x, B says y'], missing: ['the limit'] }, gcfg, { lastStop: '' });
     assert.equal(d.go, false);
     assert.equal(d.reason, reasons.notClear(90, 70, '- (none given)', '- A says x, B says y', '- the limit', clear.scores, false));
+  });
+
+  test('a wrong claim stops whatever the confidence, and the stop lists it with its evidence', () => {
+    const claims = [
+      { claim: 'look.mjs drops lines without an icon', verdict: 'wrong', evidence: 'lib/look.mjs:12 keeps them' },
+      { claim: 'the list is sorted', verdict: 'holds', evidence: 'lib/look.mjs:20' },
+    ];
+    const d = gateDecision({ ...clear, confidence: 95, claims }, gcfg, { lastStop: '' });
+    assert.deepEqual(d, { go: false, reason: reasons.notClear(95, 70, '- (none given)', '', '', clear.scores, false,
+      '- look.mjs drops lines without an icon: lib/look.mjs:12 keeps them') });
+  });
+
+  test('unclear claims alone do not stop the run', () => {
+    const claims = [{ claim: 'the cache is never cleared', verdict: 'unclear', evidence: 'cleared somewhere at runtime?' }];
+    assert.deepEqual(gateDecision({ ...clear, claims }, gcfg, { lastStop: '' }), { go: true, model: 'sonnet' });
   });
 
   test('a score of 1 stops whatever the confidence', () => {
@@ -3604,5 +3643,113 @@ describe('factory steps', () => {
     d.deps.log = (l) => lines.push(l);
     assert.equal((await runItem(pr(), 'review', d.deps, 4201)).outcome, 'done');
     assert.deepEqual(steps(lines), ['setup', 'brakes', 'checks', 'push']);
+  });
+});
+
+// The review answers folded into one outcome: what auto-merge judges, the findings left after a fix, the test concerns.
+describe('reviewOutcome', () => {
+  const clean = (concerns = []) => ({ verdict: 'clean', findings: [], test_concerns: concerns });
+  const findings = (list, concerns = []) => ({ verdict: 'findings', findings: list, test_concerns: concerns });
+
+  test('clean first time', () => {
+    assert.deepEqual(reviewOutcome({ first: clean() }), { reviewed: 'clean', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings, then clean', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: clean() }),
+      { reviewed: 'clean after fix', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings, then findings', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['b'], concerns: [] });
+  });
+
+  test('findings that started no fix leave nothing to auto-merge on', () => {
+    assert.deepEqual(reviewOutcome({ first: findings([]) }), { reviewed: null, findingsAfterFix: [], concerns: [] });
+  });
+
+  test('clean, then a check fix whose review finds something', () => {
+    assert.deepEqual(reviewOutcome({ first: clean(), afterCheckFix: findings(['c']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['c'], concerns: [] });
+  });
+
+  test('clean, then a check fix whose review is clean', () => {
+    assert.deepEqual(reviewOutcome({ first: clean(), afterCheckFix: clean() }),
+      { reviewed: 'clean after fix', findingsAfterFix: [], concerns: [] });
+  });
+
+  test('findings after the fix and after the check fix are listed once', () => {
+    assert.deepEqual(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']), afterCheckFix: findings(['b', 'c']) }),
+      { reviewed: 'findings after fix', findingsAfterFix: ['b', 'c'], concerns: [] });
+  });
+
+  test('a clean check-fix review keeps findings after fix', () => {
+    assert.equal(reviewOutcome({ first: findings(['a']), afterFix: findings(['b']), afterCheckFix: clean() }).reviewed, 'findings after fix');
+  });
+
+  test('test concerns from more than one review are listed once', () => {
+    const out = reviewOutcome({ first: findings(['a'], ['x']), afterFix: clean(['x', 'y']), afterCheckFix: clean(['y', 'z']) });
+    assert.deepEqual(out.concerns, ['x', 'y', 'z']);
+  });
+
+  test('agent text is made safe', () => {
+    const out = reviewOutcome({ first: findings(['a'], ['@someone']), afterFix: findings(['@other']) });
+    assert.deepEqual(out.concerns, [agentText('@someone')]);
+    assert.deepEqual(out.findingsAfterFix, [agentText('@other')]);
+    assert.notEqual(out.concerns[0], '@someone');
+  });
+});
+
+// Images embedded in the issue are saved under the issue's log folder before the first session,
+// and the prompt names the saved file in place of the link (lib/images.mjs).
+describe('embedded images', () => {
+  const IMG = 'https://github.com/user-attachments/assets/1111-aaaa';
+  const OTHER = 'https://github.com/user-attachments/assets/2222-bbbb';
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+  const withImage = { ...issue, body: `Undo fails:\n\n<img alt="Screenshot" src="${IMG}" />` };
+  const setUp = (root, download) => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    d.asked = [];
+    d.deps.downloadImage = async (link) => { d.asked.push(link); return download(link); };
+    return d;
+  };
+
+  test("an issue with an embedded image: the agent's prompt names a file that exists", async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => PNG);
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    const file = join(root, 'logs', 'issue-1', 'images', 'image-1.png');
+    assert.deepEqual(readFileSync(file), PNG);
+    for (const c of d.agentCalls) {
+      assert.ok(c.prompt.includes(`src="${file}"`), c.session);
+      assert.ok(!c.prompt.includes(IMG), c.session);
+    }
+    assert.deepEqual(d.asked, [IMG]); // once per run, not once per session
+  });
+
+  test("a link in the owner's comment is saved; one in another author's comment is ignored", async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => PNG);
+    const item = { ...issue, comments: [
+      { author: 'mallory', body: `![x](${OTHER})`, at: T },
+      { author: 'dennis-brutski', body: `Also: ![y](${IMG})`, at: T2 },
+    ] };
+    assert.equal((await runItem(item, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.asked, [IMG]);
+  });
+
+  test('a download that fails leaves the link with a note and never stops the run', async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => { throw new Error('HTTP 404'); });
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.ok(d.agentCalls[0].prompt.includes(`${IMG} (image not loaded: HTTP 404)`));
+  });
+
+  test('without a download function the prompt keeps the link', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.ok(d.agentCalls[0].prompt.includes(`src="${IMG}"`));
   });
 });

@@ -11,6 +11,7 @@ import { runAgent } from './lib/agent.mjs';
 import { planUsage } from './lib/plan.mjs';
 import { runChecks, runSetup, runTestFiles } from './lib/checks.mjs';
 import { runItem, parkRunning } from './lib/stages.mjs';
+import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, reportMerged, acquireLock, preflight, pollLine } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
@@ -42,7 +43,9 @@ const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--alway
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
 // stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs. halted: after a fatal error, runs start no more sessions.
+// downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
 const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, runs, checkSlots: slots(cfg.maxParallelChecks),
+  downloadImage,
   planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping, halted: () => fatal };
 
 let release;
