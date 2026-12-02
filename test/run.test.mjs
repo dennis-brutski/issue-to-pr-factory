@@ -60,7 +60,7 @@ test('the prompt gets the expanded 1a answer', async () => {
   const stop = stopped('implement', reasons.notClear(20, 70, q.text, '', '', undefined, q.coded, ''), 'agent:needs-human');
   const item = { ...issue, comments: [{ author: 'dennis-brutski', body: stop, at: T }, { author: 'dennis-brutski', body: '1a, please', at: T2 }] };
   const { run, calls } = opened(item, [{ r: { ok: true, output: { confidence: 90 }, reason: '' } }]);
-  assert.deepEqual(await run.session('gate', {}, schemas.gate, { readOnly: true }), { confidence: 90 });
+  assert.deepEqual(await run.session('gate', { baseSha: 'b' }, schemas.gate, { readOnly: true }), { confidence: 90 });
   assert.match(calls[0].prompt, /^- Should the limit count blank lines\? No, only code lines, please$/m);
 });
 
