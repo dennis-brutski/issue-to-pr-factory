@@ -18,9 +18,9 @@ function term({ columns = 80 } = {}) {
   const clock = { now: () => t, set: (ms) => { t = ms; } };
   const show = screen({ repo: 'o/r', columns, stream: new PassThrough(), now: clock.now });
   const stopped = [];
-  const stoppers = new Map([[228, () => stopped.push(228)], [221, () => stopped.push(221)]]);
+  const stop = (n) => [228, 221].includes(n) && stopped.push(n) > 0;
   let interrupts = 0;
-  const live = terminalLog({ show, out, input, env: { TERM: 'xterm-256color' }, stoppers, onInterrupt: () => { interrupts += 1; }, now: clock.now });
+  const live = terminalLog({ show, out, input, env: { TERM: 'xterm-256color' }, stop, onInterrupt: () => { interrupts += 1; }, now: clock.now });
   const log = (msg) => { const line = show(T, msg); if (line !== null) live.print(line); };
   const key = (k) => input.emit('data', Buffer.from(k));
   return { out, input, clock, show, live, log, key, stopped, interrupts: () => interrupts };
@@ -47,7 +47,7 @@ test('off a terminal each line is written as it is, with nothing else', () => {
   const writes = [];
   const out = { isTTY: false, write: (s) => { writes.push(s); return true; } };
   const input = { isTTY: false, setRawMode: () => assert.fail('no raw mode off a terminal') };
-  const live = terminalLog({ show: Object.assign(() => '', { footer: () => [] }), out, input, env: {}, stoppers: new Map(), onInterrupt: () => {} });
+  const live = terminalLog({ show: Object.assign(() => '', { footer: () => [] }), out, input, env: {}, stop: () => false, onInterrupt: () => {} });
   live.print('12:00:00  a line');
   live.close();
   assert.deepEqual(writes, ['12:00:00  a line\n']);
