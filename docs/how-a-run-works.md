@@ -1,0 +1,68 @@
+[← Back to the README](../README.md)
+
+## How a run works
+```mermaid
+flowchart TD
+  start["Merge the base branch in, run setup"]:::factory -->|"fail"| setupFailed["Stop with the reason"]:::stop
+  start --> gate["Gate: how clear is the issue, 0 to 100?"]:::factory
+  gate -->|"below confidenceThreshold, a score of 1 or a contradiction"| ask["Stop with questions"]:::stop
+  gate --> impl["Implement, test-first"]:::factory
+  impl -->|"could not finish or no changes"| implStop["Stop with the reason"]:::stop
+  impl --> review["Review, read-only"]:::factory
+  review -->|"clean, or after a fix either way"| checks["Brakes and the factory's own checks"]:::factory
+  review -->|"findings"| fix["Fix"]:::factory
+  fix -->|"could not finish"| fixStop["Stop with the reason"]:::stop
+  fix -->|"after a fix: once more, findings become a note"| review
+  checks -->|"fail, the first time"| checkFix["Fix the failed check, then review, read-only"]:::factory
+  checkFix --> checks
+  checks -->|"fail again, held-out or timed out"| failed["Stop with the reason"]:::stop
+  checks --> testFiles["testFiles, when set: new tests that pass without the change become a note, no auto-merge"]:::factory
+  testFiles --> push["Push exactly the checked commit"]:::factory
+  push --> pr["Pull request"]:::factory
+  pr -->|"the brakes flagged something or a review raised a test concern"| draft["Draft pull request, stop so you read it"]:::stop
+  pr --> auto{"Auto-merge?"}:::factory
+  auto -->|"every condition below holds"| merged["GitHub auto-merge"]:::factory
+  auto -->|"otherwise"| byYou["You review and merge"]:::you
+  classDef you fill:#1d76db,stroke:#0b4f99,color:#ffffff
+  classDef factory fill:#eeeeee,stroke:#888888,color:#222222
+  classDef stop fill:#f0883e,stroke:#b35900,color:#ffffff
+```
+
+- **Polling:** every `pollSec` it lists labelled issues and pull requests and runs up to `maxParallel` at a time: highest Priority first, then lowest Effort, then oldest (the Priority and Effort issue fields; a pull request has neither, so it comes after the issues that do). Their check runs take turns, `maxParallelChecks` at a time, since full checks can use every core. An issue that lists issues under `## Depends on`, one `- #<n>` each, or is blocked by open issues in GitHub's *Relationships* (blocked-by links), waits until all of them are closed; the terminal says once what it waits for (`#160 waits for #151, #152`).
+- **Conflicts:** its own unlabelled pull requests (`factory/issue-<n>`, opened by you) that conflict get a `merge` run, as with `agent:merge`.
+- **Worktree:** one per issue, `runs/<target>/worktrees/issue-<n>`, shared by its pull request; the base is merged in (never rebased) before `explore` and `implement`, and it is removed when the issue or pull request closes.
+- **Setup** runs confined, with network, before each run's first session, since agents have no network.
+- **Port:** each run gets one free port for setup, sessions and checks.
+- **Explore:** one read-only session writes up the cause or the shape of the change, the files it touches and its side effects. It needs no network: it reads the code and history, and can run the tests in its sandbox to reproduce a bug. If it judges the change easy to undo (one `git revert`) and small in reach, it swaps `agent:explore` for `agent:implement`; otherwise it stops for your decision. The gate and implement sessions that follow get your newest write-up.
+- **The gate:** the first step of `implement`. A read-only session scores how clearly the issue can be built as written, from 0 to 100. Below `confidenceThreshold` (70), when any of its three scores (`clarity`, `size`, `checkable`, each 1 to 3) is 1 whatever the confidence, or when it finds statements in the issue that cannot all hold, it stops with its questions (and any contradictions, and files the issue names that do not exist). It also rates the difficulty (`simple`, `normal`, `hard`): a `simple` issue gets its first draft from `simpleModel`, unless it is likely to touch protected files or the last run stopped. Review and fixes always use `model`.
+- **Implement:** implement → review (read-only) → fix, if there were findings → the brakes and the factory's own checks → push of exactly the checked commit → pull request. The pull request is a **draft** only when the branch changes protected files; the run then stops so you read that part. Mark it ready yourself after reading; the factory never does. Once the pull request is open, ready or draft, the factory adds `agent:done` or `agent:needs-human` to the issue and then removes `agent:implement`; if adding the status fails, `agent:implement` stays. Removing `agent:needs-human` from a draft's issue therefore starts nothing; to build it again on the same branch, add `agent:implement` and remove `agent:needs-human`. After a stop without a pull request, `agent:implement` stays, and removing `agent:needs-human` starts another implement run on the same branch. Work a stopped run left uncommitted (a usage limit, a timeout, Ctrl-C twice) is kept first, before the base merge and setup, as one commit `Keep work left by a stopped run`; the implement session is told to check and finish it, and review, the brakes and the checks judge it with the rest of the branch.
+- **A failed check:** in every run that pushes (`implement`, `agent:review`, `agent:merge`), the first failed check starts one `fix` session with the failed command and its output, and the terminal says `#<n> │ checks failed, starting a fix session`. A read-only review follows, then the brakes and all checks again on the new commit. If the fix committed nothing (a flaky test, say), the checks run once more, without a review. A second failure stops the run; so does a fix that cannot finish. A held-out check, setup, or a check that timed out stops at once. The review's findings start no further fix: in `implement` they go into the pull request body under `## Review findings after the fix` (and auto-merge treats it as a review after a fix); in `agent:review` and `agent:merge` they go into a comment on the pull request. Its test concerns make the pull request a draft. The pull request says when its checks passed only after a fix.
+- **Tests in the sessions:** the code sessions (`implement`, `fix`, `rework`, `merge`) run only the test files they added, changed or affect, and quick whole-project checks such as a linter. They leave the full suite and the e2e tests to the factory's checks, which run after them.
+- **Step times:** setup, each check run, the `testFiles` run and any wait for a check slot are appended to `runs/<target>/logs/issue-<n>/steps.jsonl`, one `{"step", "start", "ms", "ok"}` line each, so runs can be compared. Session logs sit next to it.
+- **Auto-merge:** *experimental*: its rules may change in any release. With `autoMerge: true`, an `implement` run calls `gh pr merge --squash --auto` on its pull request, and says so in a comment, only when all of these hold:
+  - the target has `heldOutChecks` (the agent can read and change the target's `checks`, so they alone could be bent until they pass) and `testFiles` (without them no test runs on the base, so a test that passes without the change would go unnoticed);
+  - the pull request is not a draft;
+  - it lists no tests that pass without the change (see `testFiles`);
+  - the gate rated the issue `simple`;
+  - the review was clean, or it had findings, the fix finished and a second review after the fix was clean (the second review always runs after a fix; its findings start no second fix but go into the pull request body under `## Review findings after the fix`);
+  - fewer than 100 lines changed (additions + deletions, as GitHub counts them).
+
+  On the factory's own repository, this rule lives in `lib/auto-merge.mjs`, and the gate and review prompts that decide what is `simple` and what is a clean review live in `lib/prompts.mjs` and `prompts/`. All three are protected files, so a pull request that loosens them is a draft and is never auto-merged by the rule it changes.
+
+  `agent:review` and `agent:merge` runs never auto-merge: before they push, they turn auto-merge off on the pull request if it is on (`gh pr merge --disable-auto`), so GitHub never merges a change nobody read. Otherwise the terminal line says which one failed (`not auto-merged: …`), with no comment. If GitHub refuses (auto-merge not allowed in the repo settings, or anything else), a comment says why and asks you to merge it by hand; the run still ends `done`. With required checks, GitHub waits for them.
+
+  **When CI fails:** on every poll the factory looks at its own open pull requests (`factory/issue-<n>`) with auto-merge on. When CI on one of them has finished and failed, it turns auto-merge off, comments on the pull request with a link to the failed run, adds `agent:needs-human`, and the terminal shows it as a stop: `CI failed on <url>; auto-merge is off`. It does this once: the next poll sees auto-merge off and leaves the pull request alone. It never starts a fix by itself. Pending or passing CI, and pull requests without auto-merge, are left alone.
+
+  **When it merges:** on every poll the factory also reads the 20 newest merged pull requests. Each of its own (`factory/issue-<n>`) that carries its auto-merge comment and no merged comment yet gets one: `🏭 **Merged by auto-merge**` with the merge commit and time, and the terminal shows `merged by auto-merge as <sha>`. The comments on the pull request are the only record, so a restart posts nothing twice. A pull request merged by hand gets nothing; a failed `gh` call is logged and tried again on the next poll.
+- **Usage limit:** a session that fails at the Claude plan's usage limit stops its run without `agent:needs-human`: the trigger label stays and `agent:in-progress` goes. The factory then starts no new runs until the limit resets; runs already going keep going, and Ctrl-C works as always. It says so once per wait: `usage limit reached; waiting until <date and time>` in the terminal, and one comment on each waiting issue or pull request. After the reset it picks them up again by itself; a limit still there starts a new wait. The limit, its kind (5-hour or weekly) and the reset time come from the `rate_limit_event` lines the Claude CLI writes into the session's stream, never from what the agent, the checks or the issue say. Without a reset time there, it asks the plan usage lookup for that limit's reset, else it tries again after 60 minutes. Nothing is kept across a restart: a restarted factory simply runs the waiting issues, and hitting the limit again starts the wait again. Work left uncommitted is kept as a commit by the next `implement`, `agent:review` or `agent:merge` run, and a base merge left half done is undone and merged again; a rework judges and pushes everything since the pull request's last push, so commits a stopped rework made are not lost. A read-only session that changed files still stops. `--local` runs have no plan limit and stop as below.
+- **Retry:** the steps that change code (`implement`, `fix`, `rework`, `merge`) are told why the last run stopped: the newest "Factory stopped" comment since the last commit, marked as information. Gate, review and explore judge without it.
+- **Brakes:** what stops a push or makes the pull request a draft is under [*Confinement and brakes*](confinement.md).
+- **Live footer:** on a terminal, a footer under the scrolling log has one line per run, from its start until the run ends. While a session runs, the line shows the issue, the session, how long it has run, the step it is on (`⚙` a command, `📖` a read or search, `✏` an edit, `🔧` another tool, `🧠` the model's turn) and how long that step has run. From 2 minutes on one session step, the step time turns yellow with a `⚠`. Between sessions, the line shows the stage, how long the run has gone, and `🏭` with what the factory does: setup, brakes, waiting for a check slot, checks, held-out checks, tests on the base, push, pull request, auto-merge. These get no `⚠`: checks often take longer. When the output is piped or written to a file, or with `NO_COLOR` or a dumb terminal, there is no footer.
+
+  ```
+  #218 implement  4m 47s │ ⚙ npm test                        2m 10s
+  #228 implement 23m 02s │ ⚙ node test/conn.test.mjs   ⚠  19m 40s
+  #231 implement 31m 15s │ 🏭 checks                       6m 05s
+  ```
+- **Long steps:** a step that runs for 2 minutes leaves a yellow line in the log, and again every 5 minutes while it runs, on a terminal and in a file alike: `#228 │   implement · ⏳ 2m on: ⚙ node test/conn.test.mjs`.
+- **Stopping one session:** press `k`, type the issue number, Enter (Esc cancels). The factory kills that session and everything it started; the run stops with `stopped by you`, and other issues go on. While the footer can show, the terminal is in raw mode: Ctrl-C still works as in [*Use*](../README.md#use), and the terminal goes back to normal on exit.
