@@ -35,7 +35,7 @@
 
 ---
 
-### Task 1: Record the decisions
+### Task 1: Record the decisions (done by hand with the spec, not by the factory)
 
 **Files:**
 - Modify: `docs/adr/0006-development-tools-may-be-dev-dependencies.md`
