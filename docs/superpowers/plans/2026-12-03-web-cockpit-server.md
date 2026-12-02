@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-web-cockpit-design.md`
 
+**Out of these steps:** the rest of the spec's "Observability" section (gate confidence, rework count, stops by cause, owner wait time) comes with the inbox, history and stats in steps 4 and 5.
+
 ## Global Constraints
 
 - `lib/` and `factory.mjs` import only Node's standard library (ADR 0006).
@@ -88,7 +90,7 @@
 
 **Interfaces:**
 - Produces, in `lib/cockpit-types.mjs`:
-  - `@typedef {{ issue: number, stage: string, title: string | null, status: 'running' | 'done' | 'parked' | 'failed', startedAt: number, session: string | null, step: string | null, lastStepAt: number | null, endedAt: number | null, end: string | null }} Run`
+  - `@typedef {{ issue: number, stage: string, title: string | null, status: 'running' | 'done' | 'parked' | 'failed', startedAt: number, session: string | null, step: string | null, lastStepAt: number | null, endedAt: number | null, end: string | null, costUsd: number, tokensIn: number, cachedIn: number, tokensOut: number, denials: number, sessions: number }} Run`
   - `@typedef {{ repo: string, phase: 'starting' | 'running' | 'stopping' | 'stopped', warnings: string[], poll: string | null, runs: Run[] }} CockpitState`
 - Produces, in `lib/cockpit.mjs`: `cockpit({ repo }): { feed(msg: string, at: number): boolean, state(): CockpitState }`. `feed` returns whether the state changed.
 
@@ -105,8 +107,15 @@ The line shapes come from `lib/look.mjs` RULES and `lib/run.mjs`. Match on the f
   - A line for an issue with no run (`#99 gate step: x`) is ignored and `feed` returns `false`. A line that matches nothing returns `false`.
   - A poll line (whatever `pollLine` in `lib/loop.mjs` returns; copy one real example from `test/loop.test.mjs`) → `poll` holds it.
   - A multi-line message is read by its first line only.
+  - Usage from session-ended lines (format: `usageLine` in `lib/usage.mjs`), added up per run:
+    - `#12 gate session ended · 3 turns · 41s · 12k in (80% cached) · 3.4k out · ≈ $0.42` → `sessions: 1, tokensIn: 12000, cachedIn: 9600, tokensOut: 3400, costUsd: 0.42, denials: 0`.
+    - Then `#12 implement session ended · 20 turns · 9m12s · 1.3M in (95% cached) · 18k out · ≈ $3.10 · 2 denied` → `sessions: 2, tokensIn: 1312000, cachedIn: 1244600, tokensOut: 21400, costUsd: 3.52, denials: 2`.
+    - Counts read as `k` = 1 000 and `M` = 1 000 000. The cached share is rounded to whole tokens.
+    - A bare `#12 implement session ended` (no usage) → `sessions` +1, nothing else changes.
+    - A local run's `… · local, no token counts · local` → `sessions` +1 and no numbers.
+    - A new run starts at all zeros.
 - [ ] **Step 2: Run** `node --test test/cockpit.test.mjs`. Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** `cockpit({ repo })` with a `Map` of runs, keyed by issue. `state()` returns a fresh object, running runs first and then the ended ones, newest first. Add JSDoc on the export.
+- [ ] **Step 3: Implement** `cockpit({ repo })` with a `Map` of runs, keyed by issue. `state()` returns a fresh object, running runs first and then the ended ones, newest first. The usage parser is a private function in `lib/cockpit.mjs`. It does not change `lib/usage.mjs`, whose line it reads. Add JSDoc on the export.
 - [ ] **Step 4: Run** `node --test test/cockpit.test.mjs`. Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "Build the cockpit state from log lines"`
 

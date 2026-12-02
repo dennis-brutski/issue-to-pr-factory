@@ -127,6 +127,26 @@ What it does not protect against: a program running as the owner outside the san
 - **Editable on the page:** `pollSec`, `maxParallel`, `maxParallelChecks`, `model`, `gateModel`, `simpleModel`, `turns`, `sessionIdleMin`, `sessionTimeoutMin`, `checkTimeoutMin`, `maxBudgetUsd`, `confidenceThreshold`. Saved to a gitignored `local.web.json`, applied after `local.mjs`. Each value can be reset. The same checks as at startup apply, for example `sessionIdleMin` must stay above `commandMaxMin`.
 - **File only** (shown with "change in `<file>`"): `setup`, `checks`, `heldOutChecks`, `heldOutDir`, `testFiles`, `setupHosts`, `env`, `runtimeRead`, `sandboxRead`, `setupWrite`, `protectedFiles`, `protectedDirs`, `testDirs`, `testSupport`, `owner`, `triggers`, `states`, `autoMerge`, `remoteUrl`, `runDir`. The server refuses these, whatever the page sends.
 
+### Observability
+
+Checked against three research notebooks on agent pipelines and software factories. The factory already guards some of what they list: weakened tests and protected files (`lib/brakes.mjs`, `lib/verify.mjs`, ADR 0003), how each pull request was built (the pull request footer), and contention between check runs (`maxParallelChecks`). Others do not fit: cost counted twice by `--resume`, because the factory does not use `--resume`.
+
+**First version.** The data is already in logs, labels and comments.
+
+- **Denied tool calls.** `permission_denials`, already counted in `lib/usage.mjs` and shown as `N denied` on the session-ended line. Shown per session and per run. A session can end "successfully" although its tools were refused.
+- **Tokens and cost per run, live**, added up from the session-ended lines (`· 12k in (80% cached) · 3.4k out · ≈ $0.42`). The screen already reads cost from that line (ADR 0002).
+- **Gate confidence** next to each issue: in the inbox (a "not clear enough" stop names it), and in history from the gate session's log. It is not in a log line, and step 2 adds none.
+- **Rework count** per issue (×N), from the factory's rework comments (`isRework` in `lib/comments.mjs`), in the inbox and history.
+- **Why runs stop, by cause**, in stats: failed checks, brakes, not clear enough, setup, conflict, usage limit, crash. Read from the stop comments with the reasons in `lib/comments.mjs`, as `stats.mjs` counts them.
+- **Waiting for the owner vs. machine time**, in stats and per run. The hours an item had `agent:needs-human` are counted apart from agent and check time, so "time per issue" does not mostly measure how fast the owner answers. Comes from the item's label events (a new `gh` call, taught to the fake).
+
+**Later.** Each needs new collection or matching.
+
+- **Pull requests that came back:** factory pull requests later reverted, or followed by a fix issue. This is the one number that says whether the checks are strict enough.
+- **Outcomes by factory version:** stats grouped by the `factory` commit in each pull request's footer, to see whether a prompt change helped.
+- **A loop signal:** the same step several times in a row in one session (`npm test` again and again), shown before the idle or turn limit stops it.
+- **Context fill and compaction per session:** how full the model's context is and whether it was compacted. That explains late turns that slow down or forget the issue. Whether the event stream reports compaction reliably is not checked yet.
+
 ### Pages
 
 ```
@@ -168,4 +188,4 @@ What it does not protect against: a program running as the owner outside the san
 
 ## Later (not in these steps)
 
-Branch diff and the verify verdict for a running run, the full session transcript, browser notifications, pausing new runs, search and filters in history, closing or leaving an issue from the inbox.
+Branch diff and the verify verdict for a running run, the full session transcript, browser notifications, pausing new runs, search and filters in history, closing or leaving an issue from the inbox, and the observability items under "Later" above.
