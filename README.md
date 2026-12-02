@@ -30,7 +30,11 @@ flowchart TD
 
 Blue is you, grey is the factory, orange is a stop.
 
-![The factory's terminal during an implement run: one line per agent session, with turns, time, tokens and cost](docs/img/terminal-run.png)
+This is what a run looks like in the terminal. The log scrolls; under it, the **live activity footer** has one row per running issue with its stage, how long it has run and the step it is on. Press `k` there to stop one session (see [*How a run works*](docs/how-a-run-works.md)).
+
+![The factory's terminal while issues run: the scrolling log with one line per agent session, and at the bottom the live activity footer, one row per running issue with its stage, time and current step](docs/img/terminal-run.png)
+
+*The factory's terminal: the log of each run above, the live activity footer with one row per running issue at the bottom.*
 
 ## Trust model
 - **Trusted:** the base commit GitHub reports, your review, and the confinement.
@@ -90,7 +94,8 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 
 - With several targets, name one (or it says `choose a target: <names>`); a second start of a target says `already running (pid <n>)` unless the process holding `runs/<target>/factory.lock` died.
 - **Ctrl-C** stops picking up work and lets running agents finish.
-- **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement run keeps their uncommitted changes as a commit, an explore run stops on them.
+- **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement, rework or merge run keeps their uncommitted changes as a commit, an explore run stops on them.
+- If the factory itself hits an error it cannot go on from, it first parks every running issue (`agent:needs-human` and a comment with the error), then stops their sessions and exits.
 
 ## Labels
 You set one of these. Only labels **you** applied count.
