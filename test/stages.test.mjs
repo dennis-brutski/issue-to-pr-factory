@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -3166,12 +3166,16 @@ describe('tests that pass without the change', () => {
 });
 
 describe('live steps and stopping by hand', () => {
+  // Sessions a test still holds when it ends are let go, so a failed assertion fails the test instead of leaving the run waiting.
+  const holding = [];
+  afterEach(() => { for (const letGo of holding.splice(0)) letGo(); });
   // A runAgent that starts one step, then waits until the test lets it end.
   function held(result = ok({ confidence: 40, questions: ['Which?'] })) {
     let reached, finish;
     const started = new Promise((r) => { reached = r; });
     const runAgent = (a) => new Promise((resolve) => {
       finish = (r = result) => resolve(r);
+      holding.push(() => finish());
       reached(a); // first: on code without onStep the test fails at once instead of waiting forever
       a.onStep('⚙ node test/conn.test.mjs');
     });
@@ -3233,15 +3237,15 @@ describe('live steps and stopping by hand', () => {
     await done;
   });
 
-  test('a session can be stopped through deps.stoppers; the run parks with "stopped by you"', async () => {
+  test('a session can be stopped through board.stop; the run parks with "stopped by you"', async () => {
     const d = fakes({});
-    d.deps.stoppers = new Map();
+    d.deps.board = runBoard({ cfg: d.deps.cfg, gh: d.deps.gh });
     const h = held();
     d.deps.runAgent = h.runAgent;
     const done = runItem(issue, 'implement', d.deps, 4201);
     const a = await h.started;
     assert.equal(a.signal.aborted, false);
-    d.deps.stoppers.get(1)();
+    assert.equal(d.deps.board.stop(1), true);
     assert.equal(a.signal.aborted, true);
     h.finish({ ok: false, output: null, reason: 'stopped by you', sessionId: null, stopped: true });
     const r = await done;
@@ -3250,17 +3254,17 @@ describe('live steps and stopping by hand', () => {
     assert.match(d.comments[0], /stopped by you during the gate session/i);
     assert.equal(stopLabel(d.comments[0]), 'stopped by you');
     assert.ok(d.labelsAdded.includes('1:agent:needs-human'));
-    assert.equal(d.deps.stoppers.size, 0, 'no stopper left once the session ended');
+    assert.equal(d.deps.board.stop(1), false, 'no stopper left once the session ended');
   });
 
   test('a stopper given a reason (a fatal factory error) parks the run with that reason, not "stopped by you"', async () => {
     const d = fakes({});
-    d.deps.stoppers = new Map();
+    d.deps.board = runBoard({ cfg: d.deps.cfg, gh: d.deps.gh });
     const h = held();
     d.deps.runAgent = h.runAgent;
     const done = runItem(issue, 'implement', d.deps, 4201);
     const a = await h.started;
-    d.deps.stoppers.get(1)("the clone's git config at x was changed: credential.helper");
+    await d.deps.board.halt("the clone's git config at x was changed: credential.helper");
     assert.equal(a.signal.aborted, true);
     h.finish({ ok: false, output: null, reason: 'stopped by you', sessionId: null, stopped: true });
     const r = await done;
@@ -3275,7 +3279,7 @@ describe('live steps and stopping by hand', () => {
     const d = fakes({});
     let calls = 0;
     d.deps.runAgent = async () => { calls++; return { ok: true, output: {}, reason: '', sessionId: null }; };
-    d.deps.board = runBoard({ cfg: d.deps.cfg, gh: d.deps.gh, stoppers: new Map() });
+    d.deps.board = runBoard({ cfg: d.deps.cfg, gh: d.deps.gh });
     await d.deps.board.halt("the clone's git config at x was changed: credential.helper");
     const r = await runItem(issue, 'implement', d.deps, 4201);
     assert.equal(calls, 0);
@@ -3285,14 +3289,14 @@ describe('live steps and stopping by hand', () => {
   });
 
   test('stopping one issue leaves the other issue\'s session alone', async () => {
-    const stoppers = new Map();
     const one = fakes({}), two = fakes({});
+    const board = runBoard({ cfg: one.deps.cfg, gh: one.deps.gh });
     const h1 = held(), h2 = held();
-    Object.assign(one.deps, { stoppers, runAgent: h1.runAgent });
-    Object.assign(two.deps, { stoppers, runAgent: h2.runAgent });
+    Object.assign(one.deps, { board, runAgent: h1.runAgent });
+    Object.assign(two.deps, { board, runAgent: h2.runAgent });
     const d1 = runItem(issue, 'implement', one.deps, 4201), d2 = runItem({ ...issue, number: 2 }, 'implement', two.deps, 4202);
     const [a1, a2] = await Promise.all([h1.started, h2.started]);
-    stoppers.get(2)();
+    assert.equal(board.stop(2), true);
     await flush();
     assert.equal(a1.signal.aborted, false);
     assert.equal(a2.signal.aborted, true);
@@ -3314,7 +3318,7 @@ describe('live steps and stopping by hand', () => {
         d.deps.gh.comment = async (c, num, b) => { events.push(`${num}:comment`); d.comments.push(b); };
         return d;
       });
-      // Its gh calls and log lines go to the first run's, read when called; the tests stop the sessions themselves.
+      // Its gh calls and log lines go to the first run's, read when called; halt stops the sessions it holds.
       const gh = { addLabel: (...a) => all[0].deps.gh.addLabel(...a), comment: (...a) => all[0].deps.gh.comment(...a) };
       const board = runBoard({ cfg: all[0].deps.cfg, gh, log: (m) => all[0].deps.log(m) });
       const start = board.start;
@@ -3354,13 +3358,12 @@ describe('live steps and stopping by hand', () => {
 
     test('a run between sessions, with no stopper, is parked too', async () => {
       const { runs, events, all: [d], board } = sharing(1);
-      d.deps.stoppers = new Map();
       let inSetup, endSetup;
       const reached = new Promise((r) => { inSetup = r; });
       d.deps.runSetup = () => new Promise((resolve) => { endSetup = resolve; inSetup(); });
       const done = runItem(issue, 'implement', d.deps, 4201);
       await reached;
-      assert.equal(d.deps.stoppers.size, 0);
+      assert.equal(board.stop(1), false);
       const { handle, ...run } = runs.get(1);
       assert.deepEqual({ ...run, parked: handle.parked() }, { target: 1, stage: 'implement', parked: false });
       await board.halt(fatal);
@@ -3372,13 +3375,12 @@ describe('live steps and stopping by hand', () => {
 
     test('a run parked by halt says nothing more when its stage then fails; in-progress still goes', async () => {
       const { runs, events, all: [d], board } = sharing(1);
-      d.deps.stoppers = new Map();
       const h = held();
       d.deps.runAgent = h.runAgent;
       const done = runItem(issue, 'implement', d.deps, 4201);
-      await h.started;
+      const a = await h.started;
       await board.halt(fatal);
-      d.deps.stoppers.get(1)(fatal);
+      assert.equal(a.signal.aborted, true);
       h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
       const r = await done;
       assert.equal(r.outcome, 'parked');
@@ -3433,7 +3435,6 @@ describe('live steps and stopping by hand', () => {
 
     test('a park whose needs-human label failed names in-progress, and the run keeps in-progress on', async () => {
       const { events, all: [d] } = sharing(1);
-      d.deps.stoppers = new Map();
       d.deps.gh.addLabel = async (c, num, l) => {
         if (l === 'agent:needs-human') throw new Error('HTTP 502');
         events.push(`${num}:${l}`);
@@ -3443,12 +3444,12 @@ describe('live steps and stopping by hand', () => {
       const h = held();
       d.deps.runAgent = h.runAgent;
       const done = runItem(issue, 'implement', d.deps, 4201);
-      await h.started;
+      const a = await h.started;
       await d.deps.board.halt(fatal);
       assert.equal(d.comments.length, 1);
       assert.match(d.comments[0], /agent:in-progress/);
       assert.doesNotMatch(d.comments[0], /agent:needs-human/);
-      d.deps.stoppers.get(1)(fatal);
+      assert.equal(a.signal.aborted, true);
       h.finish({ ok: false, output: null, reason: 'stopped', sessionId: null, stopped: true });
       assert.equal((await done).outcome, 'parked');
       assert.deepEqual(events, ['1:agent:in-progress', '1:comment'], 'in-progress stays on in place of needs-human');

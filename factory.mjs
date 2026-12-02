@@ -31,21 +31,20 @@ try { args = parseFactoryArgs(process.argv.slice(2)); cfg = await loadSettings(a
 const root = cfg.runDir;
 const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // checks the clone before each git command
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: cfg.pollSec });
-// The running sessions' stop functions (lib/stages.mjs), for `k` in the footer.
-const stoppers = new Map();
+// Every run from its start until it ends (lib/runs.mjs), so a fatal error can halt them all: after it, runs start no more sessions.
+// Made before the footer, so its `k` always finds the board; log is read only when the board logs.
+const board = runBoard({ cfg, gh, log: (m) => log(m) });
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
-const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stoppers, onInterrupt: process.emit.bind(process, 'SIGINT') });
+const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stop: board.stop, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
 const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
-// Every run from its start until it ends (lib/runs.mjs), so a fatal error can halt them all: after it, runs start no more sessions.
-const board = runBoard({ cfg, gh, log, stoppers });
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
 // stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs.
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, stoppers, board, checkSlots: slots(cfg.maxParallelChecks),
+const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
   downloadImage,
   planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping };
 
