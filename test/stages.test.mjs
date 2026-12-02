@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -3166,12 +3166,16 @@ describe('tests that pass without the change', () => {
 });
 
 describe('live steps and stopping by hand', () => {
+  // Sessions a test still holds when it ends are let go, so a failed assertion fails the test instead of leaving the run waiting.
+  const holding = [];
+  afterEach(() => { for (const letGo of holding.splice(0)) letGo(); });
   // A runAgent that starts one step, then waits until the test lets it end.
   function held(result = ok({ confidence: 40, questions: ['Which?'] })) {
     let reached, finish;
     const started = new Promise((r) => { reached = r; });
     const runAgent = (a) => new Promise((resolve) => {
       finish = (r = result) => resolve(r);
+      holding.push(() => finish());
       reached(a); // first: on code without onStep the test fails at once instead of waiting forever
       a.onStep('⚙ node test/conn.test.mjs');
     });
