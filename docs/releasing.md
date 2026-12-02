@@ -11,13 +11,33 @@ Releases are git tags (`v0.1.0`, `v0.2.0`, …) with GitHub release notes. Versi
 
 ## How to release
 
-The owner runs this on a clean `main`:
+Every change goes through a pull request, releases too. The owner does this, with `<version>` as the new number, like `0.4.0`:
 
-```sh
-npm version minor -m "Release %s"     # or patch; bumps package.json, commits, tags
-git push --follow-tags
-gh release create v0.2.0 --generate-notes
-```
+1. From a clean, up-to-date `main`, create a branch: `git switch -c release-<version>`.
+2. Bump the version, without committing or tagging:
+
+   ```sh
+   npm version minor --no-git-tag-version     # or patch
+   ```
+
+   This changes `package.json` and `package-lock.json`. It may rewrap lines in `package.json` (such as `engines`); that is fine.
+3. Run `npm test`, `npm run lint` and `npm run typecheck`. Commit as "Release <version>", push the branch and open a pull request.
+4. After CI passes, squash-merge it.
+5. Update `main`, then tag the merge commit and push the tag:
+
+   ```sh
+   git switch main
+   git pull --ff-only
+   git tag -a v<version> -m "Release <version>"     # on the merge commit
+   git push origin v<version>
+   ```
+
+   The tag goes on the merge commit, not on the branch: a squash merge leaves the branch's commits out of `main`.
+6. Create the GitHub release. `<notes>` is a file with any change users must act on; it goes at the top of the notes:
+
+   ```sh
+   gh release create v<version> --title v<version> --notes-file <notes> --generate-notes
+   ```
 
 Then rewrite the generated notes by hand, in the shape of the earlier releases:
 
