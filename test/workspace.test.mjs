@@ -507,6 +507,87 @@ describe('diff', () => {
     const later = await (await ws.againstBase(dir, 'master')).diff(['b.txt', 'c.txt'], since);
     assert.doesNotMatch(later, /\+bee/); assert.match(later, /\+sea/);
   });
+
+  // The diff the owner reads before approving setup (ADR 0007): protected paths only, from the merge base to one commit.
+  const handle = () => workspace({ root, url: origin, base: 'master' });
+  const PROTECTED = ['package.json', 'AGENTS.md', '.github/'];
+
+  test('protectedDiff holds the protected paths a commit changes, and nothing else', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src', 'a.js'), 'export const a = 1;\n');
+    await commitFile(dir, 'package.json', '{ "name": "demo" }\n', 'change package.json and src/a.js');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    const diff = await h.protectedDiff(dir, sha, PROTECTED);
+    assert.match(diff, /^diff --git a\/package\.json b\/package\.json$/m);
+    assert.match(diff, /^\+\{ "name": "demo" \}$/m);
+    assert.doesNotMatch(diff, /src\/a\.js/);
+  });
+
+  test('protectedDiff starts at the merge base: what the base gained since is not in it', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'branch\n');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    await commitFile(seed, 'AGENTS.md', 'base rules\n'); await git(seed, 'push', '-q', 'origin', 'master');
+    await h.ensureWorktree(7); // fetches the moved base into the clone
+    const diff = await h.protectedDiff(dir, sha, PROTECTED);
+    assert.match(diff, /\+branch/);
+    assert.doesNotMatch(diff, /AGENTS\.md/);
+  });
+
+  test('protectedDiff of a sha the clone does not have is null', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    assert.equal(await h.protectedDiff(dir, 'f'.repeat(40), PROTECTED), null);
+    assert.equal(await h.protectedDiff(dir, '--output=x', PROTECTED), null);
+  });
+
+  test('protectedDiff over 200 KB is cut, and ends with a line that says so', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', `${'x'.repeat(99)}\n`.repeat(3000)); // 300 KB
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    const diff = await h.protectedDiff(dir, sha, PROTECTED);
+    assert.ok(diff.endsWith('\n… diff cut at 200 KB\n'), diff.slice(-200));
+    assert.ok(Buffer.byteLength(diff) <= 200 * 1024 + 100, `${Buffer.byteLength(diff)} bytes`);
+    assert.ok(Buffer.byteLength(diff) > 190 * 1024);
+  });
+
+  test('protectedDiff changes nothing in the worktree, also for an older commit', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'one\n');
+    const older = await git(dir, 'rev-parse', 'HEAD');
+    await commitFile(dir, 'package.json', 'two\n');
+    const head = await git(dir, 'rev-parse', 'HEAD');
+    assert.match(await h.protectedDiff(dir, older, PROTECTED), /\+one/);
+    assert.equal(await git(dir, 'status', '--porcelain'), '');
+    assert.equal(await git(dir, 'rev-parse', 'HEAD'), head);
+    assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), 'two\n');
+  });
+
+  test('protectedDiff without a merge base (origin/<base> gone, or no common ancestor) is null', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'branch\n');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    await git(dir, 'checkout', '-q', '--orphan', 'lonely');
+    await commitFile(dir, 'package.json', 'alone\n');
+    const lonely = await git(dir, 'rev-parse', 'HEAD');
+    assert.equal(await h.protectedDiff(dir, lonely, PROTECTED), null);
+    await git(dir, 'update-ref', '-d', 'refs/remotes/origin/master');
+    assert.equal(await h.protectedDiff(dir, sha, PROTECTED), null);
+  });
+
+  test('protectedDiff of no paths is empty, not the whole diff', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'branch\n');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    assert.equal(await h.protectedDiff(dir, sha, []), '');
+  });
 });
 
 // The workspace handle checks the clone before every git command it runs:
@@ -561,6 +642,14 @@ describe('handle guard', () => {
       ['removeWorktree', () => h.removeWorktree(7)], ['ensureClone', () => h.ensureClone()], ['checkClone', () => h.checkClone()]];
     for (const [name, call] of calls)
       await assert.rejects(call, /credential\.helper/, name);
+  });
+
+  test('planted clone config stops protectedDiff', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    const sha = (await h.headInfo(dir)).sha;
+    await plant();
+    await assert.rejects(() => h.protectedDiff(dir, sha, ['package.json']), /credential\.helper/);
   });
 
   test('planted clone config stops keepLeftovers before it commits', async () => {

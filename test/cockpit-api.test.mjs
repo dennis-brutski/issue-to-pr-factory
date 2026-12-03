@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { cockpitRoutes } from '../lib/cockpit-api.mjs';
 import { config } from './fixtures/config.mjs';
 import { stopped, reasons } from '../lib/comments.mjs';
+import { verifyBranch } from '../lib/verify.mjs';
+import { BUILT_IN_FILES, BUILT_IN_DIRS } from '../lib/brakes.mjs';
+import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 
 /** The routes with a fake board whose stop answers `running`, and the log lines they write. */
 function setup(running) {
@@ -214,4 +217,174 @@ test('a body that is not a JSON object is 400 on retry and on approve, and gh is
     assert.deepEqual(await approve(9, body), { status: 400, body: { error: 'send the body as a JSON object' } });
   }
   assert.deepEqual(calls, []);
+});
+
+const SHA = 'a'.repeat(40);
+
+/** A stop before setup as the implement stage posts it: lib/verify.mjs's own park text for `head`. */
+async function beforeSetup(cfg, head = SHA) {
+  const ws = fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: 'package.json' }] }),
+    headInfo: async () => ({ sha: head }) });
+  const { park } = await verifyBranch(ws, cfg, '/w', { before: 'setup' });
+  return stopped('implement', /** @type {string} */ (park), cfg.states.needsHuman);
+}
+
+/**
+ * The setup routes with a fake `gh` and a fake workspace that records each protectedDiff call; an Error as `diff` is thrown.
+ * @param {{ stop?: string | null, labels?: string[] | null, extra?: any[], diff?: string | null | Error, failRemove?: string | null,
+ *   failList?: string | null, failComment?: string | null }} [opts]
+ */
+async function setupRoutes({ stop = null, labels = null, extra = [], diff = 'diff --git a/package.json b/package.json\n', failRemove = null,
+  failList = null, failComment = null } = {}) {
+  const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web', protectedFiles: ['package.json'], protectedDirs: ['scripts/'] };
+  /** @type {any[][]} */
+  const calls = [];
+  /** @type {string[]} */
+  const lines = [];
+  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: labels ?? [cfg.states.needsHuman], headRef: null,
+    comments: [{ author: cfg.owner, body: stop ?? await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }, ...extra] };
+  const gh = {
+    listCandidates: async () => { if (failList) throw new Error(failList); return [candidate].filter((c) => c.labels.length); },
+    listOpenIssues: async () => [],
+    comment: async (_c, n, body) => { calls.push(['comment', n, body]); if (failComment) throw new Error(failComment); candidate.comments.push({ author: cfg.owner, body, at: '2026-11-02T00:00:00Z' }); },
+    removeLabel: async (_c, n, label) => {
+      calls.push(['removeLabel', n, label]);
+      if (failRemove) { const message = failRemove; failRemove = null; throw new Error(message); }
+      candidate.labels = candidate.labels.filter((l) => l !== label);
+    },
+  };
+  const ws = fakeWorkspace({ protectedDiff: async (dir, sha, paths) => { calls.push(['protectedDiff', dir, sha, paths]); if (diff instanceof Error) throw diff; return diff; } });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws }));
+  const getDiff = (n) => routes['GET /api/items/:n/setup-diff']({ params: { n }, body: {}, query: new URLSearchParams() });
+  const approve = (n, body) => routes['POST /api/items/:n/approve-setup']({ params: { n }, body, query: new URLSearchParams() });
+  return { cfg, ws, calls, lines, getDiff, approve, candidate };
+}
+
+test('the setup diff of a setup item is the protected paths\' diff at the sha its stop names', async () => {
+  const { cfg, ws, calls, getDiff } = await setupRoutes();
+  const r = await getDiff(7);
+  assert.deepEqual(r, { status: 200, body: { sha: SHA, files: ['protected file changed: package.json'], diff: 'diff --git a/package.json b/package.json\n' } });
+  assert.deepEqual(calls, [['protectedDiff', ws.paths(7).worktree, SHA, [...BUILT_IN_FILES, ...cfg.protectedFiles, ...BUILT_IN_DIRS, ...cfg.protectedDirs]]]);
+});
+
+test('the setup diff of an item that waits for another reason, or of an unknown item, is 404', async () => {
+  const { calls, getDiff } = await setupRoutes({ stop: stopped('implement', 'It broke.', config.states.needsHuman) });
+  assert.deepEqual(await getDiff(7), { status: 404, body: { error: '#7 is not waiting for a setup approval' } });
+  assert.deepEqual(await getDiff(12), { status: 404, body: { error: '#12 is not waiting for a setup approval' } });
+  assert.deepEqual(calls, []);
+});
+
+test('the setup diff of a sha the factory\'s clone does not have is 404', async () => {
+  const { getDiff } = await setupRoutes({ diff: null });
+  assert.deepEqual(await getDiff(7), { status: 404, body: { error: `the factory's clone does not have ${SHA.slice(0, 7)}` } });
+});
+
+test('the setup diff whose worktree cannot be read is 404 with a plain sentence, and the cause goes to the terminal', async () => {
+  const { getDiff, lines } = await setupRoutes({ diff: new Error("ENOENT: no such file or directory, open '/w/.git'") });
+  assert.deepEqual(await getDiff(7), { status: 404, body: { error: "the factory's clone has no readable worktree for #7; see the terminal" } });
+  assert.deepEqual(lines, ["#7 cockpit: could not read the setup diff: ENOENT: no such file or directory, open '/w/.git'"]);
+});
+
+test('approve setup with the stop\'s sha posts the approval line, removes needs-human, and logs it', async () => {
+  const { cfg, calls, lines, approve } = await setupRoutes();
+  assert.deepEqual(await approve(7, { sha: SHA }), { status: 200, body: { approvedSetup: 7, sha: SHA } });
+  assert.deepEqual(calls, [['comment', 7, `approve protected setup ${SHA}`], ['removeLabel', 7, cfg.states.needsHuman]]);
+  assert.deepEqual(lines, ['#7 cockpit: approved setup for aaaaaaa']);
+});
+
+test('approve setup with another sha is 409 and changes nothing', async () => {
+  const { calls, lines, approve } = await setupRoutes();
+  assert.deepEqual(await approve(7, { sha: 'b'.repeat(40) }), { status: 409, body: { error: 'the branch moved; read the new diff first' } });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(lines, []);
+});
+
+test('approve setup that is already approved is 409, with no second comment', async () => {
+  const { approve, calls } = await setupRoutes({ extra: [{ author: config.owner, body: `approve protected setup ${SHA}`, at: '2026-11-01T02:00:00Z' }] });
+  assert.deepEqual(await approve(7, { sha: SHA }), { status: 409, body: { error: `setup for ${SHA.slice(0, 7)} is already approved; retry #7 to run it` } });
+  assert.deepEqual(calls, []);
+});
+
+test('a double approve: the second is 409 and only one comment is posted', async () => {
+  const { approve, calls } = await setupRoutes();
+  assert.equal((await approve(7, { sha: SHA })).status, 200);
+  assert.deepEqual(await approve(7, { sha: SHA }), { status: 409, body: { error: '#7 is not waiting for a setup approval' } });
+  assert.equal(calls.filter((c) => c[0] === 'comment').length, 1);
+});
+
+test('approve setup without a sha, or with a body that is not an object, is 400', async () => {
+  const { approve, calls } = await setupRoutes();
+  for (const body of [{}, { sha: 5 }, null, [1]]) assert.equal((await approve(7, body)).status, 400);
+  assert.deepEqual(calls, []);
+});
+
+test('approve setup whose label removal fails is 502 and says the approval was posted', async () => {
+  const { approve, lines } = await setupRoutes({ failRemove: 'gh: no network' });
+  assert.deepEqual(await approve(7, { sha: SHA }),
+    { status: 502, body: { error: 'posted the approval, but could not remove agent:needs-human: gh: no network' } });
+  assert.deepEqual(lines, []);
+});
+
+test('the setup diff and approve setup answer 502 when gh cannot list the items, and change nothing', async () => {
+  const { approve, getDiff, calls, lines } = await setupRoutes({ failList: 'gh: no network' });
+  assert.deepEqual(await getDiff(7), { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
+  assert.deepEqual(await approve(7, { sha: SHA }), { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(lines, []);
+});
+
+test('approve setup whose comment fails is 502, says the approval was not posted, and keeps needs-human', async () => {
+  const { approve, calls, lines } = await setupRoutes({ failComment: `gh: HTTP 500 ${'y'.repeat(400)}` });
+  const r = /** @type {any} */ (await approve(7, { sha: SHA }));
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /^could not post the approval: gh: HTTP 500 y+$/);
+  assert.equal(r.body.error.length, 300);
+  assert.deepEqual(calls, [['comment', 7, `approve protected setup ${SHA}`]]);
+  assert.deepEqual(lines, []);
+});
+
+test('the setup diff without protected paths in the config asks for the built-in ones only', async () => {
+  const { cfg, ws, calls, getDiff } = await setupRoutes();
+  delete (/** @type {any} */ (cfg)).protectedFiles;
+  delete (/** @type {any} */ (cfg)).protectedDirs;
+  assert.equal((await getDiff(7)).status, 200);
+  assert.deepEqual(calls, [['protectedDiff', ws.paths(7).worktree, SHA, [...BUILT_IN_FILES, ...BUILT_IN_DIRS]]]);
+});
+
+test('failures that are not Errors are reported with what was thrown', async () => {
+  const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web', protectedFiles: ['package.json'] };
+  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null,
+    comments: [{ author: cfg.owner, body: await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }] };
+  /** @type {string[]} */
+  const lines = [];
+  let failComment = true;
+  const gh = {
+    listCandidates: async () => [candidate],
+    comment: async () => { if (failComment) throw 'gh: no network'; },
+    removeLabel: async () => { throw 'gh: rate limited'; },
+  };
+  const ws = fakeWorkspace({ protectedDiff: async () => { throw 'git: broken'; } });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws }));
+  const at = (route, body = {}) => routes[route]({ params: { n: 7 }, body, query: new URLSearchParams() });
+  assert.equal((await at('GET /api/items/:n/setup-diff')).status, 404);
+  assert.deepEqual(lines, ['#7 cockpit: could not read the setup diff: git: broken']);
+  assert.deepEqual(await at('POST /api/items/:n/approve-setup', { sha: SHA }),
+    { status: 502, body: { error: 'could not post the approval: gh: no network' } });
+  failComment = false;
+  assert.deepEqual(await at('POST /api/items/:n/approve-setup', { sha: SHA }),
+    { status: 502, body: { error: 'posted the approval, but could not remove agent:needs-human: gh: rate limited' } });
+});
+
+test('retry and approve answer 502 when gh cannot read the items, and change nothing', async () => {
+  const fail = async () => { throw new Error('gh: no network'); };
+  const gh = { listCandidates: fail, listOpenIssues: fail, comment: fail, addLabel: fail, removeLabel: fail };
+  /** @type {string[]} */
+  const lines = [];
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh, board: {}, log: (m) => lines.push(m), ws: {} }));
+  const query = new URLSearchParams();
+  assert.deepEqual(await routes['POST /api/items/:n/retry']({ params: { n: 7 }, body: {}, query }),
+    { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
+  assert.deepEqual(await routes['POST /api/issues/:n/approve']({ params: { n: 9 }, body: { stage: 'implement' }, query }),
+    { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
+  assert.deepEqual(lines, []);
 });
