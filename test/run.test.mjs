@@ -10,6 +10,8 @@ import { stopped, reasons, gateQuestions } from '../lib/comments.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
 import { fakeGh } from './fakes/gh.mjs';
 import { tempDir } from './fakes/tmp.mjs';
+import { readFileSync } from 'node:fs';
+import { timed as timedStep } from '../lib/run.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const issue = {
@@ -182,4 +184,15 @@ test('a run gives its stages gh, cfg, log, the branch and the log folder as plai
   assert.equal(run.logs, run.p.logs);
   run.log('hello');
   assert.deepEqual(logs, ['hello']);
+});
+
+test('timed writes the stage it is given on its step in steps.jsonl, and none when not given', async () => {
+  const logs = tempDir('timed-');
+  await timedStep(logs, 'setup', async () => ({ ok: true }), undefined, { stage: 'review' });
+  await timedStep(logs, 'checks', async () => ({ ok: false }));
+  const [setup, checks] = readFileSync(join(logs, 'steps.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual([setup.step, setup.ok, setup.stage], ['setup', true, 'review']);
+  assert.equal(typeof setup.ms, 'number');
+  assert.ok(!Number.isNaN(Date.parse(setup.start)));
+  assert.deepEqual([checks.step, checks.ok, 'stage' in checks], ['checks', false, false]);
 });
