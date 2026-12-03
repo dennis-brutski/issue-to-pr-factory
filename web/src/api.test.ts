@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { call, connect, stopRun } from './api';
+import { approveIssue, approveSetup, call, connect, inbox, retry, setupDiff, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -183,4 +183,50 @@ test('stopRun answers the server\'s error', async () => {
 test('stopRun says the factory did not answer when fetch fails', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
   expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
+});
+
+test('inbox() reads /api/inbox', async () => {
+  answers(200, '{"stopped":[],"ready":[],"setup":[]}');
+  expect(await inbox()).toEqual({ ok: true, inbox: { stopped: [], ready: [], setup: [] } });
+  expect(sent).toEqual([{ url: '/api/inbox', method: 'GET' }]);
+});
+
+test('retry(7) posts {} and retry(7, answer) posts the answer', async () => {
+  answers(200, '{"retried":7}');
+  expect(await retry(7)).toEqual({ ok: true, retried: 7 });
+  expect(await retry(7, 'Use three columns.')).toEqual({ ok: true, retried: 7 });
+  expect(sent.map((s) => [s.url, s.method, s.body])).toEqual([
+    ['/api/items/7/retry', 'POST', '{}'],
+    ['/api/items/7/retry', 'POST', '{"answer":"Use three columns."}'],
+  ]);
+});
+
+test('approveIssue posts the stage', async () => {
+  answers(200, '{"approved":7,"stage":"explore"}');
+  expect(await approveIssue(7, 'explore')).toEqual({ ok: true, approved: 7, stage: 'explore' });
+  expect(sent[0]).toMatchObject({ url: '/api/issues/7/approve', method: 'POST', body: '{"stage":"explore"}' });
+});
+
+test('setupDiff reads the diff, approveSetup posts the sha', async () => {
+  const sha = 'a'.repeat(40);
+  answers(200, JSON.stringify({ sha, files: ['package.json'], diff: '' }));
+  expect(await setupDiff(7)).toEqual({ ok: true, sha, files: ['package.json'], diff: '' });
+  answers(200, JSON.stringify({ approvedSetup: 7, sha }));
+  expect(await approveSetup(7, sha)).toEqual({ ok: true, approvedSetup: 7, sha });
+  expect(sent[0]).toMatchObject({ url: '/api/items/7/approve-setup', method: 'POST', body: JSON.stringify({ sha }) });
+});
+
+test('an inbox action answers the server\'s error', async () => {
+  answers(409, '{"error":"#7 is not waiting for you"}');
+  expect(await retry(7)).toEqual({ ok: false, error: '#7 is not waiting for you' });
+});
+
+test('an inbox call says the factory did not answer when fetch fails', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
+  expect(await inbox()).toEqual({ ok: false, error: 'The factory did not answer.' });
+});
+
+test('an inbox call does not throw on an answer that is not JSON', async () => {
+  answers(200, '<html></html>');
+  expect(await inbox()).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
 });

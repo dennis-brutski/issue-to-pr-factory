@@ -1,5 +1,5 @@
 // The only place that calls fetch or EventSource.
-import type { CockpitApi, CockpitState } from './types';
+import type { CockpitApi, CockpitState, Inbox } from './types';
 
 /**
  * Follows the factory's live state on `/api/events`.
@@ -79,6 +79,68 @@ export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false
   const r = await send<'POST /api/runs/:issue/stop'>(`/api/runs/${issue}/stop`, init);
   if (r.ok) return { ok: true };
   return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+}
+
+/** An inbox call's answer: ok with what the server sent, or the error to show. */
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** Turns a route's answer into a Result; a lost factory and a body that is not JSON get their own words. */
+async function result<K extends keyof CockpitApi, T>(sent: Promise<Answer<K>>, ok: (a: CockpitApi[K]['answer']) => T): Promise<Result<T>> {
+  let r: Answer<K>;
+  try {
+    r = await sent;
+  } catch {
+    return { ok: false, error: 'The factory did not answer with JSON.' };
+  }
+  if (r.ok) return { ok: true, ...ok(r.answer) };
+  return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+}
+
+/**
+ * Everything that waits for the owner. Never throws.
+ * @returns the inbox, or the error to show
+ */
+export function inbox(): Promise<Result<{ inbox: Inbox }>> {
+  return result(call('GET /api/inbox', {}), (answer) => ({ inbox: answer }));
+}
+
+/**
+ * Retries a stopped item, as removing needs-human by hand does; with an answer, posts it as a comment first. Never throws.
+ * @param n the issue or pull request
+ * @param answer the owner's answer; left out for a plain retry
+ * @returns ok, or the server's error (a 409 when it no longer waits)
+ */
+export function retry(n: number, answer?: string): Promise<Result<{ retried: number }>> {
+  return result(call('POST /api/items/:n/retry', { n }, answer === undefined ? {} : { answer }), (a) => a);
+}
+
+/**
+ * Approves a ready issue for a stage: the factory adds that stage's trigger label. Never throws.
+ * @param n the issue
+ * @param stage implement or explore
+ * @returns ok, or the server's error
+ */
+export function approveIssue(n: number, stage: 'implement' | 'explore'): Promise<Result<{ approved: number; stage: 'implement' | 'explore' }>> {
+  return result(call('POST /api/issues/:n/approve', { n }, { stage }), (a) => a);
+}
+
+/**
+ * The protected files' diff of a stop before setup. Never throws.
+ * @param n the item
+ * @returns the full commit sha, the files the stop lists and the diff text, or the server's error
+ */
+export function setupDiff(n: number): Promise<Result<{ sha: string; files: string[]; diff: string }>> {
+  return result(call('GET /api/items/:n/setup-diff', { n }), (a) => a);
+}
+
+/**
+ * Approves setup with network for one commit (ADR 0007). Never throws.
+ * @param n the item
+ * @param sha the full commit sha whose diff the owner read
+ * @returns ok, or the server's error (a 409 when the branch moved)
+ */
+export function approveSetup(n: number, sha: string): Promise<Result<{ approvedSetup: number; sha: string }>> {
+  return result(call('POST /api/items/:n/approve-setup', { n }, { sha }), (a) => a);
 }
 
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
