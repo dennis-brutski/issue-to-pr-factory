@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { acquireLock } from './lock.mjs';
 import { PULLS_JQ, COMMENTS_JQ } from '../../../lib/github.mjs';
 import { OPEN_ISSUES_JQ } from '../../../lib/github.mjs';
+import { labelEventsJq } from '../../../lib/github.mjs';
 
 const argv = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
@@ -92,6 +93,7 @@ try {
       if (s.removeLabelError) die(s.removeLabelError); // GitHub refuses, not with a 404
       if (!i.labels.includes(l)) die('gh: Label does not exist (HTTP 404)');
       i.labels = i.labels.filter((x) => x !== l);
+      (i.labelRemovals ??= []).push({ label: l, actor: s.login, at: now() }); // for listLabelEvents
     } else unsupported();
   } else if (pos[0] === 'api' && opt.method === 'POST' && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/)) {
     item(m[1]).comments.push({ author: s.login, body: stdin(), at: now() });
@@ -118,6 +120,14 @@ try {
     // Closed issues and pull requests (merged ones too) with the label: the first page, newest first.
     const l = decodeURIComponent(m[1]);
     out = s.items.filter((i) => i.state !== 'OPEN' && i.labels.includes(l)).sort((a, b) => b.number - a.number).slice(0, Number(m[2])).map((i) => i.number).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.paginate && /^repos\/[^/]+\/[^/]+\/issues\/events\?per_page=100$/.test(pos[1])
+    && (m = /\.label\.name == ("(?:[^"\\]|\\.)*")\)/.exec(opt.jq ?? '')) && opt.jq === labelEventsJq(JSON.parse(m[1]))) {
+    // The repo's issue events of one label: each add from labelEvents, each removal from labelRemovals, oldest first.
+    const label = JSON.parse(m[1]);
+    out = s.items.flatMap((i) => [
+      ...i.labelEvents.filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'labeled', at: e.at })),
+      ...(i.labelRemovals ?? []).filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'unlabeled', at: e.at })),
+    ]).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => JSON.stringify(e)).join('\n');
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
     // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
     const limit = Number(argv[argv.indexOf('--limit') + 1]);
