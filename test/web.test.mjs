@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { connect, createServer } from 'node:net';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { selfSigned } from '../lib/cert.mjs';
 import { startWeb } from '../lib/web.mjs';
@@ -260,20 +260,16 @@ test('a write on the home network listener needs its own https origin', async (t
 });
 
 test('a sender that is not allowed is cut off before any answer', async (t) => {
-  const web = await serveLan(t, { allow: () => false });
-  const { port } = new URL(web.url);
-  const got = await new Promise((resolve) => {
-    let data = '';
-    let connected = false;
-    const socket = connect(Number(port), LAN, () => {
-      connected = true;
-      socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
-    });
-    socket.on('data', (c) => { data += c; });
-    socket.on('error', () => {});
-    socket.on('close', () => resolve({ connected, data }));
-  });
-  assert.deepEqual(got, { connected: true, data: '' });
+  /** A real TLS request: its status, or the socket error that ended it. */
+  const attempt = (/** @type {string} */ url) => secure(url, { headers: { cookie } }).then(
+    (res) => ({ status: res.status, error: null }),
+    (/** @type {NodeJS.ErrnoException} */ err) => ({ status: null, error: err.code === 'ECONNRESET' ? 'ECONNRESET' : err.message }));
+  const allowed = await serveLan(t, { allow: () => true });
+  assert.deepEqual(await attempt(`${allowed.lanUrl}/`), { status: 200, error: null });
+  const shut = await serveLan(t, { allow: () => false });
+  const got = await attempt(`${shut.lanUrl}/`);
+  assert.equal(got.status, null);
+  assert.ok(got.error === 'ECONNRESET' || got.error === 'socket hang up', String(got.error));
 });
 
 test('the allow check gets the sender address', async (t) => {
@@ -312,6 +308,8 @@ test('close frees both listeners', async (t) => {
   assert.equal(await stream.next(1000), null);
   const again = await startWeb({ port, state: fresh, dist: tempDir('web-'), token,
     lan: { host: LAN, cert: lanCert.cert, key: lanCert.key } });
+  assert.equal(again.lanError, null);
+  assert.equal(again.lanUrl, `https://${LAN}:${port}`);
   await again.close();
 });
 
