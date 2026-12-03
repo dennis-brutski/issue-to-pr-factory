@@ -620,15 +620,17 @@ async function settingsSetup({ page = null, writeFile = undefined, target = {} }
 }
 const entry = (r, key) => r.body.settings.find((s) => s.key === key);
 
-test('the settings route lists every setting with its value, source, and whether the page may change it', async () => {
+test('the settings route lists every setting with its value, source, whether the page may change it, when a change applies and the file value', async () => {
   const { get } = await settingsSetup({ page: { maxParallel: 4 } });
   const r = await get();
   assert.equal(r.status, 200);
-  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, live: true });
-  assert.deepEqual(entry(r, 'maxParallel'), { key: 'maxParallel', value: 4, source: 'page', editable: true, live: true });
-  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, live: false });
-  assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, live: false });
-  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, live: false });
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, applies: 'now', fileValue: 120 });
+  assert.deepEqual(entry(r, 'maxParallel'), { key: 'maxParallel', value: 4, source: 'page', editable: true, applies: 'now', fileValue: 2 });
+  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, applies: 'restart', fileValue: 1 });
+  assert.deepEqual(entry(r, 'model').applies, 'next session');
+  assert.deepEqual(entry(r, 'maxBudgetUsd').applies, 'next run');
+  assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, applies: 'restart' });
+  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart' });
   assert.deepEqual(r.body.restartNeeded, []);
 });
 
@@ -648,13 +650,13 @@ test('the settings route leaves out functions', async () => {
   assert.equal(entry(r, 'pollSec').value, config.pollSec);
 });
 
-test('a change of a live setting goes on the running settings and into local.web.json, and is logged', async () => {
+test('a change of a setting that applies before a restart goes on the running settings and into local.web.json, and is logged', async () => {
   const { cfg, patch, saved, lines } = await settingsSetup({ page: { maxParallel: 4 } });
   const r = await patch({ pollSec: 60, turns: { implement: 90 } });
   assert.equal(r.status, 200);
   assert.deepEqual([cfg.pollSec, cfg.turns, cfg.maxParallel], [60, { implement: 90 }, 4]);
   assert.deepEqual(JSON.parse(saved()), { maxParallel: 4, pollSec: 60, turns: { implement: 90 } });
-  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 60, source: 'page', editable: true, live: true });
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 60, source: 'page', editable: true, applies: 'now', fileValue: 120 });
   assert.deepEqual(r.body.restartNeeded, []);
   assert.deepEqual(lines, ['cockpit: set pollSec to 60', 'cockpit: set turns to {"implement":90}']);
 });
@@ -666,7 +668,7 @@ test('a change of maxParallelChecks is saved but waits for a restart', async () 
   assert.equal(cfg.maxParallelChecks, 1);
   assert.deepEqual(JSON.parse(saved()), { maxParallelChecks: 3 });
   assert.deepEqual(r.body.restartNeeded, ['maxParallelChecks']);
-  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 3, source: 'page', editable: true, live: false });
+  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 3, source: 'page', editable: true, applies: 'restart', fileValue: 1 });
   assert.deepEqual((await get()).body.restartNeeded, ['maxParallelChecks']);
 });
 
@@ -731,7 +733,7 @@ test('a reset takes the setting out of local.web.json and puts the file value ba
   assert.equal(r.status, 200);
   assert.equal(cfg.pollSec, 120);
   assert.deepEqual(JSON.parse(saved()), { maxParallel: 4 });
-  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, live: true });
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, applies: 'now', fileValue: 120 });
   assert.deepEqual(lines, ['cockpit: reset pollSec to 120']);
 });
 

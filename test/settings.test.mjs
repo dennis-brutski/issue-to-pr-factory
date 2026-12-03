@@ -205,10 +205,14 @@ describe('local.web.json: the settings changed on the cockpit page', () => {
 });
 
 describe('EDITABLE', () => {
-  test('holds the operating settings; only maxParallelChecks waits for a restart', () => {
+  test('holds the operating settings, each with when a change applies; only maxParallelChecks waits for a restart', () => {
     assert.deepEqual(Object.keys(EDITABLE), ['pollSec', 'maxParallel', 'maxParallelChecks', 'model', 'gateModel', 'simpleModel', 'turns',
       'sessionIdleMin', 'sessionTimeoutMin', 'checkTimeoutMin', 'maxBudgetUsd', 'confidenceThreshold']);
-    assert.deepEqual(Object.keys(EDITABLE).filter((k) => !EDITABLE[k].live), ['maxParallelChecks']);
+    assert.deepEqual(Object.fromEntries(Object.entries(EDITABLE).map(([k, e]) => [k, e.applies])), {
+      pollSec: 'now', maxParallel: 'now', maxParallelChecks: 'restart', model: 'next session', gateModel: 'next session',
+      simpleModel: 'next session', turns: 'next session', sessionIdleMin: 'now', sessionTimeoutMin: 'now', checkTimeoutMin: 'now',
+      maxBudgetUsd: 'next run', confidenceThreshold: 'next run',
+    });
   });
   test('each check takes the shared default and refuses the wrong type', () => {
     for (const [key, { check }] of Object.entries(EDITABLE)) {

@@ -251,7 +251,7 @@ test('GET /api/settings and /api/access answer from the running factory: its set
     const text = await res.text();
     assert.doesNotMatch(text, /hidden-value/);
     const { settings } = JSON.parse(text);
-    assert.deepEqual(settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 3600, source: 'target', editable: true, live: true });
+    assert.deepEqual(settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 3600, source: 'target', editable: true, applies: 'now', fileValue: 3600 });
     assert.equal(settings.find((s) => s.key === 'env').value.SOME_TOKEN, '…');
     const access = await fetch(new URL('/api/access', link), { headers: { cookie } });
     assert.deepEqual(await access.json(), { local: new URL(link).origin, home: null, homeLink: null, fingerprint: null });
