@@ -63,3 +63,12 @@ test('a write from no origin or another origin is forbidden', () => {
 
 test('a write with no cookie is refused before its origin is looked at', () =>
   assert.equal(post({ origin: 'http://evil.example' }).status, 401));
+
+test('a malformed request target is refused and never throws', () => {
+  let v;
+  assert.doesNotThrow(() => {
+    v = gate({ method: 'GET', url: 'http://[' }, keys);
+  });
+  assert.equal(v?.status, 401);
+  assert.equal(typeof errorOf(v), 'string');
+});
