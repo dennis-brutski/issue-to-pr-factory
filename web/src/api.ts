@@ -98,3 +98,20 @@ async function send<K extends keyof CockpitApi>(path: string, init: RequestInit)
   }
   return { ok: false, status: res.status, error };
 }
+
+/**
+ * Every past run, newest first, with its title, stage and outcome.
+ * @returns the runs, or why they could not be read
+ */
+export function history(): Promise<Answer<'GET /api/history'>> {
+  return call('GET /api/history', {});
+}
+
+/**
+ * One issue's runs in full, oldest first, with the owner's waits.
+ * @param issue the issue's number
+ * @returns the runs, or why they could not be read: a 404 when the issue has no run logs
+ */
+export function historyRun(issue: number): Promise<Answer<'GET /api/history/:issue'>> {
+  return call('GET /api/history/:issue', { issue });
+}
