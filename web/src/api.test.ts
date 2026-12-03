@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { connect } from './api';
+import { call, connect } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -95,4 +95,76 @@ test('the returned function closes the source', () => {
   const close = connect(on);
   close();
   expect(FakeEventSource.last.closed).toBe(true);
+});
+
+type Sent = { url: string; method?: string; headers?: Record<string, string>; body?: string };
+let sent: Sent[];
+
+/** A fetch that answers `status` with `text`, and keeps what each call sent. */
+function answers(status: number, text: string) {
+  sent = [];
+  vi.stubGlobal('fetch', (url: string, init: Omit<Sent, 'url'> = {}) => {
+    sent.push({ url, ...init });
+    return Promise.resolve(new Response(text, { status }));
+  });
+}
+
+test('call fills the path and sends the body as JSON', async () => {
+  answers(200, '{"approved":7,"stage":"explore"}');
+  const r = await call('POST /api/issues/:n/approve', { n: 7 }, { stage: 'explore' });
+  expect(r).toEqual({ ok: true, answer: { approved: 7, stage: 'explore' } });
+  expect(sent).toEqual([{ url: '/api/issues/7/approve', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"stage":"explore"}' }]);
+});
+
+test('a read sends no body', async () => {
+  answers(200, '{"stopped":[],"ready":[],"setup":[]}');
+  const r = await call('GET /api/inbox', {});
+  expect(r).toEqual({ ok: true, answer: { stopped: [], ready: [], setup: [] } });
+  expect(sent).toEqual([{ url: '/api/inbox', method: 'GET' }]);
+});
+
+test('a write without a body still says it is JSON, or the server refuses it', async () => {
+  answers(200, '{"stopped":7}');
+  const r = await call('POST /api/runs/:issue/stop', { issue: 7 });
+  expect(r).toEqual({ ok: true, answer: { stopped: 7 } });
+  expect(sent).toEqual([{ url: '/api/runs/7/stop', method: 'POST', headers: { 'content-type': 'application/json' } }]);
+});
+
+test('a param can be a name, and is encoded', async () => {
+  answers(200, '{"settings":[]}');
+  await call('DELETE /api/settings/:key', { key: 'max runs' });
+  expect(sent).toEqual([{ url: '/api/settings/max%20runs', method: 'DELETE', headers: { 'content-type': 'application/json' } }]);
+});
+
+test.each([409, 502])('a %i answers the server\'s error', async (status) => {
+  answers(status, '{"error":"#7 has no session running"}');
+  expect(await call('POST /api/runs/:issue/stop', { issue: 7 })).toEqual({ ok: false, status, error: '#7 has no session running' });
+});
+
+test('a 401 answers its status, so the page can show it is logged out', async () => {
+  answers(401, '{"error":"log in again"}');
+  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 401, error: 'log in again' });
+});
+
+test('a network failure answers status 0', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
+  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 0, error: 'could not reach the factory' });
+});
+
+test('an error body that is not JSON answers the status', async () => {
+  answers(502, '<html>Bad Gateway</html>');
+  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 502, error: 'the factory answered 502' });
+});
+
+test('a missing param throws and sends nothing', () => {
+  answers(200, '{}');
+  expect(() => call('POST /api/items/:n/retry', {}, {})).toThrow(/\bn\b/);
+  expect(sent).toEqual([]);
+});
+
+test('a write without its body is a type error', () => {
+  answers(200, '{}');
+  // @ts-expect-error approve takes { stage }
+  void call('POST /api/issues/:n/approve', { n: 7 });
+  expect(sent).toHaveLength(1);
 });

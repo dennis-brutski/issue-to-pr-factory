@@ -73,7 +73,7 @@ Svelte would have worked as well as Vue. Vue was kept because it suits reactive 
 - `lib/web.mjs`, thin adapter: `node:http`, token, routes. Calls `board`, `gh` and `cockpit.mjs`.
 - `web/src/api.ts`: the only place in the Vue app that calls `fetch` or `EventSource`. Components never call them directly.
 
-**One contract.** The shapes (`CockpitState`, `Run`, `InboxItem`, `Setting`, …) are JSDoc `@typedef`s in `lib/cockpit-types.mjs`. The factory type-checks against them (`checkJs`), and the Vue app's TypeScript imports the same file. A field the server changes fails the type check in `web/`. No OpenAPI and no generator: a dozen endpoints do not need them.
+**One contract.** The shapes (`CockpitState`, `Run`, `InboxItem`, `Setting`, …) are JSDoc `@typedef`s in `lib/cockpit-types.mjs`. The factory type-checks against them (`checkJs`), and the Vue app's TypeScript imports the same file. A field the server changes fails the type check in `web/`. The routes are a table too, `CockpitApi`: each route's body and answer. The server's `cockpitRoutes` is typed from it, and the page's `call()` in `web/src/api.ts` reads the same table. No OpenAPI and no generator: a dozen endpoints do not need them.
 
 **Endpoints**
 
