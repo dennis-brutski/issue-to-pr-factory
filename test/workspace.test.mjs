@@ -567,6 +567,19 @@ describe('diff', () => {
     assert.equal(await git(dir, 'rev-parse', 'HEAD'), head);
     assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), 'two\n');
   });
+
+  test('protectedDiff without a merge base (origin/<base> gone, or no common ancestor) is null', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'branch\n');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    await git(dir, 'checkout', '-q', '--orphan', 'lonely');
+    await commitFile(dir, 'package.json', 'alone\n');
+    const lonely = await git(dir, 'rev-parse', 'HEAD');
+    assert.equal(await h.protectedDiff(dir, lonely, PROTECTED), null);
+    await git(dir, 'update-ref', '-d', 'refs/remotes/origin/master');
+    assert.equal(await h.protectedDiff(dir, sha, PROTECTED), null);
+  });
 });
 
 // The workspace handle checks the clone before every git command it runs:
