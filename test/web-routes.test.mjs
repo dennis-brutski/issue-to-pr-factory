@@ -46,3 +46,21 @@ test('readJson refuses what is not JSON with a plain error', () => {
     assert.notEqual(/** @type {any} */ (r).error, '');
   }
 });
+
+const reset = () => ({ status: 200, body: {} });
+const keyed = { 'DELETE /api/settings/:key': reset, 'POST /api/runs/:issue/stop': stop };
+
+test('a :key part matches one segment of letters, and stays text', () => {
+  assert.deepEqual(match('DELETE', '/api/settings/pollSec', keyed), { handler: reset, params: { key: 'pollSec' } });
+});
+
+test('a :key part refuses digits, other signs, an empty segment and a longer path', () => {
+  for (const path of ['/api/settings/12', '/api/settings/poll_sec', '/api/settings/poll-sec', '/api/settings/', '/api/settings/pollSec/x', '/api/settings/%2e%2e']) {
+    assert.equal(match('DELETE', path, keyed), null, path);
+  }
+});
+
+test('a :key part does not change the digit parts of other routes', () => {
+  assert.equal(match('POST', '/api/runs/abc/stop', keyed), null);
+  assert.deepEqual(match('POST', '/api/runs/12/stop', keyed), { handler: stop, params: { issue: 12 } });
+});
