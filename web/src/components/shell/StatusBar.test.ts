@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { nextTick } from 'vue';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
 import { useCockpitStore } from '../../stores/cockpit';
 import type { CockpitState, Run } from '../../types';
@@ -88,6 +89,18 @@ test('the warnings button opens and closes the warnings', async () => {
   expect(bar.find('[data-warnings]').attributes('aria-expanded')).toBe('true');
   await bar.find('[data-warnings]').trigger('click');
   expect(bar.find('[role=dialog]').exists()).toBe(false);
+});
+
+test('a warning that comes back after none does not open the warnings by itself', async () => {
+  const bar = mountBar(state({ warnings: ['a'] }));
+  await bar.find('[data-warnings]').trigger('click');
+  expect(bar.find('[role=dialog]').exists()).toBe(true);
+  useCockpitStore().receive(state({ warnings: [] }));
+  await nextTick();
+  useCockpitStore().receive(state({ warnings: ['b'] }));
+  await nextTick();
+  expect(bar.find('[role=dialog]').exists()).toBe(false);
+  expect(bar.find('[data-warnings]').attributes('aria-expanded')).toBe('false');
 });
 
 test('the home-network link shows only once the settings route exists', () => {

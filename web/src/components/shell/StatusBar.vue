@@ -1,6 +1,6 @@
 <!-- prototype: statusBarH -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
@@ -15,6 +15,10 @@ const phase = computed(() => store.state?.phase);
 const halted = computed(() => phase.value === 'stopping' || phase.value === 'stopped');
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
+// Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
+watch(() => warnings.value.length, (n) => {
+  if (n === 0) warnOpen.value = false;
+});
 // The home-network link goes to Settings, so it shows only once that page exists.
 const hasSettings = computed(() => router.resolve('/settings').matched.length > 0);
 </script>
