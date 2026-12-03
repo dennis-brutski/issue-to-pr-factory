@@ -792,7 +792,7 @@ describe('live steps', () => {
     assert.deepEqual(show.footer(), []);
   }));
 
-  test('after a session ends the row stays with the stage and the factory\'s step until the run stops', () => noColour(() => {
+  test('after a session ends the row keeps the last session and the factory\'s step until the run stops', () => noColour(() => {
     for (const end of ['#9 implement done: https://github.com/o/r/pull/3', '#9 implement parked: no', '#9 implement crashed: boom', '#9 implement stopped at the usage limit']) {
       const { show, clock } = setup({ columns: 80 });
       show(T, '#9 implement started');
@@ -804,10 +804,10 @@ describe('live steps', () => {
       assert.match(show.footer()[0], /^#9 {2}gate {11}0s │ 🧠 thinking +0s$/);
       clock.set(65_000);
       show(T, '#9 gate session ended · 2 turns');
-      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 05s │ $/, 'the session\'s step goes with it');
+      assert.match(show.footer()[0], /^#9 {2}gate {7}1m 05s │ $/, 'the session\'s step goes with it');
       show(T, '#9 factory step: checks');
       clock.set(70_000);
-      assert.match(show.footer()[0], /^#9 {2}implement {2}1m 10s │ 🏭 checks +5s$/);
+      assert.match(show.footer()[0], /^#9 {2}gate {7}1m 10s │ 🏭 checks +5s$/);
       show(T, end);
       assert.deepEqual(show.footer(), [], end);
     }
@@ -825,6 +825,16 @@ describe('live steps', () => {
     clock.set(70_000 + 5 * MIN);
     assert.doesNotMatch(show.footer()[0], /⚠/);
     assert.match(show.footer()[0], /checks +5m 00s$/);
+  }));
+
+  test('a factory step after a session with no "session ended" line keeps the session\'s name', () => noColour(() => {
+    const { show, clock } = setup({ columns: 80 });
+    show(T, '#9 implement started');
+    show(T, '#9 review session started');
+    show(T, '#9 review step: 🧠 thinking');
+    clock.set(70_000);
+    show(T, '#9 factory step: push'); // the session's log could not be read: no "session ended"
+    assert.match(show.footer()[0], /^#9 {2}review {5}1m 10s │ 🏭 push +0s$/);
   }));
 
   test('a factory step shows in the footer after the factory icon', () => noColour(() => {
