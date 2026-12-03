@@ -77,7 +77,7 @@ test('on a desk, the frame has the status bar, the rail and the route in main', 
   await app.vm.$nextTick();
   expect(app.find('.sb').exists()).toBe(true);
   expect(app.find('.body .rail').exists()).toBe(true);
-  expect(app.find('.body main').text()).toContain('Live');
+  expect(app.find('.body main').text()).toContain('Nothing to do.');
   expect(app.find('.tabs').exists()).toBe(false);
 });
 
@@ -96,7 +96,7 @@ test('on a phone, the frame has the top line, the scroll area and the tabs', asy
   await app.vm.$nextTick();
   expect(app.find('.app').classes()).toContain('phone');
   expect(app.find('.top').text()).toContain('acme/score-pad');
-  expect(app.find('.scroll').text()).toContain('Live');
+  expect(app.find('.scroll').text()).toContain('Nothing to do.');
   expect(app.find('.tabs a').text()).toBe('Live');
   expect(app.find('.sb').exists()).toBe(false);
   expect(app.find('.rail').exists()).toBe(false);

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createAppRouter, hasSettings } from './router';
+import LiveDesk from './views/LiveDesk.vue';
 
 test('/ goes to /live', async () => {
   const router = createAppRouter(createMemoryHistory());
@@ -25,4 +26,10 @@ test('hasSettings is true only once the settings route exists', () => {
   expect(hasSettings(createAppRouter(createMemoryHistory()))).toBe(false);
   const withSettings = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settings', component: Empty }] });
   expect(hasSettings(withSettings)).toBe(true);
+});
+
+test('/live shows the Live desk', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live?run=13');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(LiveDesk);
 });
