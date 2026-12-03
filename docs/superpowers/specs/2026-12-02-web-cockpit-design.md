@@ -15,14 +15,14 @@ The look is a dark "pipeline" cockpit. Claude Design makes the visual design, an
 
 ## Goals
 
-- One page, served by the running factory, on `127.0.0.1` only.
+- One page, served by the running factory, on `127.0.0.1`, and, when `webHost` is set, over HTTPS in the home network for the owner's phone.
 - Live view, inbox with actions, history, stats and settings for the **one target** the factory runs.
 - Every action does what the owner does by hand today, with the same labels and comments, so GitHub stays the record.
 
 ## Non-goals
 
 - Several targets in one page (one factory process runs one target, and one runs at a time).
-- Reaching the page from another machine, users, logins.
+- Reaching the page from the internet in any way, users, logins.
 - Replacing the terminal view: it stays as it is.
 - Budgets or cost caps beyond the existing `maxBudgetUsd`.
 - Free editing of labels or issues.
@@ -55,6 +55,12 @@ Svelte would have worked as well as Vue. Vue was kept because it suits reactive 
 ### Server
 
 - Started by `factory.mjs`, on `127.0.0.1` with a fixed default port (setting `webPort`; `null` turns the page off).
+- **Home network** (setting `webHost`: `null` by default, or `'lan'`, or a private IPv4 address; ADR 0011). A second listener, HTTPS only, serves the same page on that address and port, for the phone.
+  - It refuses senders that are not private addresses before it reads anything.
+  - Its certificate is self-signed, made with `node:crypto`, and kept in `~/.config/issue-to-pr-factory/cockpit/`.
+  - Its cookie adds `Secure`. Each listener checks `Origin` against its own address.
+  - The terminal prints the LAN link and the certificate's fingerprint.
+  - Later, the Vue page shows the LAN link as a QR code ("Open on phone"), so the token is never typed.
 - **Token:** see "Token and cookie" below.
 - Serves `web/dist/` as static files, a JSON API and one SSE stream. Node standard library only (`node:http`).
 - If `web/dist/` is missing, the factory still runs and the page says how to build it.
