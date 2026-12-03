@@ -57,7 +57,7 @@ These match the terminal's colours, so the owner reads both the same way. The he
 | draft | amber outline | ◐ | pull request opened as a draft (needs a careful look) |
 | idle / pending | slate (`~#64748b`) | ○ | not started |
 
-**Issue tags.** Each issue gets one of six hues, so the same issue keeps the same colour across the page and the terminal: orange `#ff8700`, teal-green `#5fd7af`, violet `#af87ff`, gold `#d7af00`, sky `#5fafff` and pink `#ff5faf`. Use them only for the small `#412` tag, never for status.
+**Issue tags.** Each issue gets one of twelve hues (by `n % 12`, in this order), the same as in the terminal: orange `#ff8700`, sky `#5fafff`, pink `#ff5faf`, lime `#afd75f`, purple `#d75fff`, gold `#d7af00`, slate blue `#8787ff`, peach `#ffaf87`, teal-green `#5fd7af`, orchid `#ff87ff`, khaki `#d7d787` and violet `#af87ff`. The terminal also gives recently shown issues different hues, so it may move an issue off its `n % 12` hue. Use them only for the small `#412` tag, never for status.
 
 ## 5. How a run works (what the hero shows)
 
@@ -227,7 +227,7 @@ Each with its states (default, hover, focus, active, disabled; running, done, wa
 
 1. app shell: rail, status bar, content area;
 2. run row (rail) and queue row;
-3. issue tag (six hues) and status pill;
+3. issue tag (twelve hues) and status pill;
 4. run pipeline (the chosen direction from section 5, plus the two alternatives as sketches): agent and factory steps, loops and rounds, the current-step readout and the idle gauge. Plus the small phases overview of an issue;
 5. usage card: tokens, cost, denied;
 6. activity feed row;

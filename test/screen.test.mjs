@@ -269,6 +269,14 @@ describe('colours', () => {
     }
   }));
 
+  test('with 256 colours, twelve issues in a row get twelve different readable codes', () => plainEnv(() => {
+    for (const start of [54, 55, 60]) {
+      const codes = Array.from({ length: 12 }, (_, i) => code256(tagOf(256, start + i)));
+      assert.equal(new Set(codes).size, 12, JSON.stringify(codes));
+      for (const c of codes) assert.ok(c && !DENY.includes(c), `code ${c} is hard to read or clashes with a tone`);
+    }
+  }));
+
   test('with 16 colours, the issue tag is bold without a colour code', () => plainEnv(() => {
     const out = tagOf(16, 56);
     assert.match(out, /\u001b\[1m#56\s*\u001b\[22m │/);
@@ -283,7 +291,7 @@ describe('colours', () => {
 
   test('the same issue gets the same code on two screens', () => plainEnv(() => {
     assert.equal(code256(tagOf(256, 57)), code256(tagOf(256, 57)));
-    assert.equal(code256(tagOf(256, 57)), code256(tagOf(256, 63)), 'picked by n % 6');
+    assert.equal(code256(tagOf(256, 57)), code256(tagOf(256, 69)), 'picked by n % 12');
   }));
 
   // A screen on a 256-colour terminal and the code of an issue's tag in a log line and in its footer row.
@@ -305,23 +313,40 @@ describe('colours', () => {
     assert.equal(code256(show(T, '#269 implement done: https://github.com/o/r/pull/1')), code256(b), 'its done line too');
   }));
 
-  test('an issue running alone gets the colour picked by n % 6', () => plainEnv(() => {
+  test('an issue running alone gets the colour picked by n % 12', () => plainEnv(() => {
     const { show } = terminal();
     assert.equal(code256(show(T, '#269 implement started')), code256(tagOf(256, 245)));
   }));
 
-  test('once an issue is done, its colour is free for the next issue with the same n % 6', () => plainEnv(() => {
+  test('once an issue is done, the next issue with the same n % 12 still gets another colour', () => plainEnv(() => {
     const { show } = terminal();
     const a = show(T, '#245 implement started');
-    show(T, '#269 implement started');
     show(T, '#245 implement done: https://github.com/o/r/pull/1');
-    assert.equal(code256(show(T, '#251 implement started')), code256(a));
+    assert.notEqual(code256(show(T, '#257 implement started')), code256(a));
   }));
 
-  test('more running issues than hues: the extra issue gets the colour picked by n % 6', () => plainEnv(() => {
+  test('the last twelve issues shown one after another all get different colours, done ones too', () => plainEnv(() => {
     const { show } = terminal();
-    for (let n = 1; n <= 6; n++) show(T, `#${n} implement started`);
-    assert.equal(code256(show(T, '#12 implement started')), code256(tagOf(256, 6)));
+    const codes = [408, 410, 411, 419, 420, 421, 422, 423, 424, 425, 433, 436].map((n) => {
+      const code = code256(show(T, `#${n} implement started`));
+      show(T, `#${n} implement done: https://github.com/o/r/pull/1`);
+      return code;
+    });
+    assert.equal(new Set(codes).size, 12, JSON.stringify(codes));
+  }));
+
+  test('a done issue that shows again keeps its colour while no other issue took it', () => plainEnv(() => {
+    const { show } = terminal();
+    const a = show(T, '#245 implement started');
+    show(T, '#245 implement done: https://github.com/o/r/pull/1');
+    show(T, '#300 implement started');
+    assert.equal(code256(show(T, '#245 explore started')), code256(a));
+  }));
+
+  test('more running issues than hues: the extra issue gets the colour picked by n % 12', () => plainEnv(() => {
+    const { show } = terminal();
+    for (let n = 1; n <= 12; n++) show(T, `#${n} implement started`);
+    assert.equal(code256(show(T, '#24 implement started')), code256(tagOf(256, 12)));
   }));
 
   test('without a colour depth, two issues running at once with the same n % 6 get different colours', () => withColour(() => {
@@ -330,6 +355,20 @@ describe('colours', () => {
     const b = show(T, '#269 implement started');
     assert.ok(code16(a), JSON.stringify(a));
     assert.notEqual(code16(a), code16(b));
+  }));
+
+  test('without a colour depth, two issues running at once whose hues are six apart get different colours', () => withColour(() => {
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0 });
+    const a = show(T, '#245 implement started');
+    const b = show(T, '#251 implement started');
+    assert.ok(code16(a), JSON.stringify(a));
+    assert.notEqual(code16(a), code16(b));
+  }));
+
+  test('without a colour depth, six issues running at once all get different colours', () => withColour(() => {
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0 });
+    const codes = [245, 251, 257, 263, 300, 306].map((n) => code16(show(T, `#${n} implement started`)));
+    assert.equal(new Set(codes).size, 6, JSON.stringify(codes));
   }));
 });
 
