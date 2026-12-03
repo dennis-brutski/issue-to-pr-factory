@@ -11,7 +11,7 @@ import LiveEmpty from '../components/live/LiveEmpty.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
-import { clock, duration, money, tokens } from '../model/format';
+import { cachedPercent, clock, duration, money, tokens } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
 import { useCockpitStore } from '../stores/cockpit';
 
@@ -30,7 +30,7 @@ const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
 const old = computed(() => all.value.slice(0, -1));
 const current = computed(() => last.value?.steps.find((s) => s.status === 'running'));
-const cached = computed(() => (run.value && run.value.tokensIn > 0 ? Math.round((run.value.cachedIn / run.value.tokensIn) * 100) : 0));
+const cached = computed(() => (run.value ? cachedPercent(run.value) : 0));
 
 const failedStep = (steps: ShownStep[]) => steps.find((s) => s.status === 'failed');
 const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', running: 'r', next: 'n', done: '' }[s.status]];
