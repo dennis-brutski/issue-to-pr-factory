@@ -229,7 +229,10 @@ async function beforeSetup(cfg, head = SHA) {
   return stopped('implement', /** @type {string} */ (park), cfg.states.needsHuman);
 }
 
-/** The setup routes with a fake `gh` and a fake workspace that records each protectedDiff call. */
+/**
+ * The setup routes with a fake `gh` and a fake workspace that records each protectedDiff call; an Error as `diff` is thrown.
+ * @param {{ stop?: string | null, labels?: string[] | null, extra?: any[], diff?: string | null | Error, failRemove?: string | null }} [opts]
+ */
 async function setupRoutes({ stop = null, labels = null, extra = [], diff = 'diff --git a/package.json b/package.json\n', failRemove = null } = {}) {
   const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web', protectedFiles: ['package.json'], protectedDirs: ['scripts/'] };
   /** @type {any[][]} */
@@ -248,7 +251,7 @@ async function setupRoutes({ stop = null, labels = null, extra = [], diff = 'dif
       candidate.labels = candidate.labels.filter((l) => l !== label);
     },
   };
-  const ws = fakeWorkspace({ protectedDiff: async (dir, sha, paths) => { calls.push(['protectedDiff', dir, sha, paths]); return diff; } });
+  const ws = fakeWorkspace({ protectedDiff: async (dir, sha, paths) => { calls.push(['protectedDiff', dir, sha, paths]); if (diff instanceof Error) throw diff; return diff; } });
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws }));
   const getDiff = (n) => routes['GET /api/items/:n/setup-diff']({ params: { n }, body: {}, query: new URLSearchParams() });
   const approve = (n, body) => routes['POST /api/items/:n/approve-setup']({ params: { n }, body, query: new URLSearchParams() });
@@ -272,6 +275,12 @@ test('the setup diff of an item that waits for another reason, or of an unknown 
 test('the setup diff of a sha the factory\'s clone does not have is 404', async () => {
   const { getDiff } = await setupRoutes({ diff: null });
   assert.deepEqual(await getDiff(7), { status: 404, body: { error: `the factory's clone does not have ${SHA.slice(0, 7)}` } });
+});
+
+test('the setup diff whose worktree cannot be read is 404 with a plain sentence, and the cause goes to the terminal', async () => {
+  const { getDiff, lines } = await setupRoutes({ diff: new Error("ENOENT: no such file or directory, open '/w/.git'") });
+  assert.deepEqual(await getDiff(7), { status: 404, body: { error: "the factory's clone has no readable worktree for #7; see the terminal" } });
+  assert.deepEqual(lines, ["#7 cockpit: could not read the setup diff: ENOENT: no such file or directory, open '/w/.git'"]);
 });
 
 test('approve setup with the stop\'s sha posts the approval line, removes needs-human, and logs it', async () => {
