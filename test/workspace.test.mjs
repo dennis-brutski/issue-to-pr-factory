@@ -580,6 +580,14 @@ describe('diff', () => {
     await git(dir, 'update-ref', '-d', 'refs/remotes/origin/master');
     assert.equal(await h.protectedDiff(dir, sha, PROTECTED), null);
   });
+
+  test('protectedDiff of no paths is empty, not the whole diff', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    await commitFile(dir, 'package.json', 'branch\n');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    assert.equal(await h.protectedDiff(dir, sha, []), '');
+  });
 });
 
 // The workspace handle checks the clone before every git command it runs:
