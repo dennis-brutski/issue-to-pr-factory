@@ -6,7 +6,7 @@ Paste this whole document into Claude Design. It describes what to design, for w
 
 **issue-to-PR factory** is a program that runs on one developer's Linux machine. It watches one GitHub repository. When the owner puts a label on an issue, the factory starts AI coding agents (Claude Code) in a locked-down sandbox. They write the change, the factory runs the project's tests, and opens a pull request. It runs for hours, often overnight, several issues at once.
 
-Today it shows its work only as lines in a terminal. The **cockpit** is a web page the factory serves on `127.0.0.1`. It is for exactly one person, the owner, on a desktop screen, a 4K monitor or a phone. It shows what the factory does right now and what it did, and it lets the owner steer it: stop a run, retry it, answer a question, approve an issue.
+Today it shows its work only as lines in a terminal. The **cockpit** is a web page the factory serves on `127.0.0.1`, and optionally over HTTPS in the owner's home network so it works on their phone. It is never reachable from the internet. It is for exactly one person, the owner, on a desktop screen, a 4K monitor or a phone. It shows what the factory does right now and what it did, and it lets the owner steer it: stop a run, retry it, answer a question, approve an issue.
 
 ## 2. The feeling
 
@@ -120,7 +120,9 @@ One thin line, left to right:
 - the next poll: `next poll in 1:12`;
 - the usage limit: `plan 5h 42% · week 18%`, or during a wait `usage limit until 03:40` in amber with a countdown;
 - check slots: `checks 1/1 busy`;
-- warnings: `⚠ 2 warnings`, which opens them.
+- warnings: `⚠ 2 warnings`, which opens them;
+- home network: `🔒 home network` when the page is also served there (opens the access panel, 6.6), nothing when it is not;
+- the theme switch: System / Light / Dark.
 
 ### 6.2 Live (home)
 
@@ -179,11 +181,17 @@ Two clear groups.
    - whether it applies now or at the next start.
 
    Validation is inline: "sessionIdleMin must be above commandMaxMin (20)".
-2. **Trust settings (read-only).** `setup`, `checks`, `setupHosts`, `env`, the sandbox folders, the protected files, `owner` and `autoMerge`. Each is shown with its value, a lock icon and "change in `targets/score-pad.mjs`". The note above the group: "These decide what runs, what the sandbox can reach and what merges without you. They change only in the file."
+2. **Trust settings (read-only).** `setup`, `checks`, `setupHosts`, `env`, the sandbox folders, the protected files, `owner`, `autoMerge`, `webPort` and `webHost` (who can reach this page). Each is shown with its value, a lock icon and "change in `targets/score-pad.mjs`". The note above the group: "These decide what runs, what the sandbox can reach and what merges without you. They change only in the file."
+
+3. **Access** (a section at the top of Settings, and also reachable from the `🔒 home network` chip):
+   - **this computer:** `http://127.0.0.1:7777`;
+   - **home network:** `https://192.168.178.20:7777`, or "off — set `webHost` in `local.mjs` to use the page on your phone";
+   - **Open on phone:** a large QR code of the home-network link, with the login token in it, so the token is never typed. It sits behind a "Show QR code" button, because the code is as good as a password: whoever scans it is logged in. It hides again after 60 seconds, or when the page loses focus;
+   - **certificate fingerprint**, `SHA-256 3F:A2:…:9C` in mono, split into groups of four so it is easy to compare. Next to it: "Your phone warns once about this certificate. Check that it shows this fingerprint, then accept it."
 
 ### 6.7 System states (design each one)
 
-- **Not logged in (401):** a centred card: "Open the link the factory printed in the terminal." with a small terminal-style example `cockpit: http://127.0.0.1:7777/?t=…`.
+- **Not logged in (401):** a centred card: "Open the link the factory printed in the terminal." with a small terminal-style example `cockpit: http://127.0.0.1:7777/?t=…`. On a phone (narrow screen) it says instead: "Scan the QR code under Settings → Access on your computer, or open the home-network link the terminal printed." The example then is `cockpit (home network): https://192.168.178.20:7777/?t=…`.
 - **Factory offline / reconnecting:** the whole page dims slightly, and a banner reads "Factory offline — reconnecting…". Numbers freeze and do not pretend to be live.
 - **Halted:** the status bar is red with the error, and every run shows "parked by the factory".
 - **Usage-limit wait:** an amber banner with a countdown. The queue shows "waits for the usage limit".
@@ -232,13 +240,15 @@ Each with its states (default, hover, focus, active, disabled; running, done, wa
 13. settings rows: editable, read-only and locked, with source chip and reset;
 14. banners: offline, halted, usage wait;
 15. empty states;
-16. the 401 card.
+16. the 401 card (desktop and phone);
+17. the access panel: links, the QR code behind its button, the fingerprint, and the `🔒 home network` chip.
 
 ## 9. Deliverables
 
 1. **High-fidelity mockups**, **in both themes**:
    - Live, with the sample data, at 1440 × 900, 2560 × 1440 and 3840 × 2160;
-   - Live and Inbox on a phone (390 × 844), including the answer box and a setup approval;
+   - Live and Inbox on a phone (390 × 844), including the answer box and a setup approval, and the phone's 401 card;
+   - the access panel with the QR code shown, at 1440 × 900;
    - Inbox, History (list and one run's detail), Stats and Settings, at 1440 × 900;
    - the four system states, at 1440 × 900;
    - the **three or more pipeline directions** from section 5, side by side, with a recommendation.
