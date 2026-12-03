@@ -1,0 +1,109 @@
+<!-- prototype: railH -->
+<script setup lang="ts">
+import { computed } from 'vue';
+import IssueTag from '../base/IssueTag.vue';
+import StatusDot from '../base/StatusDot.vue';
+import { useNow } from '../../composables/useNow';
+import { ago } from '../../model/format';
+import { useCockpitStore } from '../../stores/cockpit';
+import type { Run } from '../../types';
+import NavLinks from './NavLinks.vue';
+
+// Wide, the Live screen shows every running run itself, so the rail leaves them out.
+withDefaults(defineProps<{ wide?: boolean }>(), { wide: false });
+
+const store = useCockpitStore();
+const now = useNow();
+
+const endTime = (r: Run) => r.endedAt ?? r.startedAt;
+const running = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
+const finished = computed(() => [...store.ended].sort((a, b) => endTime(b) - endTime(a)).slice(0, 3));
+const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
+</script>
+
+<template>
+  <nav
+    class="rail"
+    aria-label="Runs and pages"
+  >
+    <div class="rail-runs">
+      <section
+        v-if="!wide"
+        data-section="running"
+      >
+        <div class="rail-h">
+          <span class="lbl">Running</span><span class="mono faint count">{{ running.length }}</span>
+        </div>
+        <RouterLink
+          v-for="r in running"
+          :key="r.issue"
+          class="rrow"
+          :to="{ path: '/live', query: { run: String(r.issue) } }"
+        >
+          <StatusDot tone="run" />
+          <div class="rr-b">
+            <div class="rr-t">
+              <IssueTag :issue="r.issue" /><span class="rr-title">{{ r.title }}</span>
+            </div>
+            <div class="rr-meta">
+              <span class="mono dim">{{ r.stage }}</span><template v-if="r.step">
+                · {{ r.step }}
+              </template>
+            </div>
+          </div>
+          <span
+            class="mono faint when"
+            data-ago
+          >{{ ago(r.startedAt, now) }}</span>
+        </RouterLink>
+        <div
+          v-if="!running.length"
+          class="faint none"
+        >
+          none
+        </div>
+      </section>
+      <section data-section="finished">
+        <div class="rail-h">
+          <span class="lbl">Finished</span>
+        </div>
+        <div
+          v-for="r in finished"
+          :key="r.issue"
+          class="rrow ended"
+        >
+          <StatusDot :tone="tones[r.status]" />
+          <div class="rr-b">
+            <div class="rr-t">
+              <IssueTag :issue="r.issue" /><span class="rr-title dim">{{ r.title }}</span>
+            </div>
+            <div class="rr-meta">
+              <span class="mono dim">{{ r.stage }}</span><template v-if="r.end">
+                · {{ r.end }}
+              </template>
+            </div>
+          </div>
+          <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
+        </div>
+      </section>
+    </div>
+    <NavLinks />
+  </nav>
+</template>
+
+<style scoped>
+.rail{width:17rem;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--bg-2);min-height:0}
+.rail-runs{flex:1;overflow:auto;padding:.75rem .5rem;display:flex;flex-direction:column;gap:1rem;scrollbar-width:thin}
+.rail-h{display:flex;justify-content:space-between;align-items:center;padding:0 .5rem .3rem}
+.count{font-size:var(--t-xs)}
+.none{font-size:var(--t-xs);padding:0 .5rem}
+.rrow{display:flex;align-items:flex-start;gap:.6rem;padding:.5rem;border-radius:var(--r-md);text-decoration:none;color:inherit;border:1px solid transparent;width:100%;background:transparent;text-align:left;cursor:pointer}
+.rrow:hover{background:var(--surface-2)}
+.rrow.ended{opacity:.85;cursor:default}
+.rrow .dot{margin-top:.45rem}
+.rr-b{min-width:0;flex:1}
+.rr-t{display:flex;gap:.4rem;align-items:baseline;min-width:0}
+.rr-title{font-size:var(--t-sm);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rr-meta{font-size:var(--t-xs);color:var(--text-3);margin-top:.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.when{font-size:var(--t-xs);padding-top:.15rem}
+</style>

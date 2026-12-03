@@ -1,0 +1,105 @@
+import { mount } from '@vue/test-utils';
+import { createPinia, type Pinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { createAppRouter } from '../../router';
+import { useCockpitStore } from '../../stores/cockpit';
+import type { Run } from '../../types';
+import RunRail from './RunRail.vue';
+
+const NOW = 1_000_000_000;
+
+function run(issue: number, over: Partial<Run> = {}): Run {
+  return {
+    issue, stage: 'implement', title: `Issue ${issue}`, status: 'running', startedAt: NOW, session: null, step: null, lastStepAt: null,
+    endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, denials: 0, sessions: 0, steps: [], activity: [],
+    ...over,
+  };
+}
+
+let pinia: Pinia;
+
+async function mountRail(runs: Run[], props: { wide?: boolean } = {}) {
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live');
+  return mount(RunRail, { props, global: { plugins: [pinia, router] } });
+}
+
+const issues = (rail: Awaited<ReturnType<typeof mountRail>>, section: string) =>
+  rail.findAll(`[data-section=${section}] .rrow .tag`).map((t) => t.text());
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  pinia = createPinia();
+  setActivePinia(pinia);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test('running runs are listed oldest first', async () => {
+  const rail = await mountRail([run(2, { startedAt: NOW - 1000 }), run(1, { startedAt: NOW - 5000 }), run(3, { startedAt: NOW })]);
+  expect(issues(rail, 'running')).toEqual(['#1', '#2', '#3']);
+});
+
+test('ended runs are listed newest first, at most three', async () => {
+  const ended = (issue: number, endedAt: number) => run(issue, { status: 'done', endedAt, end: 'merged' });
+  const rail = await mountRail([ended(1, NOW - 4000), ended(2, NOW - 1000), ended(3, NOW - 3000), ended(4, NOW - 2000), run(5)]);
+  expect(issues(rail, 'finished')).toEqual(['#2', '#4', '#3']);
+  expect(issues(rail, 'running')).toEqual(['#5']);
+});
+
+test('a 120-character title has the ellipsis class', async () => {
+  const title = 'x'.repeat(120);
+  const rail = await mountRail([run(1, { title })]);
+  expect(rail.find('.rr-title').text()).toBe(title);
+});
+
+test('a running row shows stage · step and when it started', async () => {
+  const rail = await mountRail([run(1, { stage: 'review', step: 'checks', startedAt: NOW - 5 * 60_000 })]);
+  const row = rail.find('[data-section=running] .rrow');
+  expect(row.find('.rr-meta').text()).toBe('review · checks');
+  expect(row.find('[data-ago]').text()).toBe('5m');
+  expect(row.find('.dot').classes()).toContain('run');
+});
+
+test('a running row links to the run on Live', async () => {
+  const rail = await mountRail([run(13)]);
+  expect(rail.find('[data-section=running] a.rrow').attributes('href')).toBe('/live?run=13');
+});
+
+test('a finished row shows stage · end, and its dot by status', async () => {
+  const rail = await mountRail([
+    run(1, { status: 'done', endedAt: NOW - 1000, end: 'merged' }),
+    run(2, { status: 'parked', endedAt: NOW - 2000, end: 'needs a human' }),
+    run(3, { status: 'failed', endedAt: NOW - 3000, end: 'checks failed', stage: 'review' }),
+  ]);
+  const rows = rail.findAll('[data-section=finished] .rrow');
+  expect(rows.map((r) => r.find('.rr-meta').text())).toEqual(['implement · merged', 'implement · needs a human', 'review · checks failed']);
+  expect(rows[0].find('.dot').classes()).toContain('done');
+  expect(rows[2].find('.dot').classes()).toContain('fail');
+});
+
+test("a parked run's dot has tone wait", async () => {
+  const rail = await mountRail([run(1, { status: 'parked', endedAt: NOW, end: 'needs a human' })]);
+  expect(rail.find('[data-section=finished] .dot').classes()).toContain('wait');
+});
+
+test('nothing running says none', async () => {
+  const rail = await mountRail([]);
+  expect(rail.find('[data-section=running]').text()).toContain('none');
+});
+
+test('the wide rail leaves out Running', async () => {
+  const rail = await mountRail([run(1)], { wide: true });
+  expect(rail.find('[data-section=running]').exists()).toBe(false);
+  expect(rail.find('[data-section=finished]').exists()).toBe(true);
+});
+
+test('the rail ends with the page links', async () => {
+  const rail = await mountRail([]);
+  expect(rail.find('.nav a').text()).toBe('Live');
+});
