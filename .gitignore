@@ -7,3 +7,4 @@ targets/*
 factory-resolve-stops/config.json
 web/dist/
 local.web.json
+web/shots/

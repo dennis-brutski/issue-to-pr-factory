@@ -26,6 +26,10 @@ After those checks, try to break the change:
 
 Each finding names the file and what to change. No style comments.
 
+## Look check
+
+When `AGENTS.md` has a look check for files this diff changes, run it, read the screenshots it names and report each difference it asks about as a finding. The rule above against running the checks does not cover it. The review is not done until you have run it, even when the diff alone already shows the problem.
+
 ## What to report
 
 - `verdict`: `clean` or `findings`.
