@@ -206,3 +206,12 @@ test('approve for another stage is 400, and an issue that is not open is 409', a
   assert.deepEqual(await approve(12, { stage: 'implement' }), { status: 409, body: { error: '#12 is not open' } });
   assert.deepEqual(calls, []);
 });
+
+test('a body that is not a JSON object is 400 on retry and on approve, and gh is not called', async () => {
+  const { calls, retry, approve } = actionSetup();
+  for (const body of [null, 5, 'text', [1]]) {
+    assert.deepEqual(await retry(7, body), { status: 400, body: { error: 'send the body as a JSON object' } });
+    assert.deepEqual(await approve(9, body), { status: 400, body: { error: 'send the body as a JSON object' } });
+  }
+  assert.deepEqual(calls, []);
+});
