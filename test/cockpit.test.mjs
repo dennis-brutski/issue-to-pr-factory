@@ -81,6 +81,7 @@ describe('runs', () => {
       issue: 12, stage: 'implement', title: 'Fix the thing', status: 'running', startedAt: 1000,
       session: null, step: null, lastStepAt: null, endedAt: null, end: null,
       costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, denials: 0, sessions: 0,
+      steps: [], activity: [],
     }]);
   });
 
@@ -258,5 +259,60 @@ describe('usage', () => {
     const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
     c.feed('#12 implement session ended', 3);
     assert.equal(run(c).session, null);
+  });
+});
+
+describe('steps and activity', () => {
+  const started = () => fresh([['#12 implement started', 1]]);
+
+  test('session starts and factory steps are kept as steps in order', () => {
+    const c = started();
+    c.feed('#12 gate session started', 10);
+    c.feed('#12 factory step: setup', 20);
+    c.feed('#12 implement session started', 30);
+    c.feed('#12 factory step: brakes', 40);
+    assert.deepEqual(run(c).steps, [
+      { name: 'gate', kind: 'agent', at: 10, failed: false },
+      { name: 'setup', kind: 'factory', at: 20, failed: false },
+      { name: 'implement', kind: 'agent', at: 30, failed: false },
+      { name: 'brakes', kind: 'factory', at: 40, failed: false },
+    ]);
+  });
+
+  test('a checks failed line marks the last step failed', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 factory step: checks', 2]]);
+    assert.equal(c.feed('#12 checks failed, starting a fix session', 3), true);
+    assert.deepEqual(run(c).steps, [{ name: 'checks', kind: 'factory', at: 2, failed: true }]);
+  });
+
+  test('a checks failed line with no step changes nothing', () => {
+    const c = started();
+    assert.equal(c.feed('#12 checks failed, starting a fix session', 3), false);
+    assert.deepEqual(run(c).steps, []);
+  });
+
+  test('a checks failed line for an issue with no run changes nothing', () => {
+    const c = fresh();
+    assert.equal(c.feed('#12 checks failed, starting a fix session', 3), false);
+  });
+
+  test('the activity keeps the newest 50 step lines, the factory\'s too', () => {
+    const c = started();
+    for (let i = 1; i <= 52; i++) c.feed(`#12 implement step: line ${i}`, 100 + i);
+    c.feed('#12 factory step: brakes', 999);
+    const a = run(c).activity;
+    assert.equal(a.length, 50);
+    assert.deepEqual(a[0], { session: 'implement', text: 'line 4', at: 104 });
+    assert.deepEqual(a[49], { session: 'factory', text: 'brakes', at: 999 });
+  });
+
+  test('changing the returned steps or activity leaves the state unchanged', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 gate session started', 2], ['#12 gate step: x', 3]]);
+    const s = c.state();
+    s.runs[0].steps[0].name = 'changed';
+    s.runs[0].activity.push({ session: 'y', text: 'y', at: 4 });
+    s.runs[0].activity[0].text = 'changed';
+    assert.deepEqual(run(c).steps, [{ name: 'gate', kind: 'agent', at: 2, failed: false }]);
+    assert.deepEqual(run(c).activity, [{ session: 'gate', text: 'x', at: 3 }]);
   });
 });
