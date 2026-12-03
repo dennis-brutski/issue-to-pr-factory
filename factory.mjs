@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Start: npm start [-- <target>], or npm run start:local [<target>]    Stop: Ctrl-C (finish running work), Ctrl-C again (kill now).
 import { mkdirSync } from 'node:fs';
+import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSettings, cloneUrl, parseFactoryArgs } from './lib/settings.mjs';
@@ -22,6 +23,7 @@ import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
 import { startWeb } from './lib/web.mjs';
 import { newToken } from './lib/web-auth.mjs';
+import { homeNetwork } from './lib/cert.mjs';
 /** @import { Config } from './lib/settings.mjs' */
 
 const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { icon, tone } = look(msg); console.error(paint(`${icon} ${msg}`, tone, process.stderr)); };
@@ -102,8 +104,16 @@ try {
   log(`factory started for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`);
   if (cfg.webPort !== null) {
     try {
-      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken() });
+      // With webHost set, the page also goes over HTTPS in the home network; without an address or certificate
+      // there, a warning, and it stays on 127.0.0.1.
+      const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
+      if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
+      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
+      if (web.lanLink !== null) {
+        out.print(`cockpit (home network): ${web.lanLink}`);
+        out.print(`certificate fingerprint: ${home?.fingerprint}`);
+      } else if (web.lanError !== null) log(`warning: cockpit not on the home network: ${web.lanError}`);
     } catch (e) { log(`warning: ${e.message}`); }
   }
   while (!stopping) {

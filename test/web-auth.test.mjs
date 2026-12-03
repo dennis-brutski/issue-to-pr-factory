@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COOKIE, gate, newToken } from '../lib/web-auth.mjs';
+import { COOKIE, gate, isPrivateAddress, lanAddress, newToken } from '../lib/web-auth.mjs';
 
 const token = 'a'.repeat(64);
 const self = 'http://127.0.0.1:4100';
@@ -71,4 +71,49 @@ test('a malformed request target is refused and never throws', () => {
   });
   assert.equal(v?.status, 401);
   assert.equal(typeof errorOf(v), 'string');
+});
+
+test('private and loopback addresses are private, also written IPv4-mapped', () => {
+  for (const ip of ['127.0.0.1', '127.255.0.9', '10.0.0.1', '10.255.255.255', '172.16.0.1', '172.31.255.254',
+    '192.168.1.5', '169.254.10.20', '::1', 'fe80::1', 'febf::abcd', '::ffff:192.168.1.5', '::ffff:127.0.0.1', '::ffff:10.1.2.3']) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+});
+
+test('public, unspecified and malformed addresses are not private', () => {
+  for (const ip of ['0.0.0.0', '172.32.0.1', '172.15.255.255', '8.8.8.8', '::ffff:8.8.8.8', '192.169.0.1', '::', '2001:db8::1',
+    'fec0::1', '', 'junk', '192.168.1', '192.168.1.256', '192.168.01.1', 'localhost', '::ffff:junk']) {
+    assert.equal(isPrivateAddress(ip), false, ip);
+  }
+});
+
+const nic = (address, { family = 'IPv4', internal = false } = {}) =>
+  ({ address, netmask: '255.255.255.0', family, mac: '00:00:00:00:00:00', internal, cidr: `${address}/24` });
+
+test('lan finds the one private address of the machine', () => {
+  const interfaces = { lo: [nic('127.0.0.1', { internal: true })], wlan0: [nic('192.168.1.20'), nic('fe80::1', { family: 'IPv6' })] };
+  assert.equal(lanAddress(interfaces, 'lan'), '192.168.1.20');
+});
+
+test('lan with two candidates is null: the owner must name one', () => {
+  const interfaces = { eth0: [nic('192.168.1.20')], wlan0: [nic('10.0.0.5')] };
+  assert.equal(lanAddress(interfaces, 'lan'), null);
+});
+
+test('lan with only internal or public addresses is null', () => {
+  const interfaces = { lo: [nic('127.0.0.1', { internal: true })], eth0: [nic('8.8.8.8')], tun0: [nic('fe80::1', { family: 'IPv6' })], none: undefined };
+  assert.equal(lanAddress(interfaces, 'lan'), null);
+});
+
+test('an explicit address is used when an interface has it, and is null when none has', () => {
+  const interfaces = { eth0: [nic('192.168.1.20')], wlan0: [nic('10.0.0.5')] };
+  assert.equal(lanAddress(interfaces, '10.0.0.5'), '10.0.0.5');
+  assert.equal(lanAddress(interfaces, '192.168.1.21'), null);
+});
+
+test('secure adds Secure to the cookie; without it the cookie is as before', () => {
+  const secure = gate({ method: 'GET', url: `/?t=${token}` }, { token, self: 'https://192.168.1.20:4100', secure: true });
+  assert.equal('setCookie' in secure && secure.setCookie, `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/; Secure`);
+  const plain = gate({ method: 'GET', url: `/?t=${token}` }, { token, self, secure: false });
+  assert.equal('setCookie' in plain && plain.setCookie, `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/`);
 });

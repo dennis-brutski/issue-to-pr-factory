@@ -96,3 +96,16 @@ test('a port in use gives a warning and the factory runs on without the page', a
     taken.close();
   }
 });
+
+test('a webHost no interface has gives a warning and the page runs on 127.0.0.1 only', async () => {
+  const w = await world({ settings: { webPort: 0, webHost: '10.255.255.254' } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    assert.match(f.output(), /warning: cockpit not on the home network: no network interface has 10\.255\.255\.254/);
+    assert.doesNotMatch(f.output(), /cockpit \(home network\)|certificate fingerprint/);
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
