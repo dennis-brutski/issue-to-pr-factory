@@ -6,6 +6,7 @@ import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
 import BasePill from './components/base/BasePill.vue';
 import AppBanner from './components/shell/AppBanner.vue';
+import AppToasts from './components/shell/AppToasts.vue';
 import PhoneTabs from './components/shell/PhoneTabs.vue';
 import RunRail from './components/shell/RunRail.vue';
 import StatusBar from './components/shell/StatusBar.vue';
@@ -13,8 +14,6 @@ import { useLayout } from './composables/useLayout';
 import { useTheme } from './composables/useTheme';
 import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
-import LiveDesk from './views/LiveDesk.vue';
-import LivePending from './views/LivePending.vue';
 import LoggedOut from './views/LoggedOut.vue';
 
 const store = useCockpitStore();
@@ -25,10 +24,8 @@ useTheme();
 
 const offline = computed(() => store.connection === 'offline');
 const settings = computed(() => hasSettings(router));
-// Until Live has its phone and wide layouts, a phone keeps the stand-in, and wide the rail keeps Running
-// so every running run stays reachable from the desk view.
-const isDesk = computed(() => route.matched.at(-1)?.components?.default === LiveDesk);
-const railWide = computed(() => layout.value === 'wide' && route.name === 'live' && !isDesk.value);
+// Wide, Live shows every running run itself, so the rail leaves them out there.
+const railWide = computed(() => layout.value === 'wide' && route.name === 'live');
 
 let close: (() => void) | undefined;
 onMounted(() => {
@@ -73,15 +70,10 @@ onUnmounted(() => close?.());
     </div>
     <AppBanner />
     <div class="scroll">
-      <RouterView v-slot="{ Component }">
-        <LivePending v-if="Component && isDesk" />
-        <component
-          :is="Component"
-          v-else
-        />
-      </RouterView>
+      <RouterView />
     </div>
     <PhoneTabs />
+    <AppToasts />
   </div>
   <div
     v-else
@@ -99,6 +91,7 @@ onUnmounted(() => close?.());
         <RouterView />
       </main>
     </div>
+    <AppToasts />
   </div>
 </template>
 

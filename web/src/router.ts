@@ -1,8 +1,8 @@
 // The page's screens. A route with `meta.nav` shows in the rail's links and the phone's tabs.
 import { createRouter, createWebHashHistory, type Router, type RouterHistory, type RouteRecordRaw } from 'vue-router';
 import type { IconName } from './components/base/icons';
-import LiveDesk from './views/LiveDesk.vue';
-import LivePending from './views/LivePending.vue';
+import LiveView from './views/LiveView.vue';
+import RunView from './views/RunView.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -15,8 +15,8 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
-  { path: '/live', name: 'live', component: LiveDesk, meta: { nav: { label: 'Live', icon: 'live' } } },
-  { path: '/run/:issue', name: 'run', component: LivePending, meta: { navAs: 'live' } },
+  { path: '/live', name: 'live', component: LiveView, meta: { nav: { label: 'Live', icon: 'live' } } },
+  { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },
 ];
 
 /**

@@ -6,6 +6,7 @@ import { makeRun, NOW } from '../components/live/fixtures';
 import { createAppRouter } from '../router';
 import { useCockpitStore } from '../stores/cockpit';
 import type { Run } from '../types';
+import StopButton from '../components/live/StopButton.vue';
 import LiveDesk from './LiveDesk.vue';
 
 let pinia: Pinia;
@@ -80,4 +81,15 @@ test('activity and usage sit side by side', async () => {
   const { desk } = await mountDesk([makeRun({ activity: [{ session: 'implement', text: '📖 a.mjs', at: NOW - 1000 }] })]);
   expect(desk.find('.bottom [aria-label=Activity] .fr-arg').text()).toBe('a.mjs');
   expect(desk.find('.bottom .usage').exists()).toBe(true);
+});
+
+test('/run/13 shows run 13', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 12 }), makeRun({ issue: 13, title: 'Thirteen' })], '/run/13');
+  expect(desk.find('.head .tag').text()).toBe('#13');
+});
+
+test('the header has the Stop button for the shown run', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13 })]);
+  expect(desk.findComponent(StopButton).props('issue')).toBe(13);
+  expect(desk.find('.top .btn-stop').exists()).toBe(true);
 });
