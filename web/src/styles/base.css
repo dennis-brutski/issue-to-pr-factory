@@ -1,0 +1,17 @@
+/* Base rules, from docs/prototype/cockpit.html. Component rules live in each component. */
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--f-sans);font-size:var(--t-md);line-height:1.45;-webkit-font-smoothing:antialiased}
+*,*::before,*::after{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button{font:inherit}
+a{color:inherit}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.lbl{font-size:var(--t-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);font-weight:600}
+.dim{color:var(--text-2)}.faint{color:var(--text-3)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.8)}}
+@keyframes glow{0%,100%{box-shadow:var(--glow)}50%{box-shadow:var(--glow-2)}}
+@keyframes flow{to{background-position:.7rem 0}}
+@keyframes flowv{to{background-position:0 .5rem}}
+@keyframes slidein{from{opacity:0;transform:translateY(.4rem)}to{opacity:1;transform:none}}
+@keyframes flash{from{color:var(--run)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
