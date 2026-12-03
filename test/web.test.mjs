@@ -456,6 +456,17 @@ test('a route that throws is 500 with a plain message, and the error is logged',
   assert.match(lines[0], /boom/);
 });
 
+test('a route that answers no { status, body } is 500 with a plain message, and that is logged', async (t) => {
+  for (const bad of [undefined, 'ok', { status: 'ok', body: {} }]) {
+    const { web, lines } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': () => bad });
+    const res = await post(web, '/api/runs/12/stop', '{}');
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: 'the cockpit hit an error; see the terminal' });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /POST \/api\/runs\/12\/stop failed/);
+  }
+});
+
 test('with routes, an unknown /api/ path is still 404 and the stream still works', async (t) => {
   const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': recorder().handler });
   const res = await fetch(`${web.url}/api/x`, { headers: { cookie } });
