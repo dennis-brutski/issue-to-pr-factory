@@ -71,3 +71,12 @@ test('running and ended split the runs', () => {
   expect(store.running.map((r) => r.issue)).toEqual([1, 4]);
   expect(store.ended.map((r) => r.issue)).toEqual([2, 3, 5]);
 });
+
+test('halted is true while the factory stops and once it has stopped', () => {
+  const store = useCockpitStore();
+  expect(store.halted).toBe(false);
+  for (const [phase, halted] of [['running', false], ['stopping', true], ['stopped', true]] as const) {
+    store.receive({ ...state([]), phase });
+    expect(store.halted).toBe(halted);
+  }
+});

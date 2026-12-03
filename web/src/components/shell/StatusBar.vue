@@ -1,0 +1,91 @@
+<!-- prototype: statusBarH -->
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import AppIcon from '../base/AppIcon.vue';
+import StatusDot from '../base/StatusDot.vue';
+import { hasSettings } from '../../router';
+import { useCockpitStore } from '../../stores/cockpit';
+import ThemeSwitch from './ThemeSwitch.vue';
+import WarningsPopover from './WarningsPopover.vue';
+
+const store = useCockpitStore();
+const router = useRouter();
+
+const phase = computed(() => store.state?.phase);
+const warnings = computed(() => store.state?.warnings ?? []);
+const warnOpen = ref(false);
+// Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
+watch(() => warnings.value.length, (n) => {
+  if (n === 0) warnOpen.value = false;
+});
+// The home-network link goes to Settings, so it shows only once that page exists.
+const settings = computed(() => hasSettings(router));
+</script>
+
+<template>
+  <header
+    class="sb"
+    :class="{ halted: store.halted }"
+    aria-label="Factory status"
+  >
+    <span class="sb-repo"><AppIcon
+      name="factory"
+      class="fac"
+    />{{ store.state?.repo }}</span>
+    <span
+      v-if="store.halted"
+      class="sb-i strong"
+    ><AppIcon name="x" />factory {{ phase }}</span>
+    <span
+      v-else
+      class="sb-i run"
+    ><StatusDot tone="run" />running · {{ store.running.length }}</span>
+    <span
+      v-if="store.state?.poll"
+      class="sb-i"
+    >{{ store.state.poll }}</span>
+    <span
+      v-if="warnings.length"
+      class="anchor"
+    >
+      <button
+        class="sb-btn warn"
+        type="button"
+        data-warnings
+        :aria-expanded="warnOpen"
+        @click="warnOpen = !warnOpen"
+      ><AppIcon name="warn" />{{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}</button>
+    </span>
+    <span class="grow" />
+    <RouterLink
+      v-if="settings"
+      class="sb-btn"
+      to="/settings"
+      data-home
+    >
+      <AppIcon name="lock" />home network
+    </RouterLink>
+    <ThemeSwitch />
+  </header>
+  <WarningsPopover
+    v-model:open="warnOpen"
+    :warnings="warnings"
+  />
+</template>
+
+<style scoped>
+.sb{display:flex;align-items:center;gap:1.1rem;min-height:2.5rem;padding:0 1rem;border-bottom:1px solid var(--line);background:var(--bg-2);font-size:var(--t-sm);white-space:nowrap;overflow-x:auto;scrollbar-width:none;flex:none}
+.sb-i{display:inline-flex;align-items:center;gap:.4rem;color:var(--text-2)}
+.sb-i.run{color:var(--run)}
+.sb-i.strong{font-weight:600}
+.sb-repo{font-family:var(--f-mono);font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:.5rem}
+.fac{color:var(--run)}
+.sb-btn{display:inline-flex;align-items:center;gap:.4rem;background:transparent;border:1px solid transparent;border-radius:var(--r-sm);padding:.15rem .45rem;color:var(--text-2);cursor:pointer;text-decoration:none}
+.sb-btn:hover{background:var(--surface-2);color:var(--text)}
+.sb-btn.warn{color:var(--wait)}
+.anchor{position:relative}
+.grow{flex:1}
+.sb.halted{background:var(--halt-bg);border-color:transparent}
+.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn,.sb.halted .fac{color:var(--on-fail)}
+</style>

@@ -1,22 +1,28 @@
-<!-- prototype: render (the frame and .is-off); inside, a temporary page that shows the base parts until the shell replaces it -->
+<!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
-import AppIcon from './components/base/AppIcon.vue';
-import BaseButton from './components/base/BaseButton.vue';
-import BaseCard from './components/base/BaseCard.vue';
-import BaseChip from './components/base/BaseChip.vue';
-import BasePill from './components/base/BasePill.vue';
-import IssueTag from './components/base/IssueTag.vue';
-import StatusDot from './components/base/StatusDot.vue';
-import { type IconName, icons } from './components/base/icons';
-import { onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { connect } from './api';
+import AppIcon from './components/base/AppIcon.vue';
+import BasePill from './components/base/BasePill.vue';
+import AppBanner from './components/shell/AppBanner.vue';
+import PhoneTabs from './components/shell/PhoneTabs.vue';
+import RunRail from './components/shell/RunRail.vue';
+import StatusBar from './components/shell/StatusBar.vue';
+import { useLayout } from './composables/useLayout';
 import { useTheme } from './composables/useTheme';
+import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
 import LoggedOut from './views/LoggedOut.vue';
 
-const iconNames = Object.keys(icons) as IconName[];
 const store = useCockpitStore();
-const { setTheme: pick } = useTheme();
+const layout = useLayout();
+const route = useRoute();
+const router = useRouter();
+useTheme();
+
+const offline = computed(() => store.connection === 'offline');
+const settings = computed(() => hasSettings(router));
 
 let close: (() => void) | undefined;
 onMounted(() => {
@@ -28,133 +34,72 @@ onUnmounted(() => close?.());
 <template>
   <LoggedOut v-if="store.connection === 'loggedOut'" />
   <div
+    v-else-if="layout === 'phone'"
+    class="app phone"
+    :class="{ 'is-off': offline }"
+  >
+    <div class="top">
+      <AppIcon
+        name="factory"
+        class="fac"
+      />
+      <span class="mono repo">{{ store.state?.repo }}</span>
+      <span class="grow" />
+      <BasePill
+        v-if="store.halted"
+        tone="fail"
+      >
+        <AppIcon name="x" />halted
+      </BasePill>
+      <BasePill
+        v-else-if="offline"
+        tone="idle"
+      >
+        <AppIcon name="offline" />offline
+      </BasePill>
+      <RouterLink
+        v-if="settings"
+        to="/settings"
+        class="faint home"
+      >
+        <AppIcon name="lock" />home
+      </RouterLink>
+    </div>
+    <AppBanner />
+    <div class="scroll">
+      <RouterView />
+    </div>
+    <PhoneTabs />
+  </div>
+  <div
     v-else
     class="app"
-    :class="{ 'is-off': store.connection === 'offline' }"
+    :class="{ 'is-off': offline }"
   >
-    <main class="show body">
-      <h1>Cockpit</h1>
-      <div class="row">
-        <BaseButton
-          size="sm"
-          data-theme-pick="light"
-          @click="pick('light')"
-        >
-          <AppIcon name="sun" />Light
-        </BaseButton>
-        <BaseButton
-          size="sm"
-          data-theme-pick="dark"
-          @click="pick('dark')"
-        >
-          <AppIcon name="moon" />Dark
-        </BaseButton>
-      </div>
-      <BaseCard class="pad">
-        <div class="lbl">
-          Buttons
-        </div>
-        <div class="row">
-          <BaseButton>Default</BaseButton>
-          <BaseButton variant="primary">
-            <AppIcon name="check" />Approve
-          </BaseButton>
-          <BaseButton variant="stop">
-            <AppIcon name="stop" />Stop
-          </BaseButton>
-          <BaseButton variant="danger">
-            Stop the run
-          </BaseButton>
-          <BaseButton variant="ghost">
-            Cancel
-          </BaseButton>
-          <BaseButton size="sm">
-            Small
-          </BaseButton>
-          <BaseButton
-            size="icon"
-            aria-label="Copy"
-          >
-            <AppIcon name="copy" />
-          </BaseButton>
-          <BaseButton
-            variant="primary"
-            disabled
-          >
-            Disabled
-          </BaseButton>
-        </div>
-        <div class="lbl">
-          Chips and pills
-        </div>
-        <div class="row">
-          <BaseChip>implement</BaseChip>
-          <BaseChip kind="factory">
-            setup
-          </BaseChip>
-          <BaseChip kind="running">
-            review
-          </BaseChip>
-          <BasePill tone="run">
-            running
-          </BasePill>
-          <BasePill tone="done">
-            merged
-          </BasePill>
-          <BasePill tone="wait">
-            waits
-          </BasePill>
-          <BasePill tone="fail">
-            failed
-          </BasePill>
-          <BasePill tone="draft">
-            draft
-          </BasePill>
-          <BasePill tone="idle">
-            idle
-          </BasePill>
-        </div>
-        <div class="lbl">
-          Dots and issues
-        </div>
-        <div class="row">
-          <StatusDot />
-          <StatusDot tone="run" />
-          <StatusDot tone="done" />
-          <StatusDot tone="wait" />
-          <StatusDot tone="fail" />
-          <StatusDot live />
-          <IssueTag
-            v-for="n in 6"
-            :key="n"
-            :issue="406 + n"
-          />
-          <IssueTag
-            :issue="412"
-            big
-          />
-        </div>
-        <div class="lbl">
-          Icons
-        </div>
-        <div class="row dim">
-          <AppIcon
-            v-for="name in iconNames"
-            :key="name"
-            :name="name"
-          />
-        </div>
-      </BaseCard>
-    </main>
+    <StatusBar />
+    <AppBanner />
+    <div class="body">
+      <RunRail :wide="layout === 'wide' && route.name === 'live'" />
+      <main
+        id="main"
+        class="main"
+      >
+        <RouterView />
+      </main>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
-.body{flex:1;min-height:0;overflow:auto}
-.is-off .body{opacity:.5;filter:saturate(.25)}
+.body{flex:1;display:flex;min-height:0}
+.main{flex:1;min-width:0;overflow:auto;padding:1.25rem 1.5rem 2rem;display:flex;flex-direction:column;gap:1rem}
+.is-off .body,.is-off .scroll{opacity:.5;filter:saturate(.25)}
 .is-off *{animation-play-state:paused!important}
-.show{padding:1.25rem 1.5rem;display:flex;flex-direction:column;gap:1rem}
-.pad{padding:1rem;display:flex;flex-direction:column;gap:.6rem}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.top{display:flex;align-items:center;gap:.6rem;padding:.75rem 1rem .5rem;flex:none}
+.fac{color:var(--run);font-size:1.2rem}
+.repo{font-weight:600}
+.grow{flex:1}
+.home{display:inline-flex;gap:.3rem;align-items:center;font-size:var(--t-xs);text-decoration:none;min-height:2.75rem}
+.scroll{flex:1;overflow:auto;padding:0 1rem 1rem;display:flex;flex-direction:column;gap:1rem}
 </style>

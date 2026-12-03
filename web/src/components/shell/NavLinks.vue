@@ -1,0 +1,27 @@
+<!-- prototype: the .nav part of railH -->
+<script setup lang="ts">
+import AppIcon from '../base/AppIcon.vue';
+import { useNav } from '../../composables/useNav';
+
+const links = useNav();
+</script>
+
+<template>
+  <div class="nav">
+    <RouterLink
+      v-for="link in links"
+      :key="link.to"
+      :to="link.to"
+      :aria-current="link.current ? 'page' : undefined"
+    >
+      <AppIcon :name="link.icon" />{{ link.label }}
+    </RouterLink>
+  </div>
+</template>
+
+<style scoped>
+.nav{border-top:1px solid var(--line);padding:.5rem;display:flex;flex-direction:column;gap:2px;flex:none}
+.nav a{display:flex;align-items:center;gap:.65rem;padding:.48rem .6rem;border-radius:var(--r-md);color:var(--text-2);text-decoration:none;font-size:var(--t-sm);font-weight:500}
+.nav a:hover,.nav a[aria-current=page]{background:var(--surface-2);color:var(--text)}
+.nav a .ico{font-size:1.05rem}
+</style>

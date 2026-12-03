@@ -1,0 +1,115 @@
+import { mount } from '@vue/test-utils';
+import { createPinia, type Pinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { nextTick } from 'vue';
+import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
+import { useCockpitStore } from '../../stores/cockpit';
+import type { CockpitState, Run } from '../../types';
+import StatusBar from './StatusBar.vue';
+
+const Empty = { template: '<div />' };
+
+function run(issue: number, status: Run['status'] = 'running'): Run {
+  return {
+    issue, stage: 'implement', title: `Issue ${issue}`, status, startedAt: 0, session: null, step: null, lastStepAt: null,
+    endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, denials: 0, sessions: 0, steps: [], activity: [],
+  };
+}
+
+function state(over: Partial<CockpitState> = {}): CockpitState {
+  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over };
+}
+
+let pinia: Pinia;
+
+function mountBar(s: CockpitState, routes: RouteRecordRaw[] = [{ path: '/live', component: Empty }]) {
+  useCockpitStore().receive(s);
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  return mount(StatusBar, { global: { plugins: [pinia, router] } });
+}
+
+beforeEach(() => {
+  pinia = createPinia();
+  setActivePinia(pinia);
+});
+
+afterEach(() => {
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+});
+
+test('shows the repo', () => {
+  expect(mountBar(state()).find('.sb-repo').text()).toBe('acme/score-pad');
+});
+
+test('two running runs read "running · 2"', () => {
+  const bar = mountBar(state({ runs: [run(1), run(2), run(3, 'done')] }));
+  expect(bar.text()).toContain('running · 2');
+});
+
+test('the poll line shows as it is', () => {
+  const poll = '2 running · plan 5h 54% (resets 14:30) · week 18%';
+  expect(mountBar(state({ poll })).text()).toContain(poll);
+});
+
+test('a stopped factory has the halted look', () => {
+  const bar = mountBar(state({ phase: 'stopped', runs: [run(1)] }));
+  expect(bar.find('.sb').classes()).toContain('halted');
+  expect(bar.text()).toContain('factory stopped');
+  expect(bar.text()).not.toContain('running · 1');
+});
+
+test('a stopping factory has the halted look', () => {
+  const bar = mountBar(state({ phase: 'stopping' }));
+  expect(bar.find('.sb').classes()).toContain('halted');
+  expect(bar.text()).toContain('factory stopping');
+});
+
+test('a running factory is not halted', () => {
+  expect(mountBar(state()).find('.sb').classes()).not.toContain('halted');
+});
+
+test('one warning says "1 warning"', () => {
+  expect(mountBar(state({ warnings: ['a'] })).find('[data-warnings]').text()).toBe('1 warning');
+});
+
+test('two warnings say "2 warnings"', () => {
+  expect(mountBar(state({ warnings: ['a', 'b'] })).find('[data-warnings]').text()).toBe('2 warnings');
+});
+
+test('no warnings, no button', () => {
+  expect(mountBar(state()).find('[data-warnings]').exists()).toBe(false);
+});
+
+test('the warnings button opens and closes the warnings', async () => {
+  const bar = mountBar(state({ warnings: ['setupHosts is not set: setup has the full network'] }));
+  expect(bar.find('[role=dialog]').exists()).toBe(false);
+  await bar.find('[data-warnings]').trigger('click');
+  expect(bar.find('[role=dialog]').text()).toContain('setupHosts is not set: setup has the full network');
+  expect(bar.find('[data-warnings]').attributes('aria-expanded')).toBe('true');
+  await bar.find('[data-warnings]').trigger('click');
+  expect(bar.find('[role=dialog]').exists()).toBe(false);
+});
+
+test('a warning that comes back after none does not open the warnings by itself', async () => {
+  const bar = mountBar(state({ warnings: ['a'] }));
+  await bar.find('[data-warnings]').trigger('click');
+  expect(bar.find('[role=dialog]').exists()).toBe(true);
+  useCockpitStore().receive(state({ warnings: [] }));
+  await nextTick();
+  useCockpitStore().receive(state({ warnings: ['b'] }));
+  await nextTick();
+  expect(bar.find('[role=dialog]').exists()).toBe(false);
+  expect(bar.find('[data-warnings]').attributes('aria-expanded')).toBe('false');
+});
+
+test('the home-network link shows only once the settings route exists', () => {
+  expect(mountBar(state()).find('[data-home]').exists()).toBe(false);
+  const bar = mountBar(state(), [{ path: '/live', component: Empty }, { path: '/settings', component: Empty }]);
+  expect(bar.find('[data-home]').text()).toBe('home network');
+  expect(bar.find('[data-home]').attributes('href')).toBe('/settings');
+});
+
+test('the theme switch is in the bar', () => {
+  expect(mountBar(state()).find('.seg').exists()).toBe(true);
+});

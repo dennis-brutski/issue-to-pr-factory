@@ -73,3 +73,14 @@ export function ago(ms: number, now: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 }
+
+/**
+ * The local time of day, like `09:05:07`.
+ *
+ * @param {number} ms In epoch milliseconds.
+ * @returns {string}
+ */
+export function timeOfDay(ms: number): string {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}

@@ -13,6 +13,8 @@ export const useCockpitStore = defineStore('cockpit', {
   getters: {
     running: (s): Run[] => s.state?.runs.filter((r) => r.status === 'running') ?? [],
     ended: (s): Run[] => s.state?.runs.filter((r) => r.status !== 'running') ?? [],
+    /** The factory is stopping or has stopped. */
+    halted: (s): boolean => s.state?.phase === 'stopping' || s.state?.phase === 'stopped',
   },
   actions: {
     /** Takes a new state from the stream: the page is live again. */
