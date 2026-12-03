@@ -46,6 +46,14 @@ test('not clear enough: its confidence and what it needs', () => {
   assert.equal(s.needs, 70);
 });
 
+test('a stop of another kind has no scores, even when its output quotes them', () => {
+  const stop = stopped('implement', reasons.checkFailed('npm test', 'expected "(confidence 55 of 100, needs 70)"'), NEEDS);
+  const s = one([item(13, [says(stop, 1)])]);
+  assert.equal(s.label, 'a check failed');
+  assert.equal(s.confidence, null);
+  assert.equal(s.needs, null);
+});
+
 test('reworks counts the owner\'s rework comments on the item', () => {
   const stop = stopped('review', reasons.couldNotRework('stuck'), NEEDS);
   const s = one([item(9, [says(rework('one'), 1), says(rework('two'), 2), says(rework('not mine'), 3, 'someone'), says(stop, 4)])]);
@@ -68,6 +76,13 @@ test('a stop before setup is in stopped and in setup, with its sha and files', (
   assert.equal(r.setup[0].number, 11);
   assert.equal(r.setup[0].sha, SHA);
   assert.deepEqual(r.setup[0].files, ['package.json', 'scripts/setup.sh']);
+});
+
+test('a stop before setup with Windows line ends still names its sha', () => {
+  const stop = beforeSetup(SHA, ['package.json']).replaceAll('\n', '\r\n');
+  const r = inbox({ candidates: [item(14, [says(stop, 1)])], openIssues: [], cfg });
+  assert.equal(r.setup.length, 1);
+  assert.equal(r.setup[0].sha, SHA);
 });
 
 test('a hand-set label has no label, stage or time', () => {
