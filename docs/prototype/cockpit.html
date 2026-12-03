@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit · acme/score-pad</title>
+<style>
+/* ===== tokens (same as tokens.css) ===== */
+:root{color-scheme:dark;--f-sans:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--f-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--t-xs:.6875rem;--t-sm:.8125rem;--t-md:.9375rem;--t-lg:1.125rem;--t-xl:1.5rem;--t-2xl:2.25rem;--r-sm:.375rem;--r-md:.5rem;--r-lg:.75rem;--d-fast:120ms;--d-med:240ms;--d-pulse:2s;
+--bg:#070b12;--bg-2:#0a101b;--surface:#0e1522;--surface-2:#131c2b;--surface-3:#1a2537;--line:rgb(148 163 184/.12);--line-2:rgb(148 163 184/.22);--text:#e6edf6;--text-2:#a3b1c4;--text-3:#7f8ea4;--run:#22d3ee;--run-bg:rgb(34 211 238/.10);--done:#34d399;--done-bg:rgb(52 211 153/.10);--wait:#fbbf24;--wait-bg:rgb(251 191 36/.10);--fail:#f87171;--fail-bg:rgb(248 113 113/.10);--idle:#64748b;--halt-bg:#8f1d1d;--on-run:#04232a;--on-wait:#1a1204;--focus:#7dd3fc;--add:rgb(52 211 153/.12);--del:rgb(248 113 113/.12);--hatch:rgb(251 191 36/.22);--shadow:none;--pop:0 1rem 2.5rem rgb(0 0 0/.5);--glow:0 0 0 1px rgb(34 211 238/.55),0 0 1.25rem rgb(34 211 238/.35);--glow-2:0 0 0 1px rgb(34 211 238/.35),0 0 .5rem rgb(34 211 238/.15);--t1:#ff8700;--t2:#5fd7af;--t3:#af87ff;--t4:#d7af00;--t5:#5fafff;--t6:#ff5faf}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#f6f8fb;--bg-2:#eef2f7;--surface:#fff;--surface-2:#f6f8fb;--surface-3:#e9eef5;--line:rgb(15 23 42/.09);--line-2:rgb(15 23 42/.16);--text:#0b1220;--text-2:#475569;--text-3:#5d6a7d;--run:#0e7490;--run-bg:rgb(14 116 144/.08);--done:#047857;--done-bg:rgb(4 120 87/.08);--wait:#b45309;--wait-bg:rgb(180 83 9/.09);--fail:#b91c1c;--fail-bg:rgb(185 28 28/.07);--halt-bg:#b91c1c;--on-run:#fff;--on-wait:#fff;--focus:#0369a1;--add:rgb(4 120 87/.09);--del:rgb(185 28 28/.08);--hatch:rgb(180 83 9/.18);--shadow:0 1px 2px rgb(15 23 42/.05),0 .25rem 1rem rgb(15 23 42/.05);--pop:0 .75rem 2rem rgb(15 23 42/.16);--glow:0 0 0 2px #0e7490;--glow-2:0 0 0 2px #0e7490,0 0 0 5px rgb(14 116 144/.14);--t1:#b84f00;--t2:#0f7f63;--t3:#7445d6;--t4:#8a6a00;--t5:#1f6fcf;--t6:#c4246f}}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f8fb;--bg-2:#eef2f7;--surface:#fff;--surface-2:#f6f8fb;--surface-3:#e9eef5;--line:rgb(15 23 42/.09);--line-2:rgb(15 23 42/.16);--text:#0b1220;--text-2:#475569;--text-3:#5d6a7d;--run:#0e7490;--run-bg:rgb(14 116 144/.08);--done:#047857;--done-bg:rgb(4 120 87/.08);--wait:#b45309;--wait-bg:rgb(180 83 9/.09);--fail:#b91c1c;--fail-bg:rgb(185 28 28/.07);--halt-bg:#b91c1c;--on-run:#fff;--on-wait:#fff;--focus:#0369a1;--add:rgb(4 120 87/.09);--del:rgb(185 28 28/.08);--hatch:rgb(180 83 9/.18);--shadow:0 1px 2px rgb(15 23 42/.05),0 .25rem 1rem rgb(15 23 42/.05);--pop:0 .75rem 2rem rgb(15 23 42/.16);--glow:0 0 0 2px #0e7490;--glow-2:0 0 0 2px #0e7490,0 0 0 5px rgb(14 116 144/.14);--t1:#b84f00;--t2:#0f7f63;--t3:#7445d6;--t4:#8a6a00;--t5:#1f6fcf;--t6:#c4246f}
+html{font-size:clamp(15px,calc(.3vw + 11.5px),22px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--f-sans);font-size:var(--t-md);line-height:1.45;-webkit-font-smoothing:antialiased}
+*,*::before,*::after{box-sizing:border-box}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button{font:inherit}
+a{color:inherit}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.lbl{font-size:var(--t-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);font-weight:600}
+.dim{color:var(--text-2)}.faint{color:var(--text-3)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow)}
+.ico{width:1em;height:1em;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.125em}
+.tag{font-family:var(--f-mono);font-size:var(--t-sm);font-weight:600;padding:.05rem .4rem;border-radius:var(--r-sm);background:color-mix(in srgb,currentColor 13%,transparent);white-space:nowrap}
+.t1{color:var(--t1)}.t2{color:var(--t2)}.t3{color:var(--t3)}.t4{color:var(--t4)}.t5{color:var(--t5)}.t6{color:var(--t6)}
+.pill{display:inline-flex;align-items:center;gap:.35rem;font-size:var(--t-xs);font-weight:600;padding:.12rem .5rem;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.p-run{color:var(--run);background:var(--run-bg);border-color:color-mix(in srgb,var(--run) 35%,transparent)}
+.p-done{color:var(--done);background:var(--done-bg)}.p-wait{color:var(--wait);background:var(--wait-bg)}.p-fail{color:var(--fail);background:var(--fail-bg)}.p-draft{color:var(--wait);border-color:var(--wait)}.p-idle{color:var(--text-3);border-color:var(--line-2)}
+.chip{font-family:var(--f-mono);font-size:var(--t-xs);padding:.08rem .45rem;border-radius:var(--r-sm);border:1px solid var(--line-2);color:var(--text-2);white-space:nowrap}
+.chip-fac{border-style:dashed}.chip-run{color:var(--run);border-color:var(--run)}
+.dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--idle);flex:none;display:inline-block}
+.dot.run{background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite}.dot.done{background:var(--done)}.dot.wait{background:var(--wait)}.dot.fail{background:var(--fail)}
+.live{width:.6rem;height:.6rem;border-radius:50%;background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite;display:inline-block;flex:none}
+.btn{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--surface-2);color:var(--text);cursor:pointer;text-decoration:none;white-space:nowrap;transition:background var(--d-fast),border-color var(--d-fast),color var(--d-fast)}
+.btn:hover{background:var(--surface-3)}.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--run);border-color:var(--run);color:var(--on-run)}.btn-primary:hover{background:var(--run);filter:brightness(1.1)}
+.btn-stop:hover{color:var(--fail);border-color:var(--fail);background:var(--fail-bg)}
+.btn-danger{background:var(--fail);border-color:var(--fail);color:#fff}.btn-danger:hover{background:var(--fail);filter:brightness(1.08)}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--text-2)}.btn-ghost:hover{background:var(--surface-2);color:var(--text)}
+.btn-sm{min-height:1.9rem;padding:0 .65rem;font-size:var(--t-xs)}
+.btn-icon{width:2.25rem;padding:0}
+.btn[disabled]{opacity:.45;cursor:not-allowed;filter:none;transform:none}
+.phone .btn{min-height:2.95rem;font-size:var(--t-md)}
+/* shell */
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+.sb{display:flex;align-items:center;gap:1.1rem;min-height:2.5rem;padding:0 1rem;border-bottom:1px solid var(--line);background:var(--bg-2);font-size:var(--t-sm);white-space:nowrap;overflow-x:auto;scrollbar-width:none;flex:none}
+.sb-i{display:inline-flex;align-items:center;gap:.4rem;color:var(--text-2)}
+.sb-repo{font-family:var(--f-mono);font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:.5rem}
+.sb-btn{display:inline-flex;align-items:center;gap:.4rem;background:transparent;border:1px solid transparent;border-radius:var(--r-sm);padding:.15rem .45rem;color:var(--text-2);cursor:pointer;text-decoration:none}
+.sb-btn:hover{background:var(--surface-2);color:var(--text)}
+.sb.halted{background:var(--halt-bg);border-color:transparent}
+.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn{color:#fff}
+.meter{width:2.25rem;height:.3rem;border-radius:9px;background:var(--line-2);overflow:hidden;display:inline-block}
+.meter>span{display:block;height:100%;background:var(--text-2)}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r-md);padding:2px;gap:2px}
+.seg button{font-size:var(--t-xs);display:inline-flex;align-items:center;gap:.3rem;padding:.12rem .5rem;border:0;border-radius:.3rem;background:transparent;color:var(--text-2);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
+.body{flex:1;display:flex;min-height:0}
+.rail{width:17rem;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--bg-2);min-height:0}
+.rail-runs{flex:1;overflow:auto;padding:.75rem .5rem;display:flex;flex-direction:column;gap:1rem;scrollbar-width:thin}
+.rail-h{display:flex;justify-content:space-between;align-items:center;padding:0 .5rem .3rem}
+.rrow{display:flex;align-items:flex-start;gap:.6rem;padding:.5rem;border-radius:var(--r-md);text-decoration:none;color:inherit;border:1px solid transparent;width:100%;background:transparent;text-align:left;cursor:pointer}
+.rrow:hover{background:var(--surface-2)}
+.rrow.active{background:var(--surface);border-color:var(--line-2);box-shadow:var(--shadow)}
+.rrow .dot{margin-top:.45rem}
+.rr-t{display:flex;gap:.4rem;align-items:baseline;min-width:0}
+.rr-title{font-size:var(--t-sm);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rr-meta{font-size:var(--t-xs);color:var(--text-3);margin-top:.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav{border-top:1px solid var(--line);padding:.5rem;display:flex;flex-direction:column;gap:2px;flex:none}
+.nav a{display:flex;align-items:center;gap:.65rem;padding:.48rem .6rem;border-radius:var(--r-md);color:var(--text-2);text-decoration:none;font-size:var(--t-sm);font-weight:500}
+.nav a:hover,.nav a[aria-current=page]{background:var(--surface-2);color:var(--text)}
+.nav a .ico{font-size:1.05rem}
+.badge{margin-left:auto;min-width:1.25rem;height:1.25rem;padding:0 .35rem;border-radius:999px;background:var(--wait);color:var(--on-wait);font-size:var(--t-xs);font-weight:700;display:inline-grid;place-items:center}
+.main{flex:1;min-width:0;overflow:auto;padding:1.25rem 1.5rem 2rem;display:flex;flex-direction:column;gap:1rem}
+.h1{margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.h2{margin:0;font-size:var(--t-sm);font-weight:600}
+.card-h{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.meta{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-top:.45rem;font-size:var(--t-sm);color:var(--text-2)}
+.meta a{color:var(--text-2);text-decoration:none;display:inline-flex;align-items:center;gap:.3rem}.meta a:hover{color:var(--text)}
+.banner{display:flex;align-items:center;gap:.75rem;padding:.55rem 1rem;font-size:var(--t-sm);font-weight:500;flex:none}
+.b-off{background:var(--surface-3);color:var(--text);border-bottom:1px solid var(--line-2)}
+.b-wait{background:var(--wait-bg);color:var(--wait);border-bottom:1px solid color-mix(in srgb,var(--wait) 30%,transparent)}
+.is-off .body,.is-off .scroll{opacity:.5;filter:saturate(.25)}
+.is-off *{animation-play-state:paused!important}
+.pop{position:absolute;right:0;top:calc(100% + .5rem);width:20rem;padding:1rem;z-index:20;display:flex;flex-direction:column;gap:.8rem;box-shadow:var(--pop);white-space:normal}
+/* phases */
+.phases{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.ph{display:inline-flex;align-items:center;gap:.4rem;font-size:var(--t-xs);padding:.18rem .55rem;border-radius:999px;color:var(--text-3);border:1px dashed var(--line-2);font-weight:500}
+.ph-done{color:var(--done);border:1px solid color-mix(in srgb,var(--done) 35%,transparent)}
+.ph-run{color:var(--run);border:1px solid var(--run);background:var(--run-bg)}
+.ph-wait{color:var(--wait);border:1px solid var(--wait);background:var(--wait-bg)}
+/* pipeline */
+.hero-h{display:flex;align-items:center;gap:1.75rem;padding:.85rem 1.25rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.hero-b{display:flex;min-height:0}
+.rounds{flex:1;min-width:0;padding:1.1rem 1.25rem;display:flex;flex-direction:column;gap:.5rem;overflow-x:auto}
+.round{display:grid;grid-template-columns:5.25rem minmax(0,1fr);align-items:start;column-gap:.5rem}
+.round-old{opacity:.7}
+.rnd-l{padding-top:.45rem;display:flex;flex-direction:column;gap:.1rem;grid-column:1}
+.rnd-l .mono{font-size:var(--t-xs);color:var(--text-3)}
+.loop{grid-column:2;display:flex;align-items:center;gap:.4rem;font-size:var(--t-xs);color:var(--text-3);margin:0 0 .35rem 1.25rem}
+.loop .ico{color:var(--fail)}
+.fold{grid-column:2;display:flex;align-items:center;gap:.75rem;padding:.4rem .7rem;border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--t-sm);color:var(--text-2);background:var(--surface-2);cursor:pointer;text-align:left;width:100%;min-height:2.25rem}
+.fold:hover{border-color:var(--line-2)}
+.mini{display:flex;align-items:center;gap:.25rem}
+.mini span{width:.6rem;height:.6rem;border:1.5px solid var(--done)}
+.mini .a{border-radius:50%}.mini .f{border-radius:.15rem}.mini .x{border-color:var(--fail);background:var(--fail)}.mini .r{border-color:var(--run);background:var(--run)}.mini .n{border-color:var(--line-2);border-style:dashed}
+.trk{display:flex;align-items:flex-start;grid-column:2}
+.nd{--sz:2.25rem;position:relative;width:var(--nw,6.25rem);flex:none;display:flex;flex-direction:column;align-items:center;text-align:center;gap:.28rem}
+.nd .shape{width:var(--sz);height:var(--sz);display:grid;place-items:center;border:2px solid var(--line-2);background:var(--surface);color:var(--text-3);font-size:1rem;position:relative;z-index:1}
+.nd.agent .shape{border-radius:50%}.nd.factory .shape{border-radius:.4rem}
+.nd.st-done .shape{border-color:var(--done);color:var(--done);background:var(--done-bg)}
+.nd.st-failed .shape{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}
+.nd.st-waiting .shape{border-color:var(--wait);color:var(--wait);background:var(--wait-bg)}
+.nd.st-running .shape{border-color:var(--run);color:var(--run);background:var(--run-bg);box-shadow:var(--glow);animation:glow var(--d-pulse) ease-in-out infinite}
+.nd.st-next .shape{border-style:dashed}
+.nd:not(:first-child)::before{content:"";position:absolute;top:calc(var(--sz)/2 - 1px);left:calc(-50% + var(--sz)/2 + 3px);width:calc(100% - var(--sz) - 6px);height:2px;background:var(--line-2)}
+.nd.st-done::before,.nd.st-failed::before{background:color-mix(in srgb,var(--done) 50%,transparent)}
+.nd.st-running::before{background:repeating-linear-gradient(90deg,var(--run) 0 .4rem,transparent .4rem .7rem);background-size:.7rem 2px;animation:flow .9s linear infinite}
+.nd.st-waiting::before{background:var(--wait)}
+.nd.st-next::before{background:repeating-linear-gradient(90deg,var(--line-2) 0 .3rem,transparent .3rem .6rem)}
+.nd-name{font-size:var(--t-sm);font-weight:500;line-height:1.2}
+.nd.st-next .nd-name{color:var(--text-3);font-weight:400}
+.nd-dur{font-size:var(--t-xs);color:var(--text-3)}
+.nd.st-running .nd-dur{color:var(--run);font-weight:600}
+.nd-note{font-size:var(--t-xs);color:var(--fail);font-weight:600}
+.legend{display:flex;gap:1.25rem;margin:.35rem 0 0 5.75rem;font-size:var(--t-xs);color:var(--text-3);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.lg{width:.8rem;height:.8rem;border:2px solid var(--text-3)}
+.readout{width:17.5rem;flex:none;border-left:1px solid var(--line);padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.55rem}
+.ro-step{font-size:var(--t-xl);font-weight:600;line-height:1.1}
+.ro-cmd{font-size:var(--t-sm);background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:.4rem .6rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ro-time{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;letter-spacing:-.02em}
+.ro-time.parked{color:var(--wait)}
+.subl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.28rem;font-size:var(--t-sm)}
+.subl li{display:flex;align-items:center;gap:.5rem}
+.subl .mono{margin-left:auto;color:var(--text-3);font-size:var(--t-xs)}
+.big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em}
+.gauge{height:.35rem;width:100%;border-radius:9px;background:var(--line-2);overflow:hidden}
+.gauge>span{display:block;height:100%;background:var(--text-2);min-width:.35rem;border-radius:9px;transition:width .5s}
+.gauge.warn>span{background:var(--wait)}
+/* feed + usage */
+.feed{list-style:none;margin:0;padding:.3rem 0;overflow:auto;flex:1;min-height:0}
+.fr{display:grid;grid-template-columns:1rem 5rem 1rem 3.25rem minmax(0,1fr) auto;align-items:center;gap:.6rem;padding:.34rem 1rem;font-size:var(--t-sm)}
+.fr.new{animation:slidein var(--d-med) ease-out both}
+.fr:hover{background:var(--surface-2)}
+.fr-st{display:grid;place-items:center;color:var(--done)}
+.fr-tool{color:var(--text-2);display:grid;place-items:center}
+.fr-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-arg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-dur{color:var(--text-3);font-size:var(--t-xs);text-align:right}
+.fr-run{background:var(--run-bg)}.fr-run .fr-dur,.fr-run .fr-st{color:var(--run)}
+.fr-warn,.fr-warn .fr-st,.fr-warn .fr-arg,.fr-warn .fr-tool,.fr-warn .fr-dur{color:var(--wait)}
+.usage{width:19rem;flex:none;display:flex;flex-direction:column}
+.u-cost{font-size:var(--t-2xl);font-weight:500;padding:.85rem 1rem .2rem;letter-spacing:-.02em}
+.u-grid{display:grid;grid-template-columns:1fr 1fr;gap:.7rem 1rem;padding:.5rem 1rem .9rem;margin:0}
+.u-grid dt{font-size:var(--t-xs);color:var(--text-3)}.u-grid dd{margin:0;font-family:var(--f-mono);font-size:var(--t-lg)}
+.denied{margin:auto 1rem 1rem;padding:.6rem .75rem;border-radius:var(--r-md);display:flex;gap:.6rem;align-items:flex-start;font-size:var(--t-sm);font-weight:600}
+.denied.warn{background:var(--wait-bg);color:var(--wait)}.denied.ok{background:var(--surface-2);color:var(--text-3);font-weight:500}
+.denied small{display:block;font-weight:400;font-size:var(--t-xs);color:var(--text-2)}
+.flash{animation:flash .6s ease-out}
+/* wide */
+.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(30rem,1fr));gap:1.25rem}
+.rc{display:flex;flex-direction:column;min-width:0}
+.rc .nd{--sz:2rem;--nw:4.7rem}.rc .nd-name{font-size:var(--t-xs)}
+.rc .round{grid-template-columns:minmax(0,1fr)}.rc .rnd-l{flex-direction:row;gap:.6rem;padding:0;grid-column:1}.rc .trk,.rc .loop,.rc .fold{grid-column:1}.rc .loop{margin:0}
+.rc .rounds{padding:1rem 1.1rem}
+.now{margin:0 1.1rem 1rem;padding:.7rem .85rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;align-items:center}
+.now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
+.uline{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
+.uline b{font-family:var(--f-mono);font-weight:500;color:var(--text);font-size:var(--t-sm);margin-left:.25rem}
+.rc .feed{border-top:1px solid var(--line);max-height:10rem;flex:none}
+.rc .fr{grid-template-columns:1rem 4.4rem 1rem 3rem minmax(0,1fr) auto;padding:.3rem 1.1rem}
+.sec-h{display:flex;align-items:baseline;gap:.75rem;margin-bottom:.6rem}
+.sec-h h2{margin:0;font-size:var(--t-lg);font-weight:600}
+/* inbox */
+.filters{display:flex;gap:.35rem;flex-wrap:wrap}
+.filters button{font-size:var(--t-sm);padding:.3rem .7rem;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--text-2);cursor:pointer;display:inline-flex;gap:.4rem;align-items:center}
+.filters button[aria-pressed=true]{background:var(--surface-3);color:var(--text);border-color:var(--text-3)}
+.icols{display:grid;grid-template-columns:repeat(auto-fill,minmax(26rem,1fr));gap:1rem;align-items:start}
+.ic{display:flex;flex-direction:column}
+.ic-b{padding:1rem 1.15rem;display:flex;flex-direction:column;gap:.6rem}
+.ic-h{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.ic-title{font-weight:600}
+.ic-reason{font-size:var(--t-lg);font-weight:600;display:flex;align-items:center;gap:.5rem}
+.ic-a{display:flex;gap:.5rem;flex-wrap:wrap;padding:.8rem 1.15rem;border-top:1px solid var(--line);align-items:center}
+details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+details.more[open] summary .ico{transform:rotate(90deg)}
+.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);white-space:pre-wrap;line-height:1.6}
+.conf{position:relative;height:.5rem;border-radius:9px;background:var(--line-2)}
+.conf>span{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:var(--wait)}
+.conf>i{position:absolute;top:-.3rem;bottom:-.3rem;width:2px;background:var(--text)}
+.answer{display:flex;flex-direction:column;gap:.5rem;padding:.9rem 1.15rem;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-lg) var(--r-lg)}
+.answer label{font-size:var(--t-sm);font-weight:600}
+textarea,.inp,select,input[type=search]{font:inherit;font-size:var(--t-sm);border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--surface);color:var(--text)}
+.answer textarea{min-height:5.5rem;resize:vertical;padding:.6rem .75rem;line-height:1.5}
+.phone .answer textarea{min-height:7rem;font-size:var(--t-md)}
+.diff{border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.df-h{display:flex;align-items:center;gap:.5rem;padding:.45rem .7rem;background:var(--surface-2);border:0;border-bottom:1px solid var(--line);font-size:var(--t-sm);width:100%;color:var(--text);cursor:pointer;text-align:left;min-height:2.25rem}
+.df-h+.df-h,.df-b+.df-h{border-top:1px solid var(--line)}
+.df-h .ico{transition:transform var(--d-fast)}.df-h[aria-expanded=true] .ico.chev{transform:rotate(90deg)}
+.df-b{overflow:auto;max-height:12rem;font-family:var(--f-mono);font-size:var(--t-xs);line-height:1.65;background:var(--surface)}
+.dl{display:grid;grid-template-columns:2.5rem 1.1rem max-content;white-space:pre;padding-right:1rem}
+.dl .n{color:var(--text-3);text-align:right;padding-right:.5rem;user-select:none}
+.dl.add{background:var(--add)}.dl.add .s,.dl.add .c{color:var(--done)}
+.dl.del{background:var(--del)}.dl.del .s,.dl.del .c{color:var(--fail)}
+.dl.hunk{color:var(--run);background:var(--run-bg)}
+.dl .c{color:var(--text-2)}
+.readmark{font-size:var(--t-xs);color:var(--done)}
+.prog{height:.3rem;border-radius:9px;background:var(--line-2);overflow:hidden}.prog>span{display:block;height:100%;background:var(--run);transition:width .3s}
+/* history */
+.tools{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
+.search{display:flex;align-items:center;gap:.5rem;padding:0 .7rem;height:2.25rem;border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--surface);color:var(--text-3);width:20rem;max-width:100%}
+.search input{border:0;background:transparent;flex:1;outline:none;min-width:0;padding:0}
+select{height:2.25rem;padding:0 .6rem}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:var(--t-sm)}
+th{text-align:left;font-size:var(--t-xs);letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);font-weight:600;padding:.65rem .8rem;border-bottom:1px solid var(--line);white-space:nowrap}
+th.r,td.r{text-align:right}
+td{padding:.6rem .8rem;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}tbody tr:last-child td{border-bottom:0}
+.ti{display:flex;gap:.5rem;align-items:baseline;max-width:24rem}
+.ti a{text-decoration:none;font-weight:500;overflow:hidden;text-overflow:ellipsis}.ti a:hover{text-decoration:underline}
+.oc{display:inline-flex;align-items:center;gap:.4rem;font-weight:600}
+.oc-done{color:var(--done)}.oc-wait,.oc-draft{color:var(--wait)}.oc-fail{color:var(--fail)}
+.oc small{font-weight:400;color:var(--text-3);font-size:var(--t-xs)}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:1rem}
+.sum .card{padding:.8rem 1rem}.sum .v{font-family:var(--f-mono);font-size:var(--t-xl);font-weight:500;margin-top:.2rem}
+.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:1rem;align-items:start}
+.tl{list-style:none;margin:0;padding:.6rem 0}
+.tr{display:grid;grid-template-columns:3.5rem 1.75rem minmax(0,1fr) auto;gap:.75rem;align-items:start;padding:.4rem 1.1rem;position:relative}
+.tr::after{content:"";position:absolute;left:calc(1.1rem + 3.5rem + .75rem + .875rem - 1px);top:2.1rem;bottom:-.4rem;width:2px;background:var(--line-2)}
+.tr:last-child::after{display:none}
+.tt{font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-3);padding-top:.35rem}
+.vs{width:1.75rem;height:1.75rem;display:grid;place-items:center;border:2px solid var(--done);color:var(--done);background:var(--done-bg);font-size:.85rem;position:relative;z-index:1}
+.vs.a{border-radius:50%}.vs.f{border-radius:.35rem}
+.vs.wait{border-color:var(--wait);color:var(--wait);background:var(--wait-bg)}.vs.fail{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}
+.vs.run{border-color:var(--run);color:var(--run);background:var(--run-bg);box-shadow:var(--glow);animation:glow var(--d-pulse) ease-in-out infinite}
+.vs.next{border-color:var(--line-2);border-style:dashed;background:transparent}
+.tn{font-weight:500;display:flex;gap:.5rem;align-items:center;padding-top:.2rem;flex-wrap:wrap}
+.tm{font-size:var(--t-xs);color:var(--text-3);font-family:var(--f-mono);margin-top:.15rem}
+.td{font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);padding-top:.35rem}
+.ownerwait{padding:.75rem .9rem;border-radius:var(--r-md);border:1px dashed var(--wait);background:repeating-linear-gradient(135deg,var(--hatch) 0 6px,transparent 6px 12px);display:flex;flex-direction:column;gap:.2rem}
+.lanes{position:relative;padding:0 1.1rem 0 5rem}
+.lane{position:relative;height:2.75rem;border-top:1px solid var(--line)}.lane:last-of-type{border-bottom:1px solid var(--line)}
+.lane-l{position:absolute;left:-4rem;top:0;bottom:0;display:flex;align-items:center;font-size:var(--t-xs);font-weight:600;color:var(--text-2)}
+.blk{position:absolute;top:.5rem;bottom:.5rem;border-radius:.3rem;min-width:.3rem;font-size:var(--t-xs);font-weight:600;display:flex;align-items:center;padding:0 .35rem;overflow:hidden;white-space:nowrap}
+.b-done{background:var(--done-bg);color:var(--done);border:1px solid color-mix(in srgb,var(--done) 45%,transparent)}
+.b-hatch{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px);color:var(--wait);border:1px dashed var(--wait)}
+.b-stop{background:var(--wait-bg);color:var(--wait);border:1px solid var(--wait)}
+.b-fail{background:var(--fail-bg);color:var(--fail);border:1px solid var(--fail)}
+/* stats */
+.range{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r-md);padding:2px;gap:2px}
+.range button{font-size:var(--t-sm);padding:.25rem .7rem;border:0;border-radius:.3rem;background:transparent;color:var(--text-2);cursor:pointer}
+.range button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem}
+.tile{padding:.85rem 1rem}.tile .v{font-family:var(--f-mono);font-size:var(--t-2xl);font-weight:500;line-height:1.05;margin-top:.3rem;letter-spacing:-.02em}
+.grid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem}
+.ch{padding:.9rem 1.1rem 1rem;display:flex;flex-direction:column;gap:.7rem;min-width:0}
+.ch h2{margin:0;font-size:var(--t-sm);font-weight:600}
+.lgd{display:flex;gap:.9rem;font-size:var(--t-xs);color:var(--text-2);flex-wrap:wrap}
+.lgd span{display:inline-flex;align-items:center;gap:.35rem}
+.sw{width:.65rem;height:.65rem;border-radius:.15rem;display:inline-block}
+.bars{display:flex;align-items:flex-end;gap:2px;height:8.5rem;border-bottom:1px solid var(--line-2)}
+.bar{flex:1;display:flex;flex-direction:column-reverse;gap:1px;height:100%;min-width:0}
+.bar span{display:block;border-radius:1px}
+.xax{display:flex;justify-content:space-between;font-size:var(--t-xs);color:var(--text-3);font-family:var(--f-mono)}
+.hb{display:grid;grid-template-columns:10rem minmax(0,1fr) 1.5rem;gap:.6rem;align-items:center;font-size:var(--t-sm)}
+.hb-t{height:.8rem;border-radius:.2rem;background:var(--wait)}
+.wk{display:grid;grid-template-columns:3rem minmax(0,1fr) 6.5rem;gap:.6rem;align-items:center;font-size:var(--t-sm)}
+.two{display:flex;height:1.1rem;border-radius:.25rem;overflow:hidden}
+.two .m{background:var(--run)}.two .w{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px);border:1px dashed var(--wait)}
+.stack{display:flex;height:1.5rem;border-radius:.3rem;overflow:hidden;gap:2px}
+/* settings */
+.sec-c-h{display:flex;align-items:baseline;gap:.75rem;padding:1rem 1.25rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sec-c-h h2{margin:0;font-size:var(--t-lg);font-weight:600}
+.acc{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:2rem;padding:1.25rem}
+.link{display:grid;grid-template-columns:9rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.65rem 0;border-bottom:1px solid var(--line)}
+.lk{font-family:var(--f-mono);overflow-wrap:anywhere}
+.fp{display:flex;flex-wrap:wrap;gap:.35rem .6rem;font-family:var(--f-mono);font-size:var(--t-sm)}
+.fp span{padding:.1rem .3rem;border-radius:.25rem;background:var(--surface-2)}
+.qr-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.75rem;padding:1.1rem;border-radius:var(--r-lg);border:1px solid var(--line-2);background:var(--surface-2);min-height:20rem;text-align:center}
+.qr{width:13.5rem;height:13.5rem;padding:.6rem;background:#fff;border-radius:.4rem}
+.srow{display:grid;grid-template-columns:minmax(0,1.25fr) 14rem minmax(0,1fr);gap:1.25rem;align-items:center;padding:.85rem 1.25rem;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.sn{font-family:var(--f-mono);font-weight:600}
+.sd{font-size:var(--t-sm);color:var(--text-2);margin-top:.1rem}
+.inp{height:2.25rem;padding:0 .65rem;width:100%;font-family:var(--f-mono);background:var(--surface-2)}
+.inp[aria-invalid=true]{border-color:var(--fail);background:var(--fail-bg)}
+.smeta{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;font-size:var(--t-xs);color:var(--text-3)}
+.linkbtn{background:none;border:0;padding:0;color:var(--run);font-weight:600;cursor:pointer;font-size:var(--t-xs);text-decoration:underline}
+.src-page{color:var(--run);border-color:color-mix(in srgb,var(--run) 45%,transparent);background:var(--run-bg)}
+.src-local{color:var(--text);border-color:var(--text-3)}
+.err-t{grid-column:2/4;color:var(--fail);font-size:var(--t-sm);display:flex;gap:.4rem;align-items:center;margin-top:-.4rem}
+.lock{display:grid;grid-template-columns:12rem minmax(0,1fr) auto;gap:1.25rem;align-items:center;padding:.7rem 1.25rem;border-bottom:1px solid var(--line)}
+.lock:last-child{border-bottom:0}
+.lock .v{font-family:var(--f-mono);font-size:var(--t-sm);overflow-wrap:anywhere}
+.where{font-size:var(--t-xs);color:var(--text-3);display:inline-flex;gap:.35rem;align-items:center;white-space:nowrap}
+.note{padding:.7rem .9rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);display:flex;gap:.6rem;align-items:flex-start}
+.empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
+.em-i{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;border:1px dashed var(--line-2);color:var(--text-3);font-size:1.3rem}
+/* toasts */
+.toasts{position:fixed;right:1rem;bottom:1rem;display:flex;flex-direction:column;gap:.5rem;z-index:50;max-width:calc(100vw - 2rem)}
+.toast{padding:.65rem .9rem;border-radius:var(--r-md);background:var(--surface-3);border:1px solid var(--line-2);box-shadow:var(--pop);font-size:var(--t-sm);display:flex;gap:.5rem;align-items:center;animation:slidein var(--d-med) ease-out both}
+.phone .toasts{bottom:5rem;left:1rem;right:1rem}
+/* phone */
+.phone .top{display:flex;align-items:center;gap:.6rem;padding:.75rem 1rem .5rem;flex:none}
+.phone .scroll{flex:1;overflow:auto;padding:0 1rem 1rem;display:flex;flex-direction:column;gap:1rem}
+.tabs{flex:none;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--bg-2);padding:.3rem .25rem calc(.4rem + env(safe-area-inset-bottom))}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:.2rem;min-height:2.95rem;justify-content:center;font-size:.6875rem;color:var(--text-3);text-decoration:none;font-weight:500;position:relative}
+.tabs a .ico{font-size:1.3rem}.tabs a[aria-current=page]{color:var(--run)}
+.tb{position:absolute;top:.1rem;left:calc(50% + .35rem);min-width:1.1rem;height:1.1rem;border-radius:999px;background:var(--wait);color:var(--on-wait);font-size:.6875rem;font-weight:700;display:grid;place-items:center;padding:0 .25rem}
+.ministrip{display:flex;align-items:center;gap:3px}
+.ministrip span{height:.4rem;flex:1;border-radius:2px;background:var(--done)}
+.ministrip .x{background:var(--fail)}.ministrip .r{background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite}.ministrip .n{background:var(--line-2)}.ministrip .w{background:var(--wait)}
+.pcard{padding:.85rem;display:flex;flex-direction:column;gap:.5rem;text-decoration:none;color:inherit}
+.pcard.alive{box-shadow:var(--glow)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.vl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.vr{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.75rem;align-items:center;position:relative;padding:.4rem 0;min-height:2.95rem}
+.vr::before{content:"";position:absolute;left:1rem;top:-.45rem;height:.9rem;width:2px;background:var(--line-2);transform:translateX(-50%)}
+.vr:first-child::before{display:none}
+.vr.cur::before{background:repeating-linear-gradient(180deg,var(--run) 0 .3rem,transparent .3rem .5rem);background-size:2px .5rem;animation:flowv .9s linear infinite}
+.vr .vs{width:2rem;height:2rem}
+.vnow{margin:.1rem 0 .4rem 2.75rem;padding:.8rem .9rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:flex;flex-direction:column;gap:.4rem}
+.c401{height:100vh;display:grid;place-items:center;padding:1rem}
+.term{font-family:var(--f-mono);font-size:var(--t-sm);padding:.75rem .9rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);color:var(--text-2);overflow-x:auto;white-space:nowrap}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.8)}}
+@keyframes glow{0%,100%{box-shadow:var(--glow)}50%{box-shadow:var(--glow-2)}}
+@keyframes flow{to{background-position:.7rem 0}}
+@keyframes flowv{to{background-position:0 .5rem}}
+@keyframes slidein{from{opacity:0;transform:translateY(.4rem)}to{opacity:1;transform:none}}
+@keyframes flash{from{color:var(--run)}}
+@media (max-width:1100px){.split,.acc{grid-template-columns:1fr}.grid6>*{grid-column:span 6!important}.srow{grid-template-columns:1fr}.err-t{grid-column:1}.lock{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+'use strict';
+/* =====================================================================
+   Cockpit — standalone demo. No dependencies, works offline.
+   Everything below runs on simulated factory data.
+   ===================================================================== */
+
+// ---------- helpers ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T0 = Date.now();
+const ago = s => T0 - s * 1000;
+const pad = n => String(n).padStart(2, '0');
+const clockFmt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`; };
+const durFmt = s => { s = Math.round(s); if (s < 60) return s + 's'; const m = Math.floor(s / 60), x = s % 60; if (m < 10) return x ? `${m}m${pad(x)}s` : `${m}m`; if (m < 60) return m + 'm'; return `${Math.floor(m / 60)}h ${m % 60}m`; };
+const tok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e5 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
+const money = v => '≈ $' + v.toFixed(2);
+const relFmt = t => { const s = (Date.now() - t) / 1000; if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+// ---------- icons (Lucide-style, 24px, stroke 2) ----------
+const I = {
+  live:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+  history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  stats:'<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-9"/>',
+  settings:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  factory:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  agent:'<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13v2M15 13v2"/>',
+  Read:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
+  Grep:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  Edit:'<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
+  Bash:'<path d="m4 17 6-6-6-6M12 19h8"/>',
+  Skill:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  pause:'<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  retry:'<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  answer:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  branch:'<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-10 6"/>',
+  open:'<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  loop:'<path d="M15 10l5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+  time:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  warn:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  qr:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/>',
+  offline:'<path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2.4-1.7M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M12 20h.01"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  chevR:'<path d="m9 6 6 6-6 6"/>', chevD:'<path d="m6 9 6 6 6-6"/>', back:'<path d="m15 6-6 6 6 6"/>',
+  hourglass:'<path d="M5 22h14M5 2h14M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2"/>',
+  copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  tag:'<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
+  eyeoff:'<path d="M2 2l20 20M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3 3.5M6.6 6.6A17 17 0 0 0 2 12s4 6 10 6a9.7 9.7 0 0 0 5.4-1.6"/>'
+};
+const ic = (n, st = '') => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"${st ? ` style="${st}"` : ''}>${I[n] || I.factory}</svg>`;
+
+// ---------- simulated state ----------
+const step = (name, kind, status, o = {}) => Object.assign({ name, kind, status }, o);
+const done = (name, kind, s, o = {}) => step(name, kind, 'done', Object.assign({ durS: s }, o));
+const next = (name, kind = 'factory', planS = 8, o = {}) => step(name, kind, 'next', Object.assign({ planS }, o));
+
+const S = {
+  mode: 'normal',            // normal | offline | halted | usage | loggedout
+  frozenAt: 0,
+  speed: 1,
+  theme: (() => { try { return localStorage.getItem('cockpit-theme') || 'system'; } catch { return 'system'; } })(),
+  route: '', selected: '412', confirm: null, warnOpen: false,
+  inboxFilter: 'all', answers: {}, answerOpen: { 401: true },
+  hist: { q: '', stage: 'all', outcome: 'all' }, statsDays: 30,
+  expanded: {}, qrUntil: 0, nextPoll: Date.now() + 72000, usageUntil: Date.now() + (1 * 3600 + 52 * 60 + 10) * 1000,
+  warnings: ['setupHosts is not set: setup has the full network'],
+  runs: [
+    { id: '412', issue: 412, tc: 't1', title: 'Add a sort order to the score list', stage: 'implement', branch: 'factory/issue-412', startedAt: ago(42 * 60 + 7), lastStepAt: ago(12),
+      phases: [['explore', 'skipped', 0], ['implement', 'running', 1], ['review', 'todo', 0], ['merge', 'todo', 0]],
+      usage: { tin: 1.3e6, cached: 95, tout: 21000, cost: 3.52, sessions: 2, denied: 2 },
+      session: { name: 'fix', turns: 13, s: 360, tin: 195000, cached: 86, tout: 2200, cost: .29 },
+      rounds: [
+        { steps: [done('gate', 'agent', 70), done('setup', 'factory', 38), done('implement', 'agent', 1320), done('brakes', 'factory', 2), step('checks', 'factory', 'failed', { durS: 185, note: '2 failing' })] },
+        { loop: 'checks failed (2 tests) → back to the agent', steps: [done('fix', 'agent', 360), done('brakes', 'factory', 2),
+          step('checks', 'factory', 'running', { startedAt: ago(42), planS: 75, detail: 'npm test', sub: [['lint', 'done', 8], ['type check', 'done', 14], ['tests', 'running']] }),
+          next('held-out checks', 'factory', 25, { detail: 'npm test -- held-out' }), next('push', 'factory', 5, { detail: 'git push factory/issue-412' }), next('pull request', 'factory', 8, { detail: 'gh pr create' })] }] },
+    { id: '415', issue: 415, tc: 't2', title: 'Review: Show the dealer for each round', stage: 'review', branch: 'factory/issue-415', startedAt: ago(18 * 60 + 3), lastStepAt: ago(31),
+      phases: [['explore', 'skipped', 0], ['implement', 'done', 1], ['review', 'running', 1], ['merge', 'todo', 0]],
+      usage: { tin: 540000, cached: 93, tout: 9800, cost: 1.10, sessions: 4, denied: 0 },
+      session: { name: 'fix', turns: 6, s: 108, tin: 88000, cached: 90, tout: 1100, cost: .12 },
+      rounds: [
+        { steps: [done('review', 'agent', 300), done('fix', 'agent', 240), done('brakes', 'factory', 2), done('checks', 'factory', 160), done('push', 'factory', 3)] },
+        { loop: 'second review round', steps: [done('review', 'agent', 180), step('fix', 'agent', 'running', { startedAt: ago(108), planS: 160, detail: 'Edit src/round.js' }),
+          next('brakes', 'factory', 3, { detail: 'diff is safe' }), next('checks', 'factory', 50, { detail: 'npm test' }), next('push', 'factory', 5, { detail: 'git push' })] }] },
+    { id: '418', issue: 418, tc: 't3', title: 'Show who is dealer next', stage: 'implement', branch: 'factory/issue-418', startedAt: ago(31 * 60 + 20), lastStepAt: ago(6),
+      phases: [['explore', 'skipped', 0], ['implement', 'running', 1], ['review', 'todo', 0], ['merge', 'todo', 0]],
+      usage: { tin: 1.0e6, cached: 94, tout: 16000, cost: 2.40, sessions: 2, denied: 0 },
+      session: { name: 'implement', turns: 27, s: 1140, tin: 820000, cached: 95, tout: 14000, cost: 2.02 },
+      rounds: [{ steps: [done('gate', 'agent', 52), done('setup', 'factory', 41), done('implement', 'agent', 1140), done('brakes', 'factory', 2), done('checks', 'factory', 171), done('held-out checks', 'factory', 72), done('tests on the base', 'factory', 58), done('push', 'factory', 4),
+        step('pull request', 'factory', 'running', { startedAt: ago(6), planS: 14, detail: 'gh pr create' })] }] }
+  ],
+  queue: [
+    { issue: 420, tc: 't4', title: 'Undo the last score entry', wait: 'slot' },
+    { issue: 423, tc: 't5', title: 'Export a game as CSV', wait: 'dep', dep: 420 }
+  ],
+  finished: [
+    { issue: 409, tc: 't6', title: 'Highlight the round winner', stage: 'implement', sub: '✔ merged', st: 'done', at: ago(2 * 3600) },
+    { issue: 404, tc: 't5', title: 'Rename players inline', stage: 'implement', sub: '◐ draft', st: 'wait', at: ago(5 * 3600) }
+  ],
+  inbox: [
+    { id: 'i401', kind: 'stopped', issue: 401, tc: 't1', title: 'Support three players', stage: 'implement · gate', reason: 'not clear enough', at: ago(5 * 3600), conf: 55, need: 70,
+      detail: 'The gate asks: does the third player get their own column, or do rounds rotate the dealer across three? And what happens to games saved with two players?' },
+    { id: 'i398', kind: 'stopped', issue: 398, tc: 't6', title: 'Keep scores after reload', stage: 'implement', reason: 'a check failed', rework: 2, at: ago(3 * 3600),
+      detail: '<span class="mono">npm run e2e</span> — 2 failing tests after the fix round.',
+      log: '✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present' },
+    { id: 'i407', kind: 'setup', issue: 407, tc: 't2', title: 'Bump Playwright', sha: 'a1b2c3d', at: ago(6 * 3600),
+      files: [
+        { name: 'package.json', add: 2, del: 1, open: true, read: false, lines: [['', '@', '@@ -6,7 +6,8 @@ scripts'], ['6', ' ', '  "scripts": {'], ['7', ' ', '    "test": "node --test",'], ['8', ' ', '    "e2e": "playwright test",'], ['9', '+', '    "postinstall": "playwright install chromium",'], ['10', ' ', '    "lint": "eslint ."'], ['11', ' ', '  },'], ['', '@', '@@ -18,7 +19,7 @@ devDependencies'], ['19', ' ', '  "devDependencies": {'], ['20', '-', '    "@playwright/test": "^1.47.2",'], ['20', '+', '    "@playwright/test": "^1.49.1",'], ['21', ' ', '    "eslint": "^9.12.0"']] },
+        { name: 'package-lock.json', add: 38, del: 36, open: false, read: false, lines: (() => { const l = [['', '@', '@@ -1204,9 +1204,9 @@ node_modules/@playwright/test']]; let n = 1204; for (let i = 0; i < 14; i++) { if (i % 3 === 1) { l.push([String(n), '-', `      "version": "1.47.${i}",`]); l.push([String(n), '+', `      "version": "1.49.${i}",`]); } else l.push([String(n), ' ', `      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.49.1.tgz",`]); n++; } return l; })() }] },
+    { id: 'i430', kind: 'ready', issue: 430, tc: 't3', title: 'Dark mode', body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.', labels: ['enhancement', 'ui'], at: ago(20 * 60) }
+  ],
+  history: [
+    ['409','t6','Highlight the round winner','implement','merged','#411',3,1450,2.10,0,ago(2*3600)],
+    ['415','t2','Show the dealer for each round','implement','pr','#416',5,2280,3.05,1,ago(3*3600)],
+    ['398','t6','Keep scores after reload','implement','stop','a check failed',4,3060,3.88,0,ago(3*3600)],
+    ['404','t5','Rename players inline','implement','draft','protected files',3,1140,1.42,0,ago(5*3600)],
+    ['401','t1','Support three players','implement','stop','not clear enough',1,60,.14,0,ago(5*3600)],
+    ['407','t2','Bump Playwright','implement','stop','setup approval',1,120,.22,1,ago(6*3600)],
+    ['402','t3','Should rounds have a time limit?','explore','promo','queued for implement',1,240,.34,1,ago(8*3600)],
+    ['399','t4','Show the total per player','merge','pr','conflicts solved',1,360,.48,0,ago(26*3600)],
+    ['396','t1','Swipe to delete a round','implement','fail','agent could not finish',6,4320,5.60,3,ago(28*3600)],
+    ['395','t5','Review: Keyboard entry for scores','review','pr','round 2',4,1620,1.95,0,ago(30*3600)],
+    ['393','t4','Print a score sheet','implement','draft','test changed',5,1980,2.70,0,ago(50*3600)],
+    ['391','t2','Remember the last player names','implement','merged','#392',3,1020,1.04,0,ago(52*3600)],
+    ['388','t6','Larger tap targets on the score pad','implement','stop','stopped by you',2,540,.70,0,ago(74*3600)],
+    ['386','t3','Show game length','implement','merged','#387',3,1260,1.66,0,ago(76*3600)]
+  ].map(r => ({ issue: r[0], tc: r[1], title: r[2], stage: r[3], oc: r[4], note: r[5], sessions: r[6], durS: r[7], cost: r[8], denied: r[9], at: r[10] })),
+  settings: [
+    { k: 'pollSec', d: 'How often GitHub is checked for labelled issues.', v: '120', file: '120', src: 'default', ap: 'applies now', num: [30, 3600] },
+    { k: 'maxParallel', d: 'Runs at the same time.', v: '3', file: '2', src: 'page', ap: 'applies now', num: [1, 8] },
+    { k: 'maxParallelChecks', d: 'Check runs at the same time (tests are heavy).', v: '1', file: '1', src: 'target', ap: 'applies now', num: [1, 4] },
+    { k: 'model', d: 'Model for implement, review, fix and merge.', v: 'claude-opus-5-5', file: 'claude-opus-5-5', src: 'local.mjs', ap: 'next session' },
+    { k: 'gateModel', d: 'Model that decides if an issue is clear enough.', v: 'claude-haiku-5-5', file: 'claude-haiku-5-5', src: 'default', ap: 'next session' },
+    { k: 'simpleModel', d: 'Model for small, mechanical sessions.', v: 'claude-sonnet-5-5', file: 'claude-sonnet-5-5', src: 'default', ap: 'next session' },
+    { k: 'turns', d: 'Turn limit per session type.', v: 'gate 10 · implement 60 · fix 30', file: 'gate 10 · implement 60 · fix 30', src: 'target', ap: 'next session' },
+    { k: 'sessionIdleMin', d: 'Stop a session that has been quiet this long.', v: '25', file: '25', src: 'default', ap: 'applies now', num: [21, 240], min: 'sessionIdleMin must be above commandMaxMin (20)' },
+    { k: 'sessionTimeoutMin', d: 'Hard limit for one session.', v: '90', file: '90', src: 'default', ap: 'applies now', num: [10, 600] },
+    { k: 'checkTimeoutMin', d: 'Hard limit for one check run.', v: '20', file: '20', src: 'target', ap: 'applies now', num: [1, 120] },
+    { k: 'maxBudgetUsd', d: 'Stop a run that costs more than this.', v: '8.00', file: '8.00', src: 'local.mjs', ap: 'next run', num: [.5, 100] },
+    { k: 'confidenceThreshold', d: 'Gate score needed to start (0–100).', v: '70', file: '70', src: 'default', ap: 'next run', num: [0, 100] }
+  ],
+  feeds: {}
+};
+// starting activity
+S.feeds['412'] = [
+  ['fix', 'Read', 'src/score-list.js', '50 ms'], ['fix', 'Grep', '"sortBy"', '120 ms'], ['fix', 'Edit', 'src/score-list.js', '57 ms'],
+  ['fix', 'Skill', 'test-driven-development', ''], ['fix', 'Bash', 'npm test', '5.3 s'], ['fix', 'Bash', 'git diff --stat', '180 ms'],
+  ['fix', 'Bash', 'git commit -m "Add a sort order to the score list"', '240 ms'], ['factory', 'brakes', 'diff is safe · no protected files', '2 s'],
+  ['factory', 'checks', 'npm test', '', 'run', ago(42)]
+].map(feedRow);
+S.feeds['415'] = [['review', 'Read', 'src/round.js', '40 ms'], ['review', 'Read', 'test/round.test.js', '35 ms'], ['fix', 'Grep', '"dealer"', '90 ms'], ['fix', 'Read', 'src/round.js', '31 ms']].map(feedRow);
+S.feeds['418'] = [['factory', 'held-out checks', 'npm test -- held-out', '1m12s'], ['factory', 'tests on the base', 'new tests fail on master ✔', '58 s'], ['factory', 'push', 'factory/issue-418', '4 s'], ['factory', 'pull request', 'gh pr create', '', 'run', ago(6)]].map(feedRow);
+function feedRow(a) { return { session: a[0], tool: a[1], arg: a[2], dur: a[3] || '', st: a[4] || 'done', at: a[5] || 0 }; }
+
+// ---------- derived ----------
+const clock = () => S.mode === 'offline' ? S.frozenAt : Date.now();
+const parked = () => S.mode === 'halted' || S.mode === 'usage';
+const parkWord = () => S.mode === 'halted' ? 'parked by the factory' : 'waits for the usage limit';
+const allSteps = r => r.rounds.flatMap(x => x.steps);
+const curStep = r => allSteps(r).find(s => s.status === 'running');
+const runById = id => S.runs.find(r => r.id === id);
+const layout = () => innerWidth < 640 ? 'phone' : innerWidth >= 2000 ? 'wide' : 'desk';
+const stepTime = s => s.status === 'running' ? (clock() - s.startedAt) / 1000 : (s.durS || 0);
+const qWait = q => S.mode === 'usage' ? 'waits for the usage limit (03:40)' : q.wait === 'slot' ? 'waits for a free slot' : `waits for #${q.dep}`;
+const tagH = (n, tc, big) => `<span class="tag ${tc}"${big ? ' style="font-size:var(--t-lg)"' : ''}>#${n}</span>`;
+
+// ---------- simulation ----------
+function advance(run) {
+  const steps = allSteps(run);
+  const i = steps.findIndex(s => s.status === 'running');
+  if (i < 0) return;
+  const s = steps[i];
+  s.status = 'done'; s.durS = (Date.now() - s.startedAt) / 1000; delete s.sub;
+  const f = S.feeds[run.id]; const fr = f && f.find(x => x.st === 'run');
+  if (fr) { fr.st = 'done'; fr.dur = durFmt(s.durS); }
+  run.lastStepAt = Date.now();
+  const n = steps[i + 1];
+  if (!n) return finish(run);
+  n.status = 'running'; n.startedAt = Date.now();
+  if (n.kind === 'factory') pushFeed(run.id, { session: 'factory', tool: n.name, arg: n.detail || '', dur: '', st: 'run', at: Date.now() });
+  else { run.session = { name: n.name, turns: 0, s: 0, tin: 0, cached: 80, tout: 0, cost: 0 }; run.usage.sessions++; }
+  render();
+}
+function finish(run) {
+  S.runs = S.runs.filter(r => r !== run);
+  const stage = run.stage;
+  S.finished.unshift({ issue: run.issue, tc: run.tc, title: run.title, stage, sub: stage === 'review' ? '✔ review pushed' : '✔ pull request', st: 'done', at: Date.now() });
+  S.history.unshift({ issue: String(run.issue), tc: run.tc, title: run.title, stage, oc: 'pr', note: stage === 'review' ? 'review pushed' : 'opened', sessions: run.usage.sessions, durS: (Date.now() - run.startedAt) / 1000, cost: run.usage.cost, denied: run.usage.denied, at: Date.now() });
+  toast(`${ic('check', 'color:var(--done)')} #${run.issue} ${stage} done · ${stage === 'review' ? 'fixes pushed' : 'pull request opened'}`);
+  if (S.selected === run.id) S.selected = S.runs[0] ? S.runs[0].id : null;
+  S.queue.forEach(x => { if (x.wait === 'dep' && x.dep === run.issue) x.wait = 'slot'; });
+  startFromQueue();
+  render();
+}
+function startFromQueue() {
+  if (parked()) return;
+  const freeSlots = 3 - S.runs.length;
+  if (freeSlots <= 0) return;
+  const qi = S.queue.findIndex(q => q.wait === 'slot');
+  if (qi < 0) return;
+  const q = S.queue.splice(qi, 1)[0];
+  const id = String(q.issue);
+  const run = { id, issue: q.issue, tc: q.tc, title: q.title, stage: q.stage || 'implement', branch: 'factory/issue-' + id, startedAt: Date.now(), lastStepAt: Date.now(),
+    phases: [['explore', 'skipped', 0], ['implement', 'running', 1], ['review', 'todo', 0], ['merge', 'todo', 0]],
+    usage: { tin: 0, cached: 0, tout: 0, cost: 0, sessions: 1, denied: 0 }, session: { name: 'gate', turns: 0, s: 0, tin: 0, cached: 70, tout: 0, cost: 0 },
+    rounds: [{ steps: [step('gate', 'agent', 'running', { startedAt: Date.now(), planS: 30 }), next('setup', 'factory', 20, { detail: 'npm ci' }), next('implement', 'agent', 140), next('brakes', 'factory', 3, { detail: 'diff is safe' }), next('checks', 'factory', 45, { detail: 'npm test' }), next('held-out checks', 'factory', 20, { detail: 'npm test -- held-out' }), next('push', 'factory', 5, { detail: 'git push' }), next('pull request', 'factory', 8, { detail: 'gh pr create' })] }] };
+  S.runs.push(run); S.feeds[id] = [];
+  toast(`${ic('live', 'color:var(--run)')} #${q.issue} implement started (${esc(q.title)})`);
+}
+const AGENT_POOL = { Read: ['src/score-list.js', 'src/round.js', 'test/score-list.test.js', 'src/storage.js', 'README.md'], Grep: ['"sortBy"', '"dealer"', '"localStorage"', '"export"'], Edit: ['src/score-list.js', 'src/round.js', 'test/round.test.js'], Bash: ['npm test', 'git diff --stat', 'node --test test/round.test.js', 'git status'] };
+function pushFeed(id, row) { const f = S.feeds[id] || (S.feeds[id] = []); row.isNew = true; f.push(row); if (f.length > 60) f.shift(); paintFeed(id); }
+function simTick() {
+  if (S.mode !== 'normal') return;
+  const t = Date.now();
+  for (const run of [...S.runs]) {
+    const s = curStep(run); if (!s) continue;
+    if (s.sub) { const tests = s.sub.find(x => x[1] === 'running'); }
+    if ((t - s.startedAt) / 1000 * S.speed >= (s.planS || 30)) { advance(run); continue; }
+    if (s.kind === 'agent' && Math.random() < .28 * S.speed) {
+      const tool = pick(['Read', 'Read', 'Grep', 'Edit', 'Bash']);
+      const arg = pick(AGENT_POOL[tool]);
+      const ms = tool === 'Bash' ? (arg === 'npm test' ? (4 + Math.random() * 2).toFixed(1) + ' s' : Math.round(120 + Math.random() * 300) + ' ms') : Math.round(30 + Math.random() * 100) + ' ms';
+      const denied = Math.random() < .04;
+      pushFeed(run.id, { session: s.name, tool, arg: denied ? 'curl https://registry.example' : arg, dur: denied ? 'denied' : ms, st: denied ? 'warn' : 'done' });
+      const dt = 20000 + Math.random() * 30000, dout = 200 + Math.random() * 600, dc = .02 + Math.random() * .04;
+      run.usage.tin += dt; run.usage.tout += dout; run.usage.cost += dc; if (denied) run.usage.denied++;
+      run.session.turns++; run.session.tin += dt; run.session.tout += dout; run.session.cost += dc;
+      run.lastStepAt = t;
+      paintUsage(run);
+    }
+  }
+}
+
+// ---------- tick (timers only, no re-render) ----------
+function tick() {
+  const t = clock();
+  document.querySelectorAll('[data-since]').forEach(el => { el.textContent = clockFmt((t - +el.dataset.since) / 1000); });
+  document.querySelectorAll('[data-rel]').forEach(el => { el.textContent = relFmt(+el.dataset.rel); });
+  document.querySelectorAll('[data-until]').forEach(el => { el.textContent = clockFmt((+el.dataset.until - t) / 1000); });
+  document.querySelectorAll('[data-gauge]').forEach(el => {
+    const sec = (t - +el.dataset.gauge) / 1000, lim = (+(S.settings.find(x => x.k === 'sessionIdleMin').v) || 25) * 60, p = Math.min(100, sec / lim * 100);
+    el.querySelector('span').style.width = p + '%'; el.classList.toggle('warn', p > 80); el.setAttribute('aria-valuenow', Math.round(p));
+  });
+  if (S.mode === 'normal' && Date.now() > S.nextPoll) S.nextPoll = Date.now() + 120000;
+  if (S.qrUntil && Date.now() > S.qrUntil) { S.qrUntil = 0; render(); }
+}
+
+// ---------- rendering: pieces ----------
+function nodeH(s, run) {
+  const st = s.status === 'running' && parked() ? 'waiting' : s.status;
+  const inner = st === 'done' ? ic('check') : st === 'failed' ? ic('x') : st === 'waiting' ? ic('pause') : st === 'running' ? '<span class="live"></span>' : '';
+  const dur = st === 'running' ? `<span data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span>` : st === 'waiting' ? 'parked' : s.status === 'next' ? '' : durFmt(s.durS);
+  return `<div class="nd ${s.kind} st-${st}"><div class="shape">${inner}</div><div class="nd-name">${esc(s.name)}</div><div class="nd-dur mono">${dur}</div>${s.note ? `<div class="nd-note">${esc(s.note)}</div>` : ''}<span class="sr">${s.kind === 'agent' ? 'agent session' : 'factory step'}, ${st === 'next' ? 'still to come' : st}</span></div>`;
+}
+function miniH(steps) { return `<span class="mini" aria-hidden="true">${steps.map(s => `<span class="${s.kind === 'agent' ? 'a' : 'f'}${s.status === 'failed' ? ' x' : s.status === 'running' ? ' r' : s.status === 'next' ? ' n' : ''}"></span>`).join('')}</span>`; }
+function roundSum(r) { const d = r.steps.reduce((a, s) => a + (s.status === 'next' ? 0 : stepTime(s)), 0); const f = r.steps.find(s => s.status === 'failed'); return { d, f }; }
+function pipelineH(run, compact) {
+  const max = compact ? 6 : 8;
+  const n = run.rounds.length;
+  let out = '';
+  run.rounds.forEach((r, i) => {
+    const last = i === n - 1, key = run.id + ':' + i;
+    const { d, f } = roundSum(r);
+    const fold = n > 2 && !last && !S.expanded[key];
+    const lbl = `<div class="rnd-l"><span class="lbl">Round ${i + 1}</span><span class="mono">${last ? 'now' : durFmt(d) + ' · ' + r.steps.length + ' steps'}</span></div>`;
+    if (fold) {
+      out += `<div class="round">${lbl}<button class="fold" data-act="expand" data-key="${key}" aria-expanded="false">${miniH(r.steps)}<span>${r.steps.map(s => esc(s.name)).join(' → ')}${f ? ` <b style="color:var(--fail)">✖ ${esc(f.note || 'failed')}</b>` : ''}</span><span style="flex:1"></span><span class="mono faint">${durFmt(d)}</span>${ic('chevD')}</button></div>`;
+      return;
+    }
+    const chunks = []; for (let k = 0; k < r.steps.length; k += max) chunks.push(r.steps.slice(k, k + max));
+    chunks.forEach((c, ci) => {
+      const l = ci === 0 ? lbl : `<div class="rnd-l"><span class="lbl faint">continued</span></div>`;
+      out += `<div class="round${!last ? ' round-old' : ''}">${ci === 0 && r.loop ? `<div class="loop">${ic('loop')}${esc(r.loop)}</div>` : ''}${l}<div class="trk">${c.map(s => nodeH(s, run)).join('')}</div></div>`;
+    });
+    if (n > 2 && !last && S.expanded[key]) out += `<div class="round"><span></span><button class="btn btn-ghost btn-sm" data-act="expand" data-key="${key}" style="grid-column:2;justify-self:start">fold round ${i + 1}</button></div>`;
+  });
+  return out;
+}
+function phasesH(run) {
+  return `<div class="phases">${run.phases.map(([n, st, c]) => {
+    const s = st === 'running' && parked() ? 'wait' : st === 'running' ? 'run' : st;
+    return `<span class="ph ph-${s}">${s === 'done' ? ic('check') : s === 'run' ? '<span class="dot run"></span>' : s === 'wait' ? '<span class="dot wait"></span>' : ''}${n}${s === 'skipped' ? ' · skipped' : ''}${c ? ` <span class="mono">×${c}</span>` : ''}</span>`;
+  }).join('')}</div>`;
+}
+function idleH(run, w = '11rem') {
+  return `<div style="width:${w}"><div class="lbl">Since last step</div><div style="display:flex;align-items:baseline;gap:.35rem;margin:.3rem 0 .4rem"><span class="mono" style="font-size:var(--t-lg);font-weight:500" data-since="${run.lastStepAt}">${clockFmt((clock() - run.lastStepAt) / 1000)}</span><span class="mono faint" style="font-size:var(--t-xs)">of ${S.settings.find(x => x.k === 'sessionIdleMin').v}:00 idle limit</span></div><div class="gauge" role="meter" aria-label="Idle time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-gauge="${run.lastStepAt}"><span style="width:0"></span></div></div>`;
+}
+function readoutH(run) {
+  const s = curStep(run);
+  if (!s) return '';
+  const pk = parked();
+  return `<div class="readout">
+    <div style="display:flex;align-items:center;gap:.5rem"><span class="lbl">Now</span><span style="flex:1"></span>${pk ? `<span class="pill p-wait">${ic('pause')}${parkWord()}</span>` : `<span class="pill p-run"><span class="dot run"></span>running</span>`}</div>
+    <div style="display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap"><span class="ro-step">${esc(s.name)}</span><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span></div>
+    ${s.detail ? `<div class="mono ro-cmd" title="${esc(s.detail)}">${s.kind === 'factory' ? '$ ' : ''}${esc(s.detail)}</div>` : ''}
+    <div class="ro-time mono${pk ? ' parked' : ''}" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</div>
+    ${s.sub ? `<ul class="subl">${s.sub.map(([n, st, t]) => `<li>${st === 'done' ? ic('check', 'color:var(--done)') : '<span class="live" style="margin:0 .2rem"></span>'}${n}<span class="mono"${st === 'running' ? ` style="color:var(--run)" data-since="${s.startedAt}"` : ''}>${st === 'done' ? t + 's' : clockFmt(stepTime(s))}</span></li>`).join('')}</ul>` : ''}
+    <div class="faint" style="font-size:var(--t-xs);margin-top:auto">${s.kind === 'factory' && /checks/.test(s.name) ? 'check slot 1 of 1' : s.kind === 'agent' ? `session ${esc(run.session.name)} · ${run.session.turns} turns` : 'factory step'}</div>
+  </div>`;
+}
+function feedRowH(a) {
+  const run = a.st === 'run', warn = a.st === 'warn';
+  const slow = run && a.at && (clock() - a.at) / 1000 > 120;
+  const cls = 'fr' + (run ? ' fr-run' : '') + (warn || slow ? ' fr-warn' : '') + (a.isNew ? ' new' : '');
+  a.isNew = false;
+  const toolIc = a.session === 'factory' ? 'factory' : a.tool;
+  return `<li class="${cls}"><span class="fr-st">${run ? (slow ? ic('hourglass') : '<span class="live"></span>') : warn ? ic('warn') : ic('check')}</span><span><span class="chip${a.session === 'factory' ? ' chip-fac' : ''}">${esc(a.session)}</span></span><span class="fr-tool">${ic(toolIc)}</span><span class="fr-name">${esc(a.tool)}</span><span class="mono fr-arg" title="${esc(a.arg)}">${slow ? '2m on: ' : ''}${esc(a.arg)}${warn ? ' <span style="font-family:var(--f-sans)">· denied</span>' : ''}</span><span class="mono fr-dur">${run ? `<span data-since="${a.at}">${clockFmt((clock() - a.at) / 1000)}</span>` : warn ? '' : esc(a.dur)}</span></li>`;
+}
+function feedH(id, limit) { const f = S.feeds[id] || []; const rows = limit ? f.slice(-limit) : f; return rows.length ? rows.map(feedRowH).join('') : `<li class="fr faint" style="display:block">No steps yet.</li>`; }
+function paintFeed(id) {
+  document.querySelectorAll(`[data-feed="${id}"]`).forEach(el => {
+    const hovered = el.matches(':hover') || el.contains(document.activeElement);
+    el.innerHTML = feedH(id, +el.dataset.limit || 0);
+    if (!hovered) el.scrollTop = el.scrollHeight;
+  });
+}
+function usageH(run) {
+  const u = run.usage;
+  return `<section class="card usage" aria-label="Usage"><div class="card-h"><h2 class="h2">Usage</h2><span class="faint" style="font-size:var(--t-xs)">this run</span></div>
+    <div class="u-cost mono" data-u="cost">${money(u.cost)}</div>
+    <dl class="u-grid"><div><dt>tokens in</dt><dd data-u="tin">${tok(u.tin)}</dd></div><div><dt>cached</dt><dd>${u.cached}%</dd><div class="meter" style="width:100%;margin-top:.3rem" aria-hidden="true"><span style="width:${u.cached}%;background:var(--done)"></span></div></div><div><dt>out</dt><dd data-u="tout">${tok(u.tout)}</dd></div><div><dt>sessions</dt><dd>${u.sessions}</dd></div></dl>
+    ${u.denied ? `<div class="denied warn" role="status">${ic('warn', 'font-size:1.1rem;margin-top:.1rem')}<span data-u="denied">${u.denied} denied<small>a tool the agent tried was refused</small></span></div>` : `<div class="denied ok">0 denied</div>`}
+  </section>`;
+}
+function paintUsage(run) {
+  document.querySelectorAll(`[data-usage="${run.id}"]`).forEach(root => {
+    const set = (k, v) => root.querySelectorAll(`[data-u="${k}"]`).forEach(el => { if (el.textContent !== v) { el.textContent = v; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } });
+    set('cost', money(run.usage.cost)); set('tin', tok(run.usage.tin)); set('tout', tok(run.usage.tout));
+  });
+  document.querySelectorAll(`[data-sess="${run.id}"]`).forEach(el => { el.textContent = sessLine(run); });
+}
+const sessLine = run => { const s = run.session; return `${s.turns} turns · ${tok(s.tin)} in (${s.cached}% cached) · ${tok(s.tout)} out · ${money(s.cost)}`; };
+
+// ---------- shell ----------
+function statusBarH() {
+  const m = S.mode;
+  let state = '';
+  if (m === 'normal') state = `<span class="sb-i" style="color:var(--run)"><span class="dot run"></span>running · ${S.runs.length}</span>`;
+  if (m === 'usage') state = `<span class="sb-i" style="color:var(--wait)">${ic('pause')}waiting for the usage limit</span>`;
+  if (m === 'offline') state = `<span class="sb-i"><span class="dot"></span>no contact since ${new Date(S.frozenAt).toLocaleTimeString([], { hour12: false })}</span>`;
+  if (m === 'halted') state = `<span class="sb-i" style="font-weight:600">${ic('x')}halted: git push failed — GitHub token expired (401 from api.github.com)</span>`;
+  const themeBtn = (v, icon, label) => `<button type="button" data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}" aria-label="${label} theme">${ic(icon)}${v === 'system' ? 'System' : ''}</button>`;
+  return `<header class="sb${m === 'halted' ? ' halted' : ''}" aria-label="Factory status">
+    <span class="sb-repo">${ic('factory', 'color:' + (m === 'halted' ? '#fff' : 'var(--run)'))}acme/score-pad</span>${state}
+    <span class="sb-i">${ic('time')}next poll in <span class="mono">${m === 'normal' ? `<span data-until="${S.nextPoll}">${clockFmt((S.nextPoll - clock()) / 1000)}</span>` : m === 'offline' ? '—' : 'paused'}</span></span>
+    ${m === 'usage' ? `<span class="sb-i" style="color:var(--wait);font-weight:600">usage limit until <span class="mono">03:40</span> · <span class="mono" data-until="${S.usageUntil}">${clockFmt((S.usageUntil - clock()) / 1000)}</span></span>`
+      : `<span class="sb-i">plan 5h <span class="meter" aria-hidden="true"><span style="width:42%"></span></span><span class="mono">42%</span> <span class="faint">(resets 03:10)</span> · week <span class="mono">18%</span></span>`}
+    <span class="sb-i">checks <span class="mono">${S.runs.some(r => { const s = curStep(r); return s && /checks/.test(s.name); }) ? '1/1</span> busy' : '0/1</span> free'}</span>
+    <span style="position:relative"><button class="sb-btn" type="button" data-act="warn" aria-expanded="${S.warnOpen}" style="color:${m === 'halted' ? '#fff' : 'var(--wait)'}">${ic('warn')}${S.warnings.length} warning${S.warnings.length > 1 ? 's' : ''}</button></span>
+    <span style="flex:1"></span>
+    <a class="sb-btn" href="#/settings">${ic('lock')}home network</a>
+    <div class="seg" role="group" aria-label="Theme">${themeBtn('system', 'monitor', 'System')}${themeBtn('light', 'sun', 'Light')}${themeBtn('dark', 'moon', 'Dark')}</div>
+  </header>${S.warnOpen ? `<div class="card" role="dialog" aria-label="Warnings" style="position:fixed;top:2.75rem;left:30%;z-index:30;padding:1rem;width:24rem;box-shadow:var(--pop)"><div style="display:flex;align-items:center;margin-bottom:.5rem"><b>Warnings</b><span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-act="warn">Close</button></div>${S.warnings.map(w => `<div style="display:flex;gap:.5rem;font-size:var(--t-sm);color:var(--wait)">${ic('warn')}<span>${esc(w)}</span></div>`).join('')}<div class="faint" style="font-size:var(--t-xs);margin-top:.6rem">Change it in <span class="mono">targets/score-pad.mjs</span>.</div></div>` : ''}`;
+}
+function bannersH() {
+  if (S.mode === 'offline') return `<div class="banner b-off" role="status">${ic('offline', 'font-size:1.1rem')}<span><b>Factory offline — reconnecting…</b> <span class="dim">Numbers below are from ${new Date(S.frozenAt).toLocaleTimeString([], { hour12: false })} and are not live.</span></span><span style="flex:1"></span><span class="mono dim">retrying</span></div>`;
+  if (S.mode === 'usage') return `<div class="banner b-wait" role="status">${ic('pause', 'font-size:1.1rem')}<span><b>Usage limit reached.</b> Runs park and go on at <span class="mono">03:40</span>.</span><span style="flex:1"></span><span class="mono" style="font-size:var(--t-lg);font-weight:600" data-until="${S.usageUntil}">${clockFmt((S.usageUntil - clock()) / 1000)}</span></div>`;
+  return '';
+}
+const NAV = [['live', 'Live', 'live'], ['inbox', 'Inbox', 'inbox'], ['history', 'History', 'history'], ['stats', 'Stats', 'stats'], ['settings', 'Settings', 'settings']];
+function railH(wide) {
+  const r = S.route.split('/')[0];
+  const runRow = run => { const s = curStep(run); const sub = S.mode === 'halted' ? 'parked by the factory' : S.mode === 'usage' ? 'waits for the usage limit' : s ? `${s.name}${s.kind === 'factory' && s.detail ? '' : ''}` : '';
+    return `<button type="button" class="rrow${S.selected === run.id && r === 'live' ? ' active' : ''}" data-act="select" data-id="${run.id}"><span class="dot ${parked() ? 'wait' : 'run'}" aria-hidden="true"></span><div style="min-width:0;flex:1"><div class="rr-t">${tagH(run.issue, run.tc)}<span class="rr-title">${esc(run.title)}</span></div><div class="rr-meta"><span class="mono dim">${run.stage}</span> · ${esc(sub)}</div></div><span class="mono faint" style="font-size:var(--t-xs);padding-top:.15rem" data-rel="${run.startedAt}">${relFmt(run.startedAt)}</span></button>`; };
+  return `<nav class="rail" aria-label="Runs and pages"><div class="rail-runs">
+    ${!wide ? `<section><div class="rail-h"><span class="lbl">Running</span><span class="mono faint" style="font-size:var(--t-xs)">${S.runs.length}</span></div>${S.runs.map(runRow).join('') || '<div class="faint" style="font-size:var(--t-xs);padding:0 .5rem">none</div>'}</section>` : ''}
+    <section><div class="rail-h"><span class="lbl">Queued</span><span class="mono faint" style="font-size:var(--t-xs)">${S.queue.length}</span></div>${S.queue.map(q => `<div class="rrow" style="cursor:default"><span class="dot" aria-hidden="true"></span><div style="min-width:0;flex:1"><div class="rr-t">${tagH(q.issue, q.tc)}<span class="rr-title">${esc(q.title)}</span></div><div class="rr-meta" style="color:var(--wait)">${qWait(q)}</div></div></div>`).join('') || '<div class="faint" style="font-size:var(--t-xs);padding:0 .5rem">empty</div>'}</section>
+    <section><div class="rail-h"><span class="lbl">Finished</span></div>${S.finished.slice(0, 3).map(f => `<a href="#/history/${f.issue}" class="rrow" style="opacity:.85"><span class="dot ${f.st}" aria-hidden="true"></span><div style="min-width:0;flex:1"><div class="rr-t">${tagH(f.issue, f.tc)}<span class="rr-title dim">${esc(f.title)}</span></div><div class="rr-meta"><span class="mono dim">${f.stage}</span> · ${f.sub}</div></div><span class="mono faint" style="font-size:var(--t-xs);padding-top:.15rem" data-rel="${f.at}">${relFmt(f.at)}</span></a>`).join('')}</section>
+  </div><div class="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}"${r === k || (k === 'live' && r === 'run') ? ' aria-current="page"' : ''}>${ic(i)}${l}${k === 'inbox' && S.inbox.length ? `<span class="badge" aria-label="${S.inbox.length} waiting">${S.inbox.length}</span>` : ''}</a>`).join('')}</div></nav>`;
+}
+function tabsH() {
+  const r = S.route.split('/')[0];
+  return `<nav class="tabs" aria-label="Pages">${NAV.map(([k, l, i]) => `<a href="#/${k}"${r === k || (k === 'live' && r === 'run') ? ' aria-current="page"' : ''}>${ic(i)}${l}${k === 'inbox' && S.inbox.length ? `<span class="tb">${S.inbox.length}</span>` : ''}</a>`).join('')}</nav>`;
+}
+
+// ---------- Live ----------
+function emptyLiveH() {
+  const n = S.queue.length;
+  return n ? `<div class="card empty"><div class="em-i">${ic('time')}</div><b>Nothing running.</b><span class="dim">${n} issue${n > 1 ? 's' : ''} wait for the next poll in <span class="mono" data-until="${S.nextPoll}">${clockFmt((S.nextPoll - clock()) / 1000)}</span>.</span></div>`
+    : `<div class="card empty"><div class="em-i">${ic('tag')}</div><b>Nothing to do.</b><span class="dim">Label an issue <span class="mono" style="color:var(--text)">agent:implement</span> to start.</span></div>`;
+}
+function liveDeskH() {
+  const run = runById(S.selected) || S.runs[0];
+  if (!run) return emptyLiveH();
+  S.selected = run.id;
+  return `<div style="display:flex;align-items:flex-start;gap:1rem">
+    <div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">${tagH(run.issue, run.tc, true)}<h1 class="h1">${esc(run.title)}</h1></div>
+      <div class="meta"><span class="chip chip-run">${run.stage}</span><span style="display:inline-flex;align-items:center;gap:.35rem">${ic('branch')}<span class="mono">${run.branch}</span><span class="faint">→</span><span class="mono">master</span></span><a href="https://github.com/acme/score-pad/issues/${run.issue}" target="_blank" rel="noopener">Issue${ic('open')}</a><span class="faint">pull request: not yet</span></div></div>
+    <div style="position:relative">${stopBtnH(run)}</div>
+  </div>
+  <section class="card" aria-label="Run pipeline">
+    <div class="hero-h"><div style="display:flex;flex-direction:column;gap:.35rem"><span class="lbl">Issue phases</span>${phasesH(run)}</div><span style="flex:1"></span>
+      <div><div class="lbl">Elapsed</div><div class="big mono" style="margin-top:.3rem" data-since="${run.startedAt}">${clockFmt((clock() - run.startedAt) / 1000)}</div></div>${idleH(run)}</div>
+    <div class="hero-b"><div class="rounds">${pipelineH(run)}<div class="legend"><span><span class="lg" style="border-radius:50%"></span>agent session</span><span><span class="lg" style="border-radius:.2rem"></span>factory step</span><span><span class="lg" style="border-radius:.2rem;border-style:dashed"></span>still to come</span></div></div>${readoutH(run)}</div>
+  </section>
+  <div style="display:flex;gap:1rem;flex:1;min-height:15rem" data-usage="${run.id}">
+    <section class="card" style="flex:1;min-width:0;display:flex;flex-direction:column" aria-label="Activity">
+      <div class="card-h"><h2 class="h2">Activity</h2><span class="chip">${esc(run.session.name)}</span><span class="faint mono" style="font-size:var(--t-xs)" data-sess="${run.id}">${sessLine(run)}</span><span style="flex:1"></span><span class="faint" style="font-size:var(--t-xs);display:inline-flex;gap:.3rem;align-items:center"><span class="dot ${S.mode === 'normal' ? 'run' : ''}" aria-hidden="true"></span>${S.mode === 'normal' ? 'live · pauses on hover' : 'not live'}</span></div>
+      <ol class="feed" data-feed="${run.id}" tabindex="0" aria-label="Activity steps">${feedH(run.id)}</ol>
+    </section>${usageH(run)}</div>`;
+}
+function stopBtnH(run, small) {
+  const open = S.confirm === run.id;
+  return `<button class="btn btn-stop${small ? ' btn-sm' : ''}" type="button" data-act="stop" data-id="${run.id}" aria-expanded="${open}">${ic('stop')}Stop</button>${open ? `<div class="card pop" role="dialog" aria-label="Confirm stop"><b>Stop #${run.issue}?</b><div class="dim" style="font-size:var(--t-sm);margin-top:-.5rem">The run parks and keeps its work.</div><div style="display:flex;gap:.5rem;justify-content:flex-end"><button class="btn btn-ghost" type="button" data-act="stop-cancel" id="keep-running">Keep running</button><button class="btn btn-danger" type="button" data-act="stop-confirm" data-id="${run.id}">Stop run</button></div></div>` : ''}`;
+}
+function runCardH(run) {
+  const s = curStep(run), pk = parked();
+  return `<article class="card rc" data-usage="${run.id}"><div style="padding:1rem 1.1rem .8rem;display:flex;flex-direction:column;gap:.55rem;border-bottom:1px solid var(--line)">
+      <div style="display:flex;align-items:center;gap:.5rem">${tagH(run.issue, run.tc)}<span class="chip chip-run">${run.stage}</span><span style="flex:1"></span><span style="position:relative">${stopBtnH(run, true)}</span></div>
+      <h3 style="margin:0;font-size:var(--t-lg);font-weight:600;line-height:1.25">${esc(run.title)}</h3>${phasesH(run)}</div>
+    <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.25rem;align-items:end;padding:.8rem 1.1rem;border-bottom:1px solid var(--line)"><div><div class="lbl">Elapsed</div><div class="big mono" style="margin-top:.3rem" data-since="${run.startedAt}">${clockFmt((clock() - run.startedAt) / 1000)}</div></div>${idleH(run, '100%')}</div>
+    <div class="rounds">${pipelineH(run, true)}</div>
+    ${s ? `<div class="now${pk ? ' parked' : ''}"><div style="display:flex;align-items:center;gap:.5rem">${pk ? ic('pause', 'color:var(--wait)') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span></div><div class="mono" style="font-size:var(--t-2xl);font-weight:500;color:${pk ? 'var(--wait)' : 'var(--run)'};line-height:1;grid-row:span 2" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</div><div class="mono dim" style="font-size:var(--t-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pk ? parkWord() : esc(s.detail || '')}</div></div>` : ''}
+    <div class="uline"><span>cost<b data-u="cost">${money(run.usage.cost)}</b></span><span>in<b data-u="tin">${tok(run.usage.tin)}</b></span><span>cached<b>${run.usage.cached}%</b></span><span>out<b data-u="tout">${tok(run.usage.tout)}</b></span><span>sessions<b>${run.usage.sessions}</b></span><span${run.usage.denied ? ' style="color:var(--wait);font-weight:600"' : ''}>denied<b style="color:inherit">${run.usage.denied}</b></span></div>
+    <ol class="feed" data-feed="${run.id}" data-limit="5" aria-label="Activity">${feedH(run.id, 5)}</ol>
+  </article>`;
+}
+function liveWideH() {
+  const big = innerWidth >= 3200;
+  const runs = S.runs.length ? `<div class="runs">${S.runs.map(runCardH).join('')}</div>` : emptyLiveH();
+  const inbox = `<section><div class="sec-h"><h2>Waits for you</h2><span class="badge" style="margin:0">${S.inbox.length}</span></div><div class="icols" style="grid-template-columns:${big ? '1fr' : 'repeat(auto-fill,minmax(24rem,1fr))'}">${S.inbox.map(it => inboxCardH(it, true)).join('') || inboxEmptyH()}</div></section>`;
+  const stats = big ? `<section><div class="sec-h"><h2>Last 30 days</h2><a href="#/stats" class="faint" style="font-size:var(--t-sm)">all stats</a></div>${tilesH(30)}<div class="grid6" style="margin-top:1rem">${prChartH(30, 'span 3')}${costChartH(30, 'span 3')}</div></section>` : '';
+  return big ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) 28rem;gap:1.5rem;align-items:start"><div style="display:grid;gap:1.5rem;min-width:0"><section><div class="sec-h"><h2>Running</h2><span class="faint mono" style="font-size:var(--t-sm)">${S.runs.length} of 3 slots</span></div>${runs}</section>${stats}</div>${inbox}</div>`
+    : `<section><div class="sec-h"><h2>Running</h2><span class="faint mono" style="font-size:var(--t-sm)">${S.runs.length} of 3 slots</span></div>${runs}</section>${inbox}`;
+}
+function livePhoneH() {
+  const m = S.mode;
+  const head = m === 'halted' ? ['Halted', 'var(--fail)', 'GitHub token expired — every run is parked'] : m === 'usage' ? ['Waiting for the usage limit', 'var(--wait)', 'runs go on at 03:40'] : m === 'offline' ? ['Factory offline', 'var(--text-2)', 'reconnecting…'] : S.inbox.length ? ['All fine', 'var(--text)', ''] : ['All fine', 'var(--text)', 'nothing waits for you'];
+  return `<section class="card" style="padding:1rem;display:flex;flex-direction:column;gap:.75rem" aria-label="Factory state">
+      <div style="display:flex;align-items:center;gap:.6rem"><span class="dot ${m === 'normal' ? 'run' : m === 'halted' ? 'fail' : m === 'usage' ? 'wait' : ''}"></span><span style="font-size:1.375rem;font-weight:600;color:${head[1]}">${head[0]}</span></div>
+      ${head[2] ? `<div class="dim" style="font-size:var(--t-sm);margin-top:-.4rem">${head[2]}</div>` : ''}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem">
+        <div><div class="mono" style="font-size:2rem;font-weight:500;line-height:1;color:var(--run)">${S.runs.length}</div><div class="faint" style="font-size:var(--t-xs);margin-top:.25rem">running</div></div>
+        <div><div class="mono" style="font-size:2rem;font-weight:500;line-height:1;color:var(--wait)">${S.inbox.length}</div><div class="faint" style="font-size:var(--t-xs);margin-top:.25rem">wait for you</div></div>
+        <div><div class="mono" style="font-size:2rem;font-weight:500;line-height:1">${S.queue.length}</div><div class="faint" style="font-size:var(--t-xs);margin-top:.25rem">queued</div></div></div>
+      <div class="faint" style="font-size:var(--t-xs);display:flex;gap:.5rem;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:.6rem"><span>poll <span class="mono dim">${m === 'normal' ? `<span data-until="${S.nextPoll}">${clockFmt((S.nextPoll - clock()) / 1000)}</span>` : '—'}</span></span><span>·</span><span>plan 5h <span class="mono dim">42%</span> · week <span class="mono dim">18%</span></span><span>·</span><button class="linkbtn" style="color:var(--wait);text-decoration:none" data-act="warn">⚠ ${S.warnings.length} warning</button></div></section>
+    <section style="display:flex;flex-direction:column;gap:.6rem" aria-label="Waits for you"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:var(--t-lg)">Waits for you</h2><a href="#/inbox" class="dim" style="font-size:var(--t-sm)">all ${S.inbox.length}</a></div>${S.inbox.slice(0, 2).map(it => inboxCardH(it, true)).join('') || inboxEmptyH()}</section>
+    <section style="display:flex;flex-direction:column;gap:.6rem" aria-label="Running"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:var(--t-lg)">Running</h2><span class="faint mono">${S.runs.length}</span></div>
+      ${S.runs.map(run => { const s = curStep(run); return `<a href="#/run/${run.id}" class="card pcard${parked() ? '' : ' alive'}"><div style="display:flex;gap:.5rem;align-items:center">${tagH(run.issue, run.tc)}<span style="font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(run.title)}</span>${ic('chevR', 'color:var(--text-3)')}</div><div class="ministrip" aria-hidden="true">${allSteps(run).map(x => `<span class="${x.status === 'failed' ? 'x' : x.status === 'running' ? (parked() ? 'w' : 'r') : x.status === 'next' ? 'n' : ''}"></span>`).join('')}</div><div style="display:flex;gap:.5rem;font-size:var(--t-sm);align-items:center;min-width:0"><span class="chip">${run.stage}</span>${s ? `<span style="color:${parked() ? 'var(--wait)' : 'var(--run)'};font-weight:600;white-space:nowrap">${parked() ? '⏸' : '▶'} ${esc(s.name)}</span><span class="mono dim" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.detail || '')}</span>` : ''}<span style="flex:1"></span><span class="mono faint" data-rel="${run.startedAt}">${relFmt(run.startedAt)}</span></div></a>`; }).join('') || emptyLiveH()}
+    </section>`;
+}
+function runPhoneH(run) {
+  if (!run) return emptyLiveH();
+  const last = run.rounds[run.rounds.length - 1], prev = run.rounds.slice(0, -1);
+  const s = curStep(run), pk = parked();
+  const vs = x => { const st = x.status === 'running' && pk ? 'wait' : x.status === 'running' ? 'run' : x.status === 'failed' ? 'fail' : x.status === 'next' ? 'next' : ''; return `<span class="vs ${x.kind === 'agent' ? 'a' : 'f'} ${st}">${st === 'run' ? '<span class="live"></span>' : st === 'wait' ? ic('pause') : st === 'fail' ? ic('x') : st === 'next' ? '' : ic('check')}</span>`; };
+  const idx = last.steps.findIndex(x => x.status === 'running');
+  const before = idx < 0 ? last.steps : last.steps.slice(0, idx + 1), after = idx < 0 ? [] : last.steps.slice(idx + 1);
+  const li = x => `<li class="vr${x.status === 'running' ? ' cur' : ''}">${vs(x)}<span style="font-weight:${x.status === 'next' ? 400 : 500};display:flex;gap:.5rem;align-items:center;${x.status === 'running' ? 'color:var(--run)' : x.status === 'next' ? 'color:var(--text-3)' : ''}">${esc(x.name)}${x.status !== 'next' ? ` <span class="chip${x.kind === 'factory' ? ' chip-fac' : ''}">${x.kind}</span>` : ''}</span><span class="mono" style="font-size:var(--t-xs);color:${x.status === 'running' ? 'var(--run)' : 'var(--text-3)'}">${x.status === 'running' ? `<span data-since="${x.startedAt}">${clockFmt(stepTime(x))}</span>` : x.status === 'next' ? '' : durFmt(x.durS)}</span></li>`;
+  return `<div style="display:flex;align-items:center;gap:.5rem"><a class="btn btn-ghost btn-icon" href="#/live" aria-label="Back to Live" style="min-height:2.95rem;width:2.95rem">${ic('back', 'font-size:1.3rem')}</a>${tagH(run.issue, run.tc)}<span class="chip chip-run">${run.stage}</span><span style="flex:1"></span><span style="position:relative">${stopBtnH(run)}</span></div>
+    <div><h1 style="margin:0;font-size:1.375rem;font-weight:600;line-height:1.25">${esc(run.title)}</h1><div style="margin-top:.55rem">${phasesH(run)}</div></div>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:1.25rem;align-items:end"><div><div class="lbl">Elapsed</div><div class="mono" style="font-size:2rem;font-weight:500;line-height:1;margin-top:.3rem" data-since="${run.startedAt}">${clockFmt((clock() - run.startedAt) / 1000)}</div></div>${idleH(run, '100%')}</div>
+    <div>${prev.map((r, i) => { const { d, f } = roundSum(r); return `<div class="fold" style="margin-bottom:.5rem;min-height:2.95rem;cursor:default"><span class="lbl">Round ${i + 1}</span>${miniH(r.steps)}<span style="flex:1"></span><span class="mono faint" style="font-size:var(--t-xs)">${durFmt(d)}${f ? ' · ✖ ' + esc(f.name) : ''}</span></div>`; }).join('')}
+      ${last.loop ? `<div class="faint" style="display:flex;align-items:center;gap:.4rem;margin:.5rem 0 .35rem;font-size:var(--t-xs)">${ic('loop', 'color:var(--fail)')}<span class="lbl" style="color:var(--text)">Round ${run.rounds.length}</span>${esc(last.loop)}</div>` : ''}
+      <ol class="vl">${before.map(li).join('')}</ol>
+      ${s ? `<div class="vnow"${pk ? ' style="background:var(--wait-bg);border-color:var(--wait)"' : ''}><span class="mono">${s.kind === 'factory' ? '$ ' : ''}${esc(s.detail || s.name)}</span>${pk ? `<span style="color:var(--wait);font-size:var(--t-sm)">⏸ ${parkWord()}</span>` : s.sub ? `<span class="faint" style="font-size:var(--t-xs)">${s.sub.map(([n, st, t]) => st === 'done' ? `${n} ✔ ${t}s` : `${n} running`).join(' · ')}</span>` : ''}</div>` : ''}
+      <ol class="vl" style="opacity:.8">${after.map(li).join('')}</ol></div>
+    <section class="card" style="padding:.9rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem" aria-label="Usage" data-usage="${run.id}"><div><div class="faint" style="font-size:var(--t-xs)">cost</div><div class="mono" style="font-size:var(--t-lg)" data-u="cost">${money(run.usage.cost)}</div></div><div><div class="faint" style="font-size:var(--t-xs)">in · cached</div><div class="mono" style="font-size:var(--t-lg)"><span data-u="tin">${tok(run.usage.tin)}</span> · ${run.usage.cached}%</div></div><div><div class="faint" style="font-size:var(--t-xs)">out</div><div class="mono" style="font-size:var(--t-lg)" data-u="tout">${tok(run.usage.tout)}</div></div>${run.usage.denied ? `<div style="grid-column:span 3;color:var(--wait);font-size:var(--t-sm);font-weight:600;display:flex;gap:.4rem;align-items:center">${ic('warn')}${run.usage.denied} denied <span class="faint" style="font-weight:400;font-size:var(--t-xs)">a tool the agent tried was refused</span></div>` : ''}</section>
+    <details class="card"><summary style="display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none">${ic('chevR')}Activity<span class="faint" style="font-weight:400;font-size:var(--t-sm)">${(S.feeds[run.id] || []).length} steps</span></summary><ol class="feed" data-feed="${run.id}" data-limit="12" style="max-height:20rem">${feedH(run.id, 12)}</ol></details>`;
+}
+
+// ---------- Inbox ----------
+function inboxEmptyH() { return `<div class="card empty"><div class="em-i" style="border-style:solid;color:var(--done)">${ic('check')}</div><b>Nothing waits for you.</b><span class="dim" style="font-size:var(--t-sm)">The inbox fills when a run stops or an issue is ready.</span></div>`; }
+function inboxCardH(it, compact) {
+  const gh = `<a class="btn btn-ghost" href="https://github.com/acme/score-pad/issues/${it.issue}" target="_blank" rel="noopener">Open on GitHub${ic('open')}</a>`;
+  const head = (pill) => `<div class="ic-h">${tagH(it.issue, it.tc)}<span class="ic-title">${esc(it.title)}</span>${it.stage ? `<span class="chip">${esc(it.stage)}</span>` : ''}<span style="flex:1"></span>${pill}<span class="faint" style="font-size:var(--t-xs)" data-rel="${it.at}">${relFmt(it.at)}</span></div>`;
+  if (it.kind === 'stopped') {
+    const open = !!S.answerOpen[it.issue];
+    const conf = it.conf != null ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem 1rem;align-items:center"><div class="conf" role="meter" aria-label="Gate confidence" aria-valuenow="${it.conf}" aria-valuemin="0" aria-valuemax="100"><span style="width:${it.conf}%"></span><i style="left:${it.need}%"></i></div><span style="font-size:var(--t-sm)">confidence <b class="mono" style="color:var(--wait)">${it.conf}</b> of 100, needs <b class="mono">${it.need}</b></span></div>` : '';
+    return `<article class="card ic" aria-label="#${it.issue} stopped"><div class="ic-b">${head('<span class="pill p-wait">⏸ stopped</span>')}
+      <div class="ic-reason">${esc(it.reason)}${it.rework ? ` <span class="chip" title="the issue has been round ${it.rework} times">×${it.rework}</span>` : ''}</div>${conf}
+      <div class="dim" style="font-size:var(--t-sm)">${it.detail}</div>
+      ${it.log && !compact ? `<details class="more"><summary>${ic('chevR')}Details</summary><div class="log">${esc(it.log)}</div></details>` : ''}</div>
+      <div class="ic-a">${it.conf != null ? `<button class="btn btn-primary" type="button" data-act="answer" data-issue="${it.issue}">${ic('answer')}Answer and retry</button><button class="btn" type="button" data-act="retry" data-id="${it.id}">Retry</button>` : `<button class="btn btn-primary" type="button" data-act="retry" data-id="${it.id}">${ic('retry')}Retry</button><button class="btn" type="button" data-act="answer" data-issue="${it.issue}">${ic('answer')}Answer and retry</button>`}<span style="flex:1"></span>${compact ? '' : gh}</div>
+      ${open && !compact ? `<div class="answer"><label for="ans-${it.issue}">Your answer</label><textarea id="ans-${it.issue}" data-input="answer" data-issue="${it.issue}" placeholder="Posted as a comment on #${it.issue}, then the run is retried.">${esc(S.answers[it.issue] || '')}</textarea><div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap"><span class="faint" style="font-size:var(--t-xs)">Posted as a comment on #${it.issue}, then the run is retried.</span><span style="flex:1"></span><button class="btn btn-ghost" type="button" data-act="answer" data-issue="${it.issue}">Cancel</button><button class="btn btn-primary" type="button" data-act="post" data-id="${it.id}" data-issue="${it.issue}">Post and retry</button></div></div>` : ''}
+    </article>`;
+  }
+  if (it.kind === 'ready') return `<article class="card ic" aria-label="#${it.issue} ready"><div class="ic-b">${head('<span class="pill p-run">○ ready to approve</span>')}<div class="dim" style="font-size:var(--t-sm)">${esc(it.body)}</div><div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">${it.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}<span class="faint" style="font-size:var(--t-xs)">no dependencies</span></div></div><div class="ic-a"><button class="btn btn-primary" type="button" data-act="implement" data-id="${it.id}">Implement</button><button class="btn" type="button" data-act="explore" data-id="${it.id}">Explore</button><span style="flex:1"></span>${compact ? '' : gh}</div></article>`;
+  // setup
+  if (compact) return `<a class="card ic" href="#/inbox" style="text-decoration:none;color:inherit"><div class="ic-b">${head('<span class="pill p-draft">' + ic('lock') + 'setup approval</span>')}<div class="ic-reason" style="font-size:var(--t-md)">protected files changed</div><div class="mono dim" style="font-size:var(--t-sm)">${it.files.map(f => f.name).join(' · ')} · ${it.sha}</div></div></a>`;
+  const allRead = it.files.every(f => f.read), nread = it.files.filter(f => f.read).length;
+  return `<article class="card ic" aria-label="#${it.issue} setup approval" data-setup="${it.id}"><div class="ic-b">${head('<span class="pill p-draft">' + ic('lock') + 'setup approval</span>')}
+    <div class="ic-reason">protected files changed</div>
+    <div class="dim" style="font-size:var(--t-sm)">Setup will not run on this branch until you have read the change. Only protected files are shown. Commit <span class="mono">${it.sha}</span>.</div>
+    <div class="diff">${it.files.map((f, fi) => `<button class="df-h" type="button" aria-expanded="${f.open}" data-act="difftoggle" data-id="${it.id}" data-f="${fi}">${ic('chevR', '').replace('class="ico"', 'class="ico chev"')}<span class="mono">${esc(f.name)}</span>${f.read ? `<span class="readmark">✔ read</span>` : ''}<span style="flex:1"></span><span class="mono" style="color:var(--done)">+${f.add}</span><span class="mono" style="color:var(--fail)">−${f.del}</span></button>${f.open ? `<div class="df-b" tabindex="0" data-diffscroll="${it.id}" data-f="${fi}" aria-label="${esc(f.name)} diff">${f.lines.map(([n, s, c]) => `<div class="dl${s === '+' ? ' add' : s === '-' ? ' del' : s === '@' ? ' hunk' : ''}"><span class="n">${n}</span><span class="s">${s === '@' ? '' : s}</span><span class="c">${esc(c)}</span></div>`).join('')}</div>` : ''}`).join('')}</div>
+    <div class="prog" role="progressbar" aria-label="Diff read" aria-valuemin="0" aria-valuemax="${it.files.length}" aria-valuenow="${nread}"><span style="width:${nread / it.files.length * 100}%"></span></div></div>
+    <div class="ic-a"><button class="btn btn-primary" type="button" data-act="approve" data-id="${it.id}"${allRead ? '' : ' disabled'}>${ic('check')}Approve setup for <span class="mono">${it.sha}</span></button><span class="faint" style="font-size:var(--t-xs)" data-approvehint>${allRead ? 'Setup runs on the next poll.' : `Read every file to the end first (${nread} of ${it.files.length}).`}</span></div></article>`;
+}
+function inboxH(phone) {
+  const f = S.inboxFilter, items = S.inbox.filter(i => f === 'all' || (f === 'stopped' && i.kind === 'stopped') || (f === 'setup' && i.kind === 'setup') || (f === 'ready' && i.kind === 'ready'));
+  const cnt = k => S.inbox.filter(i => i.kind === k).length;
+  const fb = (k, l, n) => `<button type="button" data-act="ifilter" data-v="${k}" aria-pressed="${f === k}">${l} <span class="mono">${n}</span></button>`;
+  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Inbox</h1><span class="dim">${S.inbox.length ? S.inbox.length + ' wait for you · newest first' : ''}</span><span style="flex:1"></span>${phone ? '' : `<div class="filters" role="group" aria-label="Filter">${fb('all', 'All', S.inbox.length)}${fb('stopped', 'Stopped', cnt('stopped'))}${fb('setup', 'Setup', cnt('setup'))}${fb('ready', 'Ready', cnt('ready'))}</div>`}</div>
+    ${items.length ? `<div class="icols"${phone ? ' style="grid-template-columns:1fr"' : ''}>${items.map(i => inboxCardH(i)).join('')}</div>` : inboxEmptyH()}`;
+}
+
+// ---------- History ----------
+const OC = { pr: ['✔', 'pull request', 'oc-done'], merged: ['✔', 'merged', 'oc-done'], draft: ['◐', 'draft', 'oc-draft'], stop: ['⏸', 'stopped', 'oc-wait'], fail: ['✖', 'failed', 'oc-fail'], promo: ['✔', 'promoted', 'oc-done'] };
+function historyH() {
+  const h = S.hist, q = h.q.trim().toLowerCase().replace(/^#/, '');
+  const rows = S.history.filter(r => (h.stage === 'all' || r.stage === h.stage) && (h.outcome === 'all' || (h.outcome === 'pr' ? ['pr', 'merged', 'promo'].includes(r.oc) : r.oc === h.outcome)) && (!q || r.issue.includes(q) || r.title.toLowerCase().includes(q)));
+  const tot = rows.reduce((a, r) => a + r.cost, 0), dur = rows.reduce((a, r) => a + r.durS, 0);
+  const opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`;
+  return `<div style="display:flex;align-items:baseline;gap:1rem"><h1 class="h1">History</h1><span class="dim">${S.history.length} runs · last 30 days</span></div>
+    <div class="tools"><label class="search">${ic('Grep')}<span class="sr">Search runs</span><input type="search" id="hist-q" data-input="histq" value="${esc(h.q)}" placeholder="Search by #number or title"></label>
+      <label><span class="sr">Stage</span><select id="hist-stage" data-input="histstage">${opt('all', 'All stages', h.stage)}${['explore', 'implement', 'review', 'merge'].map(s => opt(s, s, h.stage)).join('')}</select></label>
+      <label><span class="sr">Outcome</span><select id="hist-oc" data-input="histoc">${opt('all', 'All outcomes', h.outcome)}${opt('pr', '✔ pull request', h.outcome)}${opt('draft', '◐ draft', h.outcome)}${opt('stop', '⏸ stopped', h.outcome)}${opt('fail', '✖ failed', h.outcome)}</select></label>
+      <span style="flex:1"></span><span class="faint" style="font-size:var(--t-sm)">total <b class="mono" style="color:var(--text)">${money(tot)}</b> · <b class="mono" style="color:var(--text)">${durFmt(dur)}</b> machine</span></div>
+    ${rows.length ? `<div class="card tbl-wrap"><table><thead><tr><th scope="col">Issue</th><th scope="col">Stage</th><th scope="col">Outcome</th><th scope="col" class="r">Sessions</th><th scope="col" class="r">Duration</th><th scope="col" class="r">Cost</th><th scope="col" class="r">Denied</th><th scope="col" class="r">When</th></tr></thead><tbody>
+      ${rows.map(r => { const o = OC[r.oc]; return `<tr data-act="hrow" data-issue="${r.issue}"><td><div class="ti">${tagH(r.issue, r.tc)}<a href="#/history/${r.issue}">${esc(r.title)}</a></div></td><td><span class="chip">${r.stage}</span></td><td><span class="oc ${o[2]}">${o[0]} ${o[1]} <small>${esc(r.note)}</small></span></td><td class="r mono">${r.sessions}</td><td class="r mono">${durFmt(r.durS)}</td><td class="r mono">${money(r.cost)}</td><td class="r mono"${r.denied ? ' style="color:var(--wait);font-weight:600"' : ' style="color:var(--text-3)"'}>${r.denied}</td><td class="r faint">${relFmt(r.at)} ago</td></tr>`; }).join('')}</tbody></table></div>`
+      : `<div class="card empty"><div class="em-i">${ic('Grep')}</div><b>No runs match.</b><span class="dim" style="font-size:var(--t-sm)">Try another number, stage or outcome.</span></div>`}`;
+}
+function historyRunH(id) {
+  const r = S.history.find(x => x.issue === id);
+  if (!r) return `<div class="card empty"><b>Run not found.</b><a href="#/history">Back to History</a></div>`;
+  const o = OC[r.oc];
+  const rich = id === '409';
+  const vs = (k, st, icn) => `<span class="vs ${k} ${st}">${ic(icn)}</span>`;
+  let tl, sumWait = rich ? '9h 12m' : '—', lanes = '';
+  if (rich) {
+    tl = `<li class="tr"><span class="tt">21:02</span>${vs('a', 'wait', 'pause')}<div><div class="tn">gate <span class="chip">agent</span><span style="color:var(--wait);font-size:var(--t-sm)">⏸ not clear enough · confidence 62 of 100</span></div><div class="tm">5 turns · 14s · 122k in (68% cached) · 1.9k out · ≈ $0.18</div></div><span class="td">14s</span></li>
+      <li class="tr"><span class="tt"></span><span></span><div class="ownerwait"><b style="color:var(--wait)">waited for you 9h 12m</b><span class="dim" style="font-size:var(--t-sm)">You answered on GitHub at 06:14: "Winner = highest total; ties show both."</span></div><span></span></li>
+      <li class="tr"><span class="tt">06:16</span>${vs('a', '', 'check')}<div><div class="tn">gate <span class="chip">agent</span><span class="faint" style="font-size:var(--t-sm)">confidence 88</span></div><div class="tm">4 turns · 12s · 118k in (71% cached) · 1.4k out · ≈ $0.15</div></div><span class="td">12s</span></li>
+      <li class="tr"><span class="tt">06:16</span>${vs('f', '', 'check')}<div><div class="tn">setup <span class="chip chip-fac">factory</span></div><div class="tm">npm ci</div></div><span class="td">41s</span></li>
+      <li class="tr"><span class="tt">06:17</span>${vs('a', '', 'check')}<div><details><summary class="tn" style="cursor:pointer;list-style:none">implement <span class="chip">agent</span>${ic('chevD', 'color:var(--text-3)')}</summary><div class="tm">31 turns · 17m 40s · 1.1M in (94% cached) · 18k out · ≈ $1.64</div><ul style="list-style:none;margin:.5rem 0 .2rem;padding:.4rem .6rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-xs);display:flex;flex-direction:column;gap:.15rem">${[['Read', 'src/round-table.js', '40 ms'], ['Skill', 'test-driven-development', ''], ['Edit', 'test/round-table.test.js', '62 ms'], ['Bash', 'npm test', '5.1 s'], ['Edit', 'src/round-table.js', '55 ms'], ['Bash', 'git commit -m "Highlight the round winner"', '210 ms']].map(([a, b, c]) => `<li style="display:grid;grid-template-columns:3.2rem minmax(0,1fr) auto;gap:.5rem"><span class="faint mono">${a}</span><span class="mono dim" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b}</span><span class="faint">${c}</span></li>`).join('')}</ul></details><div class="tm">31 turns · 17m 40s · 1.1M in (94% cached) · 18k out · ≈ $1.64</div></div><span class="td">17m 40s</span></li>
+      <li class="tr"><span class="tt">06:35</span>${vs('f', '', 'check')}<div><div class="tn">brakes · checks · held-out checks · tests on the base <span class="chip chip-fac">factory</span></div><div class="tm">diff is safe · lint, types, 84 tests pass · new tests fail on master ✔</div></div><span class="td">4m 59s</span></li>
+      <li class="tr"><span class="tt">06:40</span>${vs('f', '', 'check')}<div><div class="tn">push · pull request <span class="chip chip-fac">factory</span></div><div class="tm">factory/issue-409 → #411</div></div><span class="td">9s</span></li>
+      <li class="tr"><span class="tt">06:51</span>${vs('f', '', 'check')}<div><div class="tn">auto-merge <span class="chip chip-fac">factory</span><span class="faint" style="font-size:var(--t-sm)">finished; worktree removed</span></div></div><span class="td">CI 11m</span></li>`;
+    lanes = `<div class="lane"><span class="lane-l">agent</span><div class="blk b-stop" style="left:0;width:3%"></div><div class="blk b-done" style="left:38%;width:2%"></div><div class="blk b-done" style="left:44%;width:40%">implement</div></div><div class="lane"><span class="lane-l">you</span><div class="blk b-hatch" style="left:3%;width:35%">9h 12m</div></div><div class="lane"><span class="lane-l">factory</span><div class="blk b-done" style="left:40%;width:4%"></div><div class="blk b-done" style="left:84%;width:12%">checks</div><div class="blk b-done" style="left:96%;width:4%"></div></div>`;
+  } else {
+    const end = r.oc === 'stop' ? ['wait', 'pause', `⏸ ${r.note}`] : r.oc === 'fail' ? ['fail', 'x', `✖ ${r.note}`] : ['', 'check', r.note];
+    const list = r.stage === 'review' ? [['review', 'a'], ['fix', 'a'], ['brakes', 'f'], ['checks', 'f'], ['push', 'f']] : r.stage === 'explore' ? [['explore', 'a']] : r.stage === 'merge' ? [['merge', 'a'], ['checks', 'f'], ['push', 'f']] : [['gate', 'a'], ['setup', 'f'], ['implement', 'a'], ['brakes', 'f'], ['checks', 'f'], ['push', 'f'], ['pull request', 'f']];
+    const cut = r.oc === 'stop' || r.oc === 'fail' ? Math.min(list.length, Math.max(1, Math.round(list.length * .6))) : list.length;
+    const t0 = new Date(r.at - r.durS * 1000);
+    tl = list.slice(0, cut).map(([n, k], i) => { const lastOne = i === cut - 1; const tt = new Date(t0.getTime() + r.durS * 1000 * i / cut); return `<li class="tr"><span class="tt">${pad(tt.getHours())}:${pad(tt.getMinutes())}</span>${lastOne ? vs(k, end[0], end[1]) : vs(k, '', 'check')}<div><div class="tn">${n} <span class="chip${k === 'f' ? ' chip-fac' : ''}">${k === 'a' ? 'agent' : 'factory'}</span>${lastOne ? `<span style="font-size:var(--t-sm);color:${end[0] === 'wait' ? 'var(--wait)' : end[0] === 'fail' ? 'var(--fail)' : 'var(--text-3)'}">${esc(end[2])}</span>` : ''}</div></div><span class="td">${durFmt(r.durS / cut)}</span></li>`; }).join('');
+    lanes = `<div class="lane"><span class="lane-l">agent</span><div class="blk b-done" style="left:0;width:55%">agent</div></div><div class="lane"><span class="lane-l">factory</span><div class="blk ${r.oc === 'fail' ? 'b-fail' : 'b-done'}" style="left:55%;width:45%">factory</div></div>`;
+  }
+  return `<div style="font-size:var(--t-sm);color:var(--text-3);display:flex;gap:.4rem"><a href="#/history" style="color:var(--text-2);text-decoration:none">History</a><span>/</span><span>#${r.issue} ${r.stage}</span></div>
+    <div style="display:flex;align-items:center;gap:.7rem;flex-wrap:wrap">${tagH(r.issue, r.tc, true)}<h1 class="h1">${esc(r.title)}</h1><span class="chip">${r.stage}</span><span class="oc ${o[2]}">${o[0]} ${o[1]}</span></div>
+    <div class="sum"><div class="card"><div class="lbl">machine time</div><div class="v">${durFmt(r.durS)}</div></div><div class="card"${rich ? ' style="border-color:color-mix(in srgb,var(--wait) 40%,transparent)"' : ''}><div class="lbl">waited for you</div><div class="v" style="color:${rich ? 'var(--wait)' : 'var(--text-3)'}">${sumWait}</div></div><div class="card"><div class="lbl">cost</div><div class="v">${money(r.cost)}</div></div><div class="card"><div class="lbl">sessions</div><div class="v">${r.sessions}</div></div><div class="card"><div class="lbl">denied</div><div class="v" style="color:${r.denied ? 'var(--wait)' : 'var(--text-3)'}">${r.denied}</div></div></div>
+    <div class="split"><section class="card" aria-label="Timeline"><div class="card-h"><h2 class="h2">Timeline</h2></div><ol class="tl">${tl}</ol></section>
+      <div style="display:flex;flex-direction:column;gap:1rem"><section class="card" aria-label="Who spent the time"><div class="card-h" style="border:0"><h2 class="h2">Who spent the time</h2>${rich ? '<span class="faint" style="font-size:var(--t-xs)">not to scale across the wait</span>' : ''}</div><div class="lanes">${lanes}</div><div style="height:.9rem"></div></section>
+      <section class="card" style="padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.5rem"><span class="lbl">Outcome</span><div class="oc ${o[2]}" style="font-size:var(--t-lg)">${o[0]} ${r.stage} · ${o[1]}</div>${r.note.startsWith('#') ? `<a class="mono dim" style="font-size:var(--t-sm)" href="https://github.com/acme/score-pad/pull/${r.note.slice(1)}" target="_blank" rel="noopener">github.com/acme/score-pad/pull/${r.note.slice(1)} ↗</a>` : `<div class="dim" style="font-size:var(--t-sm)">${esc(r.note)}</div>`}</section></div></div>`;
+}
+
+// ---------- Stats ----------
+const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const PR = seq(90, i => [2, 1, 3, 2, 0, 1, 2, 3, 1, 2, 2, 0, 1, 3, 2, 1, 2, 2, 1, 0, 1, 2, 1, 1, 0, 1, 1, 0, 0, 0][i % 30]);
+const COST = seq(90, i => [6, 4, 9, 7, 2, 3, 8, 12, 5, 7, 6, 3, 4, 11, 9, 5, 7, 8, 6, 2, 7, 14, 5, 9, 6, 8, 10, 9, 6, 7][i % 30]);
+function tilesH(days) { const k = days / 30; return `<div class="tiles"><div class="card tile"><div class="lbl">pull requests</div><div class="v">${Math.round(47 * k)}</div></div><div class="card tile"><div class="lbl">merged</div><div class="v" style="color:var(--done)">${Math.round(39 * k)}</div></div><div class="card tile"><div class="lbl">stops</div><div class="v" style="color:var(--wait)">${Math.round(18 * k)}</div></div><div class="card tile"><div class="lbl">cost</div><div class="v">≈ $${Math.round(212 * k)}</div></div><div class="card tile"><div class="lbl">median time to PR</div><div class="v">41m</div></div></div>`; }
+function prChartH(days, span) {
+  const d = PR.slice(-days), u = 100 / 4;
+  return `<section class="card ch" style="grid-column:${span}" aria-label="Pull requests by outcome"><div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h2>Pull requests by outcome</h2><span style="flex:1"></span><div class="lgd"><span><i class="sw" style="background:var(--done)"></i>merged</span><span><i class="sw" style="background:var(--run)"></i>open</span><span><i class="sw" style="border:1.5px solid var(--wait)"></i>draft</span><span><i class="sw" style="background:var(--idle)"></i>closed unmerged</span></div></div>
+    <div class="bars" role="img" aria-label="Pull requests per day over ${days} days, mostly merged">${d.map((m, i) => { const dr = i % 9 === 4 ? 1 : 0, o = i >= d.length - 3 ? 1 : 0, c = i % 16 === 5 ? 1 : 0; return `<div class="bar" title="${m} merged${o ? ', 1 open' : ''}${dr ? ', 1 draft' : ''}${c ? ', 1 closed' : ''}"><span style="height:${m * u}%;background:var(--done)"></span><span style="height:${o * u}%;background:var(--run)"></span><span style="height:${dr * u}%;border:1.5px solid var(--wait);background:var(--wait-bg)"></span><span style="height:${c * u}%;background:var(--idle)"></span></div>`; }).join('')}</div>
+    <div class="xax"><span>${days} days ago</span><span>today</span></div></section>`;
+}
+function costChartH(days, span) {
+  const d = COST.slice(-days), tot = d.reduce((a, b) => a + b, 0) * (212 / 205);
+  return `<section class="card ch" style="grid-column:${span}" aria-label="Cost per day"><div style="display:flex;align-items:baseline;gap:.6rem"><h2>Cost per day</h2><span style="flex:1"></span><span class="mono" style="font-weight:600">≈ $${Math.round(tot)}</span><span class="faint" style="font-size:var(--t-xs)">${days} days</span></div>
+    <div class="bars" style="height:7rem" role="img" aria-label="Cost per day, between 2 and 14 dollars">${d.map(v => `<div class="bar" title="≈ $${v}"><span style="height:${v / 14 * 100}%;background:var(--run);opacity:.8"></span></div>`).join('')}</div><div class="xax"><span>${days} days ago</span><span>max ≈ $14</span><span>today</span></div></section>`;
+}
+function statsH(phone) {
+  const days = S.statsDays;
+  const rb = v => `<button type="button" data-act="days" data-v="${v}" aria-pressed="${days === v}">${v} days</button>`;
+  const stops = [['a check failed', 5], ['not clear enough', 4], ['protected files (draft)', 3], ['conflicts with base', 2], ['setup failed', 1], ['CI failed', 1], ['agent could not finish', 1], ['stopped by you', 1]];
+  const wks = [['w45', 38, 310], ['w46', 44, 520], ['w47', 35, 190], ['w48', 41, 402]];
+  const sp = phone ? 'span 6' : null;
+  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Stats</h1><span style="flex:1"></span><div class="range" role="group" aria-label="Period">${rb(7)}${rb(30)}${rb(90)}</div></div>${tilesH(days)}
+    <div class="grid6">${prChartH(days, sp || 'span 4')}
+      <section class="card ch" style="grid-column:${sp || 'span 2'}" aria-label="Rework"><h2>Rework</h2><div><span class="mono" style="font-size:var(--t-2xl);font-weight:500">23%</span> <span class="dim" style="font-size:var(--t-sm)">of issues needed more than one round</span></div><div class="stack" role="img" aria-label="36 issues one round, 8 two rounds, 3 three or more"><span style="flex:36;background:var(--done)"></span><span style="flex:8;background:var(--wait)"></span><span style="flex:3;background:var(--fail)"></span></div><div class="lgd" style="flex-direction:column;gap:.3rem"><span><i class="sw" style="background:var(--done)"></i>1 round <b class="mono" style="margin-left:auto">36</b></span><span><i class="sw" style="background:var(--wait)"></i>2 rounds <b class="mono" style="margin-left:auto">8</b></span><span><i class="sw" style="background:var(--fail)"></i>3 or more <b class="mono" style="margin-left:auto">3</b></span></div></section>
+      <section class="card ch" style="grid-column:${sp || 'span 2'}" aria-label="Why runs stop"><h2>Why runs stop <span class="faint mono" style="font-weight:400">18</span></h2><div style="display:flex;flex-direction:column;gap:.45rem">${stops.map(([n, c]) => `<div class="hb"><span class="dim" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n}</span><div><div class="hb-t" style="width:${c / 5 * 100}%"></div></div><span class="mono" style="text-align:right">${c}</span></div>`).join('')}</div></section>
+      <section class="card ch" style="grid-column:${sp || 'span 2'}" aria-label="Time per issue"><h2>Time per issue</h2><div class="lgd"><span><i class="sw" style="background:var(--run)"></i>machine</span><span><i class="sw" style="border:1px dashed var(--wait);background:repeating-linear-gradient(135deg,var(--hatch) 0 3px,transparent 3px 6px)"></i>waiting for you</span></div><div style="display:flex;flex-direction:column;gap:.6rem">${wks.map(([n, m, w]) => `<div class="wk"><span class="faint mono" style="font-size:var(--t-xs)">${n}</span><div class="two"><span class="m" style="width:${m / 6}%"></span><span class="w" style="width:${w / 6}%"></span></div><span class="mono" style="font-size:var(--t-xs);text-align:right">${m}m · ${Math.floor(w / 60)}h ${w % 60}m</span></div>`).join('')}</div><div class="faint" style="font-size:var(--t-xs)">median per issue · most time is waiting for you, overnight</div></section>
+      ${costChartH(days, sp || 'span 2')}</div>`;
+}
+
+// ---------- Settings ----------
+function qrSvg() {
+  const N = 29; let seed = 11, r = '';
+  const fin = (x, y) => { for (const [ox, oy] of [[0, 0], [N - 7, 0], [0, N - 7]]) { const dx = x - ox, dy = y - oy; if (dx >= 0 && dy >= 0 && dx < 7 && dy < 7) return dx === 0 || dy === 0 || dx === 6 || dy === 6 || (dx > 1 && dx < 5 && dy > 1 && dy < 5); } return null; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let on = fin(x, y);
+    if (on === null) { const sep = (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9); if (sep) on = false; else if (y === 6) on = x % 2 === 0; else if (x === 6) on = y % 2 === 0; else { seed = (seed * 1103515245 + 12345) % 2147483648; on = (seed >> 16) % 100 < 47; } }
+    if (on) r += `<rect x="${x}" y="${y}" width="1.02" height="1.02"/>`;
+  }
+  return `<svg class="qr" viewBox="0 0 ${N} ${N}" role="img" aria-label="QR code of the home-network link with the login token (demo pattern)" fill="#0b1220">${r}</svg>`;
+}
+function settingsH() {
+  const shown = S.qrUntil > Date.now();
+  const srcCls = s => 'chip' + (s === 'page' ? ' src-page' : s === 'local.mjs' ? ' src-local' : '');
+  const trust = [['setup', 'npm ci'], ['checks', 'npm run lint · npm run typecheck · npm test'], ['setupHosts', '⚠ not set — setup has the full network', 1], ['env', 'NODE_ENV=test · CI=1'], ['sandbox folders', '~/.cache/ms-playwright (read) · /tmp (write)'], ['protected files', 'package.json · package-lock.json · .github/** · test/held-out/**'], ['owner', 'acme'], ['autoMerge', 'on — implement pull requests that pass CI and have no draft reasons'], ['webPort', '7777'], ['webHost', '192.168.178.20 — this computer and your home network']];
+  const modeBtn = (v, l) => `<button class="btn${S.mode === v ? ' btn-primary' : ''}" type="button" data-act="mode" data-v="${v}" aria-pressed="${S.mode === v}">${l}</button>`;
+  return `<h1 class="h1">Settings</h1>
+  <section class="card" aria-label="Demo controls" style="border-style:dashed"><div class="sec-c-h"><h2>Demo controls</h2><span class="dim" style="font-size:var(--t-sm)">not part of the real page — simulate what the factory reports</span></div>
+    <div style="padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.9rem"><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">State</span>${modeBtn('normal', 'Running')}${modeBtn('offline', 'Offline')}${modeBtn('halted', 'Halted')}${modeBtn('usage', 'Usage-limit wait')}${modeBtn('loggedout', 'Not logged in (401)')}</div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">Speed</span>${[1, 4, 12].map(v => `<button class="btn${S.speed === v ? ' btn-primary' : ''}" type="button" data-act="speed" data-v="${v}" aria-pressed="${S.speed === v}">${v}×</button>`).join('')}<span class="faint" style="font-size:var(--t-xs)">steps finish faster, runs complete, the queue starts the next run</span></div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">Events</span><button class="btn" type="button" data-act="demo-stop">A run stops (conflicts with base)</button><button class="btn" type="button" data-act="demo-label">Label a new issue</button><button class="btn" type="button" data-act="demo-reset">Reset demo</button></div></div></section>
+  <section class="card" id="access" aria-label="Access"><div class="sec-c-h"><h2>Access</h2><span class="dim" style="font-size:var(--t-sm)">who can open this page, and how to open it on your phone</span></div>
+    <div class="acc"><div>
+      <div class="link"><span class="lbl">this computer</span><span class="lk">http://127.0.0.1:7777</span><button class="btn" type="button" data-act="copy" data-v="http://127.0.0.1:7777">${ic('copy')}Copy</button></div>
+      <div class="link"><span class="lbl">home network</span><span class="lk">https://192.168.178.20:7777</span><button class="btn" type="button" data-act="copy" data-v="https://192.168.178.20:7777">${ic('copy')}Copy</button></div>
+      <div class="link" style="align-items:start;border:0"><span class="lbl" style="padding-top:.2rem">certificate</span><div style="display:flex;flex-direction:column;gap:.5rem"><div class="fp" aria-label="SHA-256 fingerprint"><span class="faint" style="background:none;padding-left:0">SHA-256</span>${'3FA2 91C4 0B7E D5A8 6C13 E9F0 27B5 4D8A A1C6 5E92 F03B 78D4 C2E1 096F B4A7 E89C'.split(' ').map(g => `<span>${g}</span>`).join('')}</div><div class="dim" style="font-size:var(--t-sm)">Your phone warns once about this certificate. Check that it shows this fingerprint, then accept it.</div></div><span></span></div>
+      <div class="note" style="margin-top:.5rem">${ic('warn', 'margin-top:.15rem;color:var(--wait)')}<span>The QR code holds your login token. Whoever scans it is logged in — show it only to your own phone.</span></div></div>
+      <div class="qr-box">${shown ? `<span class="lbl">Open on phone</span>${qrSvg()}<div class="mono faint" style="font-size:var(--t-xs)">hides in <span style="color:var(--text)" data-until="${S.qrUntil}">${clockFmt((S.qrUntil - Date.now()) / 1000)}</span> · or when this page loses focus</div><button class="btn" type="button" data-act="qr">${ic('eyeoff')}Hide QR code</button>`
+        : `${ic('qr', 'font-size:2.5rem;color:var(--text-3)')}<span class="dim" style="font-size:var(--t-sm)">Scan with your phone to open the page, already logged in.</span><button class="btn btn-primary" type="button" data-act="qr" style="min-height:2.75rem">Show QR code</button>`}</div></div></section>
+  <section class="card" aria-label="Operating settings"><div class="sec-c-h"><h2>Operating settings</h2><span class="dim" style="font-size:var(--t-sm)">change them here; the file keeps its own value underneath</span><span style="flex:1"></span><span class="smeta"><span class="chip">default</span><span class="chip">target</span><span class="chip src-local">local.mjs</span><span class="chip src-page">page</span></span></div>
+    ${S.settings.map((s, i) => `<div class="srow"><div><label class="sn" for="set-${s.k}">${s.k}</label><div class="sd">${s.d}</div></div><input class="inp" id="set-${s.k}" data-input="setting" data-i="${i}" value="${esc(s.v)}"${s.err ? ' aria-invalid="true" aria-describedby="err-' + s.k + '"' : ''}><div class="smeta"><span class="${srcCls(s.src)}">${s.src}</span>${s.src === 'page' ? `<button class="linkbtn" type="button" data-act="reset" data-i="${i}">reset</button>` : ''}<span>·</span><span>${s.ap}</span>${s.src === 'page' ? `<span>· file says ${esc(s.file)}</span>` : ''}</div>${s.err ? `<div class="err-t" id="err-${s.k}">${ic('x')}${esc(s.err)}</div>` : ''}</div>`).join('')}</section>
+  <section class="card" aria-label="Trust settings"><div class="sec-c-h"><h2>Trust settings</h2><span class="chip" style="display:inline-flex;gap:.3rem;align-items:center">${ic('lock')}read-only</span></div>
+    <div class="note" style="margin:1rem 1.25rem .5rem">${ic('shield', 'margin-top:.15rem')}<span>These decide what runs, what the sandbox can reach and what merges without you. They change only in the file.</span></div>
+    ${trust.map(([k, v, w]) => `<div class="lock"><span class="sn" style="font-size:var(--t-sm)">${k}</span><span class="v"${w ? ' style="color:var(--wait)"' : ''}>${esc(v)}</span><span class="where">${ic('lock')}change in <span class="mono">targets/score-pad.mjs</span></span></div>`).join('')}</section>`;
+}
+
+// ---------- 401 ----------
+function c401H() {
+  const phone = layout() === 'phone';
+  return `<div class="c401"><div class="card" style="width:100%;max-width:30rem;padding:2rem 1.75rem;display:flex;flex-direction:column;gap:1rem;border-radius:1rem">
+    <div style="width:2.75rem;height:2.75rem;border-radius:.75rem;display:grid;place-items:center;border:1px solid var(--line-2);color:var(--run);font-size:1.3rem">${ic('lock')}</div>
+    ${phone ? `<h1 style="margin:0;font-size:1.375rem;font-weight:600;line-height:1.3">Scan the QR code under Settings → Access on your computer, or open the home-network link the terminal printed.</h1><p class="dim" style="margin:0">Either way you are logged in without typing the token.</p><div class="term"><span class="faint">cockpit (home network):</span> https://192.168.178.20:7777/?t=…</div>`
+      : `<h1 style="margin:0;font-size:1.375rem;font-weight:600">Open the link the factory printed in the terminal.</h1><p class="dim" style="margin:0">It carries a login token. This page never asks for a password.</p><div class="term"><span class="faint">cockpit:</span> http://127.0.0.1:7777/?t=…</div>`}
+    <button class="btn btn-ghost" type="button" data-act="mode" data-v="normal" style="align-self:flex-start">Demo: log back in</button></div></div>`;
+}
+
+// ---------- main render ----------
+function render() {
+  const app = document.getElementById('app');
+  const ae = document.activeElement, aid = ae && ae.id, sel = ae && 'selectionStart' in ae ? [ae.selectionStart, ae.selectionEnd] : null;
+  const scrolls = {}; document.querySelectorAll('[data-keep-scroll]').forEach(el => scrolls[el.dataset.keepScroll] = el.scrollTop);
+  if (S.mode === 'loggedout') { app.innerHTML = c401H(); return; }
+  const L = layout(), [route, arg] = S.route.split('/');
+  let body;
+  if (route === 'inbox') body = inboxH(L === 'phone');
+  else if (route === 'history') body = arg ? historyRunH(arg) : historyH();
+  else if (route === 'stats') body = statsH(L === 'phone');
+  else if (route === 'settings') body = settingsH();
+  else if (route === 'run') body = L === 'phone' ? runPhoneH(runById(arg)) : (S.selected = arg, liveDeskH());
+  else body = L === 'phone' ? livePhoneH() : L === 'wide' ? liveWideH() : liveDeskH();
+  const off = S.mode === 'offline' ? ' is-off' : '';
+  if (L === 'phone') {
+    app.innerHTML = `<div class="app phone${off}"><div class="top">${ic('factory', 'color:var(--run);font-size:1.2rem')}<span class="mono" style="font-weight:600">acme/score-pad</span><span style="flex:1"></span>${S.mode === 'halted' ? `<span class="pill p-fail">${ic('x')}halted</span>` : S.mode === 'usage' ? `<span class="pill p-wait">⏸ <span data-until="${S.usageUntil}">${clockFmt((S.usageUntil - clock()) / 1000)}</span></span>` : ''}<a href="#/settings" class="faint" style="display:inline-flex;gap:.3rem;align-items:center;font-size:var(--t-xs);text-decoration:none;min-height:2.75rem">${ic('lock')}home</a></div>${bannersH()}<div class="scroll" data-keep-scroll="main">${body}</div>${tabsH()}</div>`;
+  } else {
+    app.innerHTML = `<div class="app${off}">${statusBarH()}${bannersH()}<div class="body">${railH(L === 'wide' && (route === 'live' || !route))}<main class="main" data-keep-scroll="main" id="main">${body}</main></div></div>`;
+  }
+  document.querySelectorAll('[data-keep-scroll]').forEach(el => { if (scrolls[el.dataset.keepScroll] != null) el.scrollTop = scrolls[el.dataset.keepScroll]; });
+  document.querySelectorAll('[data-feed]').forEach(el => { el.scrollTop = el.scrollHeight; });
+  if (aid) { const el = document.getElementById(aid); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
+  tick();
+}
+
+// ---------- actions ----------
+function toast(html) { const box = document.getElementById('toasts'); const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = html; box.appendChild(t); setTimeout(() => t.remove(), 4200); }
+function removeInbox(id) { S.inbox = S.inbox.filter(i => i.id !== id); }
+function queueIssue(it, stage) { S.queue.push({ issue: it.issue, tc: it.tc, title: it.title, wait: 'slot', stage }); startFromQueue(); }
+function setTheme(v) { S.theme = v; try { localStorage.setItem('cockpit-theme', v); } catch {} if (v === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', v); }
+function setMode(v) {
+  if (v === 'offline') S.frozenAt = Date.now();
+  if (S.mode === 'offline' && v !== 'offline') { const gap = Date.now() - S.frozenAt; /* runs kept going on the server */ }
+  S.mode = v; if (v === 'normal') startFromQueue(); render();
+}
+function stopRun(id) {
+  const run = runById(id); if (!run) return;
+  S.runs = S.runs.filter(r => r !== run);
+  const s = curStep(run);
+  S.inbox.unshift({ id: 'i' + run.issue + '-' + Date.now(), kind: 'stopped', issue: run.issue, tc: run.tc, title: run.title, stage: run.stage + (s ? ' · ' + s.name : ''), reason: 'stopped by you', at: Date.now(), detail: 'The run is parked and keeps its work on <span class="mono">' + run.branch + '</span>.' });
+  S.history.unshift({ issue: String(run.issue), tc: run.tc, title: run.title, stage: run.stage, oc: 'stop', note: 'stopped by you', sessions: run.usage.sessions, durS: (Date.now() - run.startedAt) / 1000, cost: run.usage.cost, denied: run.usage.denied, at: Date.now() });
+  if (S.selected === id) S.selected = S.runs[0] ? S.runs[0].id : null;
+  toast(`${ic('pause', 'color:var(--wait)')} #${run.issue} stopped · it waits in your inbox`);
+  startFromQueue();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) { if (S.confirm && !e.target.closest('.pop')) { S.confirm = null; render(); } return; }
+  const a = b.dataset.act, id = b.dataset.id;
+  if (a === 'theme') { setTheme(b.dataset.v); render(); }
+  else if (a === 'select') { S.selected = id; location.hash = '#/live'; render(); }
+  else if (a === 'stop') { S.confirm = S.confirm === id ? null : id; render(); const k = document.getElementById('keep-running'); if (k) k.focus(); }
+  else if (a === 'stop-cancel') { S.confirm = null; render(); }
+  else if (a === 'stop-confirm') { S.confirm = null; stopRun(id); render(); }
+  else if (a === 'warn') { S.warnOpen = !S.warnOpen; render(); }
+  else if (a === 'expand') { S.expanded[b.dataset.key] = !S.expanded[b.dataset.key]; render(); }
+  else if (a === 'ifilter') { S.inboxFilter = b.dataset.v; render(); }
+  else if (a === 'answer') { const n = b.dataset.issue; S.answerOpen[n] = !S.answerOpen[n]; render(); if (S.answerOpen[n]) { let t = document.getElementById('ans-' + n); if (!t) { location.hash = '#/inbox'; setTimeout(() => { const x = document.getElementById('ans-' + n); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 50); } else t.focus(); } }
+  else if (a === 'post') { const n = b.dataset.issue, txt = (S.answers[n] || '').trim(); if (!txt) { const t = document.getElementById('ans-' + n); if (t) { t.focus(); t.setAttribute('aria-invalid', 'true'); } toast(`${ic('warn', 'color:var(--wait)')} Write an answer first.`); return; } const it = S.inbox.find(i => i.id === id); removeInbox(id); delete S.answerOpen[n]; delete S.answers[n]; queueIssue(it); toast(`${ic('answer', 'color:var(--run)')} Answer posted on #${n} · retry queued`); render(); }
+  else if (a === 'retry') { const it = S.inbox.find(i => i.id === id); removeInbox(id); queueIssue(it); toast(`${ic('retry', 'color:var(--run)')} #${it.issue} retry queued`); render(); }
+  else if (a === 'implement' || a === 'explore') { const it = S.inbox.find(i => i.id === id); removeInbox(id); queueIssue(it, a); toast(`${ic('check', 'color:var(--done)')} #${it.issue} labelled agent:${a}`); render(); }
+  else if (a === 'difftoggle') { const it = S.inbox.find(i => i.id === id), f = it.files[+b.dataset.f]; f.open = !f.open; render(); checkDiffRead(); }
+  else if (a === 'approve') { const it = S.inbox.find(i => i.id === id); removeInbox(id); toast(`${ic('check', 'color:var(--done)')} Setup approved for ${it.sha} · runs on the next poll`); queueIssue(it); render(); }
+  else if (a === 'hrow') { if (!e.target.closest('a')) location.hash = '#/history/' + b.dataset.issue; }
+  else if (a === 'days') { S.statsDays = +b.dataset.v; render(); }
+  else if (a === 'qr') { S.qrUntil = S.qrUntil > Date.now() ? 0 : Date.now() + 60000; render(); }
+  else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.v) : Promise.reject()).then(() => toast('Copied ' + esc(b.dataset.v)), () => toast('Copy: ' + esc(b.dataset.v))); }
+  else if (a === 'reset') { const s = S.settings[+b.dataset.i]; s.v = s.file; s.src = s.k === 'maxParallel' ? 'local.mjs' : 'default'; s.err = ''; toast(`${s.k} reset to ${esc(s.file)}`); render(); }
+  else if (a === 'mode') { setMode(b.dataset.v); }
+  else if (a === 'speed') { S.speed = +b.dataset.v; render(); }
+  else if (a === 'demo-stop') { const run = S.runs[S.runs.length - 1]; if (!run) return toast('No run is going.'); S.runs = S.runs.filter(r => r !== run); S.inbox.unshift({ id: 'i' + run.issue + 'c', kind: 'stopped', issue: run.issue, tc: run.tc, title: run.title, stage: 'merge', reason: 'conflicts with base', at: Date.now(), detail: '<span class="mono">src/round.js</span> changed on master since the branch was made.' }); toast(`${ic('pause', 'color:var(--wait)')} #${run.issue} stopped · conflicts with base`); startFromQueue(); render(); }
+  else if (a === 'demo-label') { const n = 431 + Math.floor(Math.random() * 20); S.inbox.unshift({ id: 'i' + n, kind: 'ready', issue: n, tc: pick(['t1', 't2', 't3', 't4', 't5', 't6']), title: pick(['Show the winner after the last round', 'Haptic tap on score entry', 'Name the game']), body: 'Opened from the demo controls.', labels: ['enhancement'], at: Date.now() }); toast(`#${n} is ready to approve`); render(); }
+  else if (a === 'demo-reset') { location.reload(); }
+});
+document.addEventListener('input', e => {
+  const t = e.target, k = t.dataset.input; if (!k) return;
+  if (k === 'answer') { S.answers[t.dataset.issue] = t.value; t.removeAttribute('aria-invalid'); }
+  else if (k === 'histq') { S.hist.q = t.value; render(); }
+  else if (k === 'setting') {
+    const s = S.settings[+t.dataset.i]; s.v = t.value; s.err = '';
+    if (s.num) { const v = parseFloat(t.value); if (isNaN(v)) s.err = `${s.k} must be a number`; else if (s.min && v <= 20) s.err = s.min; else if (v < s.num[0] || v > s.num[1]) s.err = `${s.k} must be between ${s.num[0]} and ${s.num[1]}`; }
+    if (!s.err) s.src = s.v === s.file && s.src === 'page' ? s.src : 'page';
+    clearTimeout(t._r); t._r = setTimeout(render, 350);
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target, k = t.dataset.input;
+  if (k === 'histstage') { S.hist.stage = t.value; render(); }
+  if (k === 'histoc') { S.hist.outcome = t.value; render(); }
+});
+// approve-setup gating: a file counts as read once its diff was scrolled to the end
+function checkDiffRead(el) {
+  const els = el ? [el] : [...document.querySelectorAll('[data-diffscroll]')];
+  els.forEach(d => {
+    const it = S.inbox.find(i => i.id === d.dataset.diffscroll); if (!it) return;
+    const f = it.files[+d.dataset.f];
+    if (!f.read && d.scrollTop + d.clientHeight >= d.scrollHeight - 4) {
+      f.read = true;
+      const card = document.querySelector(`[data-setup="${it.id}"]`); if (!card) return;
+      const all = it.files.every(x => x.read), n = it.files.filter(x => x.read).length;
+      const btn = card.querySelector('[data-act=approve]'); btn.disabled = !all;
+      card.querySelector('[data-approvehint]').textContent = all ? 'Setup runs on the next poll.' : `Read every file to the end first (${n} of ${it.files.length}).`;
+      card.querySelector('.prog span').style.width = n / it.files.length * 100 + '%';
+      const hdr = card.querySelectorAll('.df-h')[+d.dataset.f]; if (hdr && !hdr.querySelector('.readmark')) hdr.querySelector('.mono').insertAdjacentHTML('afterend', '<span class="readmark">✔ read</span>');
+    }
+  });
+}
+document.addEventListener('scroll', e => { if (e.target.dataset && e.target.dataset.diffscroll) checkDiffRead(e.target); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && (S.confirm || S.warnOpen)) { S.confirm = null; S.warnOpen = false; render(); } });
+// QR hides when the page loses focus
+addEventListener('blur', () => { if (S.qrUntil) { S.qrUntil = 0; render(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.qrUntil) { S.qrUntil = 0; render(); } });
+// routing + resize
+function route() { S.route = (location.hash.replace(/^#\/?/, '') || 'live'); S.confirm = null; S.warnOpen = false; render(); const m = document.getElementById('main'); if (m) m.scrollTop = 0; }
+addEventListener('hashchange', route);
+let lastL = layout(); addEventListener('resize', () => { const l = layout(); if (l !== lastL || l === 'wide') { lastL = l; render(); } });
+
+setTheme(S.theme);
+route();
+setInterval(tick, 1000);
+setInterval(simTick, 1000);
+setTimeout(checkDiffRead, 50);
+</script>
+</body>
+</html>
