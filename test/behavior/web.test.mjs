@@ -138,3 +138,29 @@ test('POST /api/runs/<n>/stop from the page stops the session, and the run parks
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
+
+test('POST /api/items/<n>/retry with an answer posts it, removes agent:needs-human, and the next poll runs the issue again', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), output: { status: 'incomplete', summary: 'x', detail: 'not yet' } }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+    w.script(n, [gate(90), { session: 'implement', output: ok('Change a') }, clean]);
+    const res = await fetch(new URL(`/api/items/${n}/retry`, link), {
+      method: 'POST', body: JSON.stringify({ answer: 'Use 2, as the issue says.' }),
+      headers: { cookie, origin: new URL(link).origin, 'content-type': 'application/json' },
+    });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { retried: n });
+    assert.ok(w.item(n).comments.some((c) => c.author === w.state().login && c.body === 'Use 2, as the issue says.'), 'the answer is on the issue');
+    assert.ok(!w.item(n).labels.includes('agent:needs-human'));
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done after the retry');
+    assert.equal(w.claudeCalls().filter((c) => c.issue === n && c.session === 'implement').length, 2);
+    assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: retried, with an answer`));
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
