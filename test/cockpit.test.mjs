@@ -141,6 +141,28 @@ describe('runs', () => {
     }
   });
 
+  test('a promoted line ends the run as done, and the next stage starts', () => {
+    const c = fresh([['#12 explore started (T)', 1]]);
+    assert.equal(c.feed('#12 explore promoted: explore found it safe; queued for implement', 5), true);
+    assert.deepEqual([run(c).status, run(c).end, run(c).endedAt], ['done', 'explore found it safe; queued for implement', 5]);
+    assert.equal(c.feed('#12 implement started (T)', 6), true);
+    assert.deepEqual([run(c).stage, run(c).status, run(c).startedAt], ['implement', 'running', 6]);
+  });
+
+  test('a bare promoted line ends the run as done with no end text', () => {
+    const c = fresh([['#12 explore started', 1]]);
+    assert.equal(c.feed('#12 explore promoted', 5), true);
+    assert.deepEqual([run(c).status, run(c).end], ['done', null]);
+  });
+
+  test('a run stopped at the usage limit is parked, and a later start is taken', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    assert.equal(c.feed('#12 implement stopped at the usage limit', 5), true);
+    assert.deepEqual([run(c).status, run(c).end, run(c).endedAt], ['parked', 'stopped at the usage limit', 5]);
+    assert.equal(c.feed('#12 implement started', 9), true);
+    assert.deepEqual([run(c).status, run(c).startedAt], ['running', 9]);
+  });
+
   test('an ended run takes no more lines', () => {
     const c = fresh([['#12 implement started', 1], ['#12 implement done', 2]]);
     assert.equal(c.feed('#12 gate step: x', 3), false);
