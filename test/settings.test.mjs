@@ -30,6 +30,9 @@ test('one check run at a time by default; a target or local.mjs may allow more',
   const local = "export default { owner: 'alex', maxParallelChecks: 2 };\n";
   assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }, local) })).maxParallelChecks, 2);
 });
+test('no cockpit page unless a setting asks for one: webPort is null by default', async () => {
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webPort, null);
+});
 test('maxParallelChecks that is not a whole number of at least 1 is refused', async () => {
   for (const bad of [0, -1, 1.5, 'one', null]) {
     const r = root({ one: target({ maxParallelChecks: bad }) });
