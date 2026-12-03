@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
+import { selfSigned } from '../lib/cert.mjs';
 import { startWeb } from '../lib/web.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
@@ -203,4 +206,125 @@ test('close ends open streams and frees the port', async (t) => {
   assert.equal(await stream.next(1000), null);
   const again = await startWeb({ port, state: fresh, dist: tempDir('web-'), token });
   await again.close();
+});
+
+// The home network listener, on 127.0.0.2 so it differs from the plain one on 127.0.0.1.
+const LAN = '127.0.0.2';
+const lanCert = selfSigned({ ip: LAN, now: Date.now() });
+
+/** A server with the plain listener and the HTTPS one on 127.0.0.2. */
+async function serveLan(t, lan = {}) {
+  const web = await startWeb({ port: 0, state: fresh, dist: tempDir('web-'), token,
+    lan: { host: LAN, cert: lanCert.cert, key: lanCert.key, ...lan } });
+  t.after(() => web.close());
+  return web;
+}
+
+/** An HTTPS request that trusts only the cockpit's certificate. */
+function secure(url, { method = 'GET', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(url, { method, headers, ca: lanCert.cert }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('the home network link is HTTPS on its host and the same port', async (t) => {
+  const web = await serveLan(t);
+  const port = new URL(web.url).port;
+  assert.equal(web.lanUrl, `https://${LAN}:${port}`);
+  assert.equal(web.lanLink, `https://${LAN}:${port}/?t=${token}`);
+});
+
+test('over HTTPS the link sets a Secure cookie, and the cookie then opens the page', async (t) => {
+  const web = await serveLan(t);
+  const res = await secure(web.lanLink ?? '');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, '/');
+  assert.deepEqual(res.headers['set-cookie'], [`cockpit=${token}; HttpOnly; SameSite=Strict; Path=/; Secure`]);
+  const page = await secure(`${web.lanUrl}/`, { headers: { cookie } });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /EventSource/);
+});
+
+test('a write on the home network listener needs its own https origin', async (t) => {
+  const web = await serveLan(t);
+  const port = new URL(web.url).port;
+  const write = (origin) => secure(`${web.lanUrl}/api/runs/1/stop`, { method: 'POST', headers: { cookie, origin } });
+  assert.equal((await write(`https://${LAN}:${port}`)).status, 404); // past the origin check; no such endpoint yet
+  assert.equal((await write(`http://127.0.0.1:${port}`)).status, 403);
+});
+
+test('a sender that is not allowed is cut off before any answer', async (t) => {
+  const web = await serveLan(t, { allow: () => false });
+  const { port } = new URL(web.url);
+  const got = await new Promise((resolve) => {
+    let data = '';
+    let connected = false;
+    const socket = connect(Number(port), LAN, () => {
+      connected = true;
+      socket.write('GET / HTTP/1.1\r\nHost: x\r\n\r\n');
+    });
+    socket.on('data', (c) => { data += c; });
+    socket.on('error', () => {});
+    socket.on('close', () => resolve({ connected, data }));
+  });
+  assert.deepEqual(got, { connected: true, data: '' });
+});
+
+test('the allow check gets the sender address', async (t) => {
+  /** @type {string[]} */
+  const seen = [];
+  const web = await serveLan(t, { allow: (/** @type {string} */ ip) => { seen.push(ip); return true; } });
+  assert.equal((await secure(`${web.lanUrl}/`, { headers: { cookie } })).status, 200);
+  assert.ok(seen.length > 0 && seen.every((ip) => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1'), seen.join());
+});
+
+test('with the home network on, the plain listener works as before', async (t) => {
+  const web = await serveLan(t);
+  assert.match(web.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const res = await fetch(web.link, { redirect: 'manual' });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('set-cookie'), `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/`);
+  const page = await fetch(`${web.url}/`, { headers: { cookie } });
+  assert.equal(page.status, 200);
+  const write = await fetch(`${web.url}/api/runs/1/stop`, { method: 'POST', headers: { cookie, origin: `https://${LAN}:${new URL(web.url).port}` } });
+  assert.equal(write.status, 403);
+});
+
+test('without lan there is no home network link', async (t) => {
+  const { web } = await serve(t);
+  assert.equal(web.lanUrl, null);
+  assert.equal(web.lanLink, null);
+  assert.equal(web.lanError, null);
+});
+
+test('close frees both listeners', async (t) => {
+  const web = await serveLan(t);
+  const port = Number(new URL(web.url).port);
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  await stream.next();
+  await web.close();
+  assert.equal(await stream.next(1000), null);
+  const again = await startWeb({ port, state: fresh, dist: tempDir('web-'), token,
+    lan: { host: LAN, cert: lanCert.cert, key: lanCert.key } });
+  await again.close();
+});
+
+test('a home network port already in use keeps the plain listener and says why', async (t) => {
+  const blocker = createServer();
+  await new Promise((r) => blocker.listen(0, LAN, () => r(undefined)));
+  t.after(() => blocker.close());
+  const port = /** @type {import('node:net').AddressInfo} */ (blocker.address()).port;
+  const web = await startWeb({ port, state: fresh, dist: tempDir('web-'), token,
+    lan: { host: LAN, cert: lanCert.cert, key: lanCert.key } });
+  t.after(() => web.close());
+  assert.equal(web.lanError, `port ${port} is in use on ${LAN}`);
+  assert.equal(web.lanUrl, null);
+  assert.equal(web.lanLink, null);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
 });
