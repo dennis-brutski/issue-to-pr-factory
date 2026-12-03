@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory, type Router, type RouterHistory, ty
 import type { IconName } from './components/base/icons';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
+import StatsPage from './views/StatsPage.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -17,6 +18,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
   { path: '/live', name: 'live', component: LiveView, meta: { nav: { label: 'Live', icon: 'live' } } },
   { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },
+  { path: '/stats', name: 'stats', component: StatsPage, meta: { nav: { label: 'Stats', icon: 'stats' } } },
 ];
 
 /**

@@ -1,0 +1,97 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { makeStats } from '../components/stats/fixtures';
+import type { Stats } from '../types';
+import StatsPage from './StatsPage.vue';
+
+let asked: string[];
+
+/** A fetch that answers each `/api/stats?days=N` with `answer(N)`. */
+function serve(answer: (days: number) => Stats) {
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    const days = Number(new URL(url, 'http://x').searchParams.get('days'));
+    return Promise.resolve(new Response(JSON.stringify(answer(days)), { status: 200 }));
+  });
+}
+
+beforeEach(() => { asked = []; });
+afterEach(() => vi.unstubAllGlobals());
+
+test('the page opens on 30 days', async () => {
+  serve((days) => makeStats({ days }));
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30']);
+  expect(page.find('[aria-pressed="true"]').text()).toBe('30 days');
+});
+
+test('switching the period loads that period', async () => {
+  serve((days) => makeStats({ days, totals: { ...makeStats().totals, pullRequests: days } }));
+  const page = mount(StatsPage);
+  await flushPromises();
+  const seven = page.findAll('.range button').find((b) => b.text() === '7 days');
+  await seven?.trigger('click');
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30', '/api/stats?days=7']);
+  expect(page.find('[aria-pressed="true"]').text()).toBe('7 days');
+  expect(page.find('.tile .v').text()).toBe('7');
+});
+
+test('an answer for a period no longer chosen is dropped', async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return new Promise<Response>((resolve) => waiting.push(resolve));
+  });
+  const page = mount(StatsPage);
+  await page.findAll('.range button')[2].trigger('click');
+  waiting[1](new Response(JSON.stringify(makeStats({ days: 90 })), { status: 200 }));
+  await flushPromises();
+  waiting[0](new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('.xax').text()).toContain('90 days ago');
+});
+
+test('every chart is an image that says what it shows', async () => {
+  serve((days) => makeStats({ days }));
+  const page = mount(StatsPage);
+  await flushPromises();
+  const labels = page.findAll('[role="img"]').map((c) => c.attributes('aria-label'));
+  expect(labels).toEqual([
+    'Pull requests per day over 30 days: 3 merged, 1 open, 1 draft, 1 closed unmerged',
+    '3 issues one round, 1 more than one',
+    'Why runs stop: a check failed 3, not clear enough 1',
+    'Machine time and time waiting for you per week: w48 30m and 1h 30m, w49 1h 0m and 0s',
+    'Cost per day over 30 days, up to ≈ $8.00 a day',
+  ]);
+});
+
+test('rework, stops and time per week show their numbers', async () => {
+  serve((days) => makeStats({ days }));
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('.rw .pc').text()).toBe('25%');
+  expect(page.findAll('.hb').map((r) => r.text())).toEqual(['a check failed3', 'not clear enough1']);
+  expect(page.findAll('.hb-t').map((t) => t.attributes('style'))).toEqual(['width: 100%;', 'width: 33.33333333333333%;']);
+  expect(page.findAll('.wk').map((r) => r.text())).toEqual(['w4830m · 1h 30m', 'w491h 0m · 0s']);
+});
+
+test('a chart whose data the API does not give is left out', async () => {
+  serve((days) => {
+    const { timeByWeek: _, stopsByCause: __, ...rest } = makeStats({ days });
+    return rest as Stats;
+  });
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('[aria-label="Time per week"]').exists()).toBe(false);
+  expect(page.find('[aria-label="Why runs stop"]').exists()).toBe(false);
+  expect(page.find('[aria-label="Rework"]').exists()).toBe(true);
+});
+
+test('a failed read says so', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"error":"gh failed"}', { status: 502 })));
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('[role="alert"]').text()).toBe('Could not load the stats: gh failed');
+});
