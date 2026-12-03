@@ -1,7 +1,9 @@
 import { mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createMemoryHistory, type Router } from 'vue-router';
 import App from './App.vue';
+import { createAppRouter } from './router';
 import { useCockpitStore } from './stores/cockpit';
 
 class FakeEventSource {
@@ -23,14 +25,42 @@ class FakeEventSource {
 }
 
 let pinia: Pinia;
+let router: Router;
 
 function mountApp() {
-  return mount(App, { global: { plugins: [pinia] } });
+  return mount(App, { global: { plugins: [pinia, router] } });
 }
 
-beforeEach(() => {
+// A matchMedia for a window this many pixels wide.
+function width(px: number) {
+  vi.stubGlobal('matchMedia', (media: string) => {
+    const max = /max-width:\s*([\d.]+)px/.exec(media);
+    const min = /min-width:\s*([\d.]+)px/.exec(media);
+    return {
+      media,
+      matches: (!max || px <= Number(max[1])) && (!min || px >= Number(min[1])),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+  });
+}
+
+function receive(over: object = {}) {
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over });
+}
+
+const running = {
+  issue: 13, stage: 'implement', title: 'Add a sort order', status: 'running', startedAt: 0, session: null, step: null,
+  lastStepAt: null, endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, denials: 0, sessions: 0,
+  steps: [], activity: [],
+} as const;
+
+beforeEach(async () => {
   pinia = createPinia();
   setActivePinia(pinia);
+  router = createAppRouter(createMemoryHistory());
+  await router.push('/');
+  width(1440);
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.stubGlobal('fetch', () => Promise.resolve({ status: 200 }));
 });
@@ -41,23 +71,76 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-test('the app mounts and names itself', () => {
-  expect(mountApp().find('h1').text()).toBe('Cockpit');
+test('on a desk, the frame has the status bar, the rail and the route in main', async () => {
+  const app = mountApp();
+  receive();
+  await app.vm.$nextTick();
+  expect(app.find('.sb').exists()).toBe(true);
+  expect(app.find('.body .rail').exists()).toBe(true);
+  expect(app.find('.body main').text()).toContain('Live');
+  expect(app.find('.tabs').exists()).toBe(false);
 });
 
-test('the showcase shows every base part', () => {
+test('the theme switch in the status bar switches between light and dark', async () => {
   const app = mountApp();
-  for (const selector of ['.card', '.btn-primary', '.btn-danger', '.chip-fac', '.p-draft', '.dot.run', '.live', '.tag', 'svg.ico']) {
-    expect(app.find(selector).exists(), selector).toBe(true);
-  }
-});
-
-test('the showcase switches between light and dark', async () => {
-  const app = mountApp();
-  await app.find('[data-theme-pick=light]').trigger('click');
+  await app.find('[aria-label="Light theme"]').trigger('click');
   expect(document.documentElement.dataset.theme).toBe('light');
-  await app.find('[data-theme-pick=dark]').trigger('click');
+  await app.find('[aria-label="Dark theme"]').trigger('click');
   expect(document.documentElement.dataset.theme).toBe('dark');
+});
+
+test('on a phone, the frame has the top line, the scroll area and the tabs', async () => {
+  width(390);
+  const app = mountApp();
+  receive();
+  await app.vm.$nextTick();
+  expect(app.find('.app').classes()).toContain('phone');
+  expect(app.find('.top').text()).toContain('acme/score-pad');
+  expect(app.find('.scroll').text()).toContain('Live');
+  expect(app.find('.tabs a').text()).toBe('Live');
+  expect(app.find('.sb').exists()).toBe(false);
+  expect(app.find('.rail').exists()).toBe(false);
+});
+
+test('on a phone, a stopped factory shows the halted pill', async () => {
+  width(390);
+  const app = mountApp();
+  receive({ phase: 'stopped' });
+  await app.vm.$nextTick();
+  expect(app.find('.top .p-fail').text()).toBe('halted');
+});
+
+test('on a phone, offline shows the offline pill and the banner', async () => {
+  width(390);
+  const app = mountApp();
+  receive();
+  useCockpitStore().lost();
+  await app.vm.$nextTick();
+  expect(app.find('.top .p-idle').text()).toBe('offline');
+  expect(app.find('.banner').exists()).toBe(true);
+});
+
+test('offline on a desk, the banner shows under the status bar', async () => {
+  const app = mountApp();
+  useCockpitStore().lost();
+  await app.vm.$nextTick();
+  expect(app.find('.banner').text()).toContain('Factory offline — reconnecting…');
+});
+
+test('wide, the rail on Live leaves out Running', async () => {
+  width(2560);
+  const app = mountApp();
+  receive({ runs: [running] });
+  await app.vm.$nextTick();
+  expect(app.find('.rail').exists()).toBe(true);
+  expect(app.find('[data-section=running]').exists()).toBe(false);
+});
+
+test('on a desk, the rail lists Running', async () => {
+  const app = mountApp();
+  receive({ runs: [running] });
+  await app.vm.$nextTick();
+  expect(app.find('[data-section=running]').text()).toContain('Add a sort order');
 });
 
 test('the app applies the stored theme', () => {
@@ -84,7 +167,7 @@ test('with the store logged out, the page says to open the printed link', async 
   useCockpitStore().loggedOut();
   await app.vm.$nextTick();
   expect(app.text()).toContain('Open the link the factory printed in the terminal.');
-  expect(app.find('h1').text()).not.toBe('Cockpit');
+  expect(app.find('.sb').exists()).toBe(false);
 });
 
 test('offline, the frame is dimmed', async () => {
