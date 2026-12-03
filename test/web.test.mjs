@@ -345,3 +345,152 @@ test('a home network address this machine does not have keeps the plain listener
   assert.equal(web.lanLink, null);
   assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
 });
+
+/** A server with `routes`, and what its handlers were called with. */
+async function serveRoutes(t, routes) {
+  /** @type {string[]} */
+  const lines = [];
+  const web = await startWeb({ port: 0, state: fresh, dist: tempDir('web-'), token, routes, log: (m) => lines.push(m) });
+  t.after(() => web.close());
+  return { web, lines };
+}
+
+/**
+ * A fake route that records its calls and answers `answer`.
+ * @param {{ status: number, body: unknown }} [answer]
+ */
+function recorder(answer = { status: 200, body: { done: true } }) {
+  /** @type {any[]} */
+  const calls = [];
+  return { calls, handler: (req) => { calls.push(req); return answer; } };
+}
+
+/** A POST from the page itself: the cookie, its Origin and a JSON content type, unless `headers` says otherwise. */
+function post(web, path, body, headers = {}) {
+  return fetch(`${web.url}${path}`, {
+    method: 'POST', body,
+    headers: { cookie, origin: web.url, 'content-type': 'application/json', ...headers },
+  });
+}
+
+test('a matching POST from the page reaches its route with the params and the parsed body', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await post(web, '/api/runs/12/stop?x=1', '{"why":"slow"}');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /application\/json/);
+  assert.deepEqual(await res.json(), { done: true });
+  assert.equal(stop.calls.length, 1);
+  assert.deepEqual(stop.calls[0].params, { issue: 12 });
+  assert.deepEqual(stop.calls[0].body, { why: 'slow' });
+  assert.equal(stop.calls[0].query.get('x'), '1');
+});
+
+test('a route answer of another status is sent as it is', async (t) => {
+  const stop = recorder({ status: 409, body: { error: '#12 has no session running' } });
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await post(web, '/api/runs/12/stop', '');
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: '#12 has no session running' });
+  assert.deepEqual(stop.calls[0].body, {});
+});
+
+test('a matching GET reaches its route with an empty body', async (t) => {
+  const list = recorder({ status: 200, body: [1] });
+  const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
+  const res = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), [1]);
+  assert.deepEqual(list.calls[0].body, {});
+});
+
+test('a write without Origin is 403 and never reaches the route', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await fetch(`${web.url}/api/runs/12/stop`, { method: 'POST', body: '{}', headers: { cookie, 'content-type': 'application/json' } });
+  assert.equal(res.status, 403);
+  assert.equal(stop.calls.length, 0);
+});
+
+test('a request without the cookie is 401 and never reaches the route', async (t) => {
+  const list = recorder();
+  const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
+  const res = await fetch(`${web.url}/api/list`);
+  assert.equal(res.status, 401);
+  assert.equal(list.calls.length, 0);
+});
+
+test('a body over 64 KB is 400 and never reaches the route', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await post(web, '/api/runs/12/stop', JSON.stringify({ a: 'x'.repeat(70 * 1024) }));
+  assert.equal(res.status, 400);
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal(stop.calls.length, 0);
+});
+
+test('a body that is not JSON is 400 and never reaches the route', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await post(web, '/api/runs/12/stop', 'not json');
+  assert.equal(res.status, 400);
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal(stop.calls.length, 0);
+});
+
+test('a write that is not application/json is 400 and never reaches the route', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const res = await post(web, '/api/runs/12/stop', '{}', { 'content-type': 'text/plain' });
+  assert.equal(res.status, 400);
+  assert.equal(typeof (await res.json()).error, 'string');
+  assert.equal(stop.calls.length, 0);
+});
+
+test('a route that throws is 500 with a plain message, and the error is logged', async (t) => {
+  const { web, lines } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': () => { throw new Error('boom'); } });
+  const res = await post(web, '/api/runs/12/stop', '{}');
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), { error: 'the cockpit hit an error; see the terminal' });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /boom/);
+});
+
+test('a route that answers no { status, body } is 500 with a plain message, and that is logged', async (t) => {
+  for (const bad of [undefined, 'ok', { status: 'ok', body: {} }]) {
+    const { web, lines } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': () => bad });
+    const res = await post(web, '/api/runs/12/stop', '{}');
+    assert.equal(res.status, 500);
+    assert.deepEqual(await res.json(), { error: 'the cockpit hit an error; see the terminal' });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /POST \/api\/runs\/12\/stop failed/);
+  }
+});
+
+test('with routes, an unknown /api/ path is still 404 and the stream still works', async (t) => {
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': recorder().handler });
+  const res = await fetch(`${web.url}/api/x`, { headers: { cookie } });
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: 'not found' });
+  const write = await post(web, '/api/x', '{}');
+  assert.equal(write.status, 404);
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  t.after(() => stream.cancel());
+  assert.deepEqual(await stream.next(), { event: 'state', data: fresh() });
+});
+
+test('a body over 64 KB sent without a length is 400 too', async (t) => {
+  const stop = recorder();
+  const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
+  const chunk = new TextEncoder().encode('x'.repeat(10 * 1024));
+  let sent = 0;
+  const body = new ReadableStream({
+    pull(c) { if (sent++ < 7) c.enqueue(chunk); else c.close(); },
+  });
+  const res = await fetch(`${web.url}/api/runs/12/stop`, /** @type {RequestInit} */ ({
+    method: 'POST', body, duplex: 'half',
+    headers: { cookie, origin: web.url, 'content-type': 'application/json' },
+  }));
+  assert.equal(res.status, 400);
+  assert.equal(stop.calls.length, 0);
+});

@@ -22,6 +22,7 @@ import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
 import { startWeb } from './lib/web.mjs';
+import { cockpitRoutes } from './lib/cockpit-api.mjs';
 import { newToken } from './lib/web-auth.mjs';
 import { homeNetwork } from './lib/cert.mjs';
 /** @import { Config } from './lib/settings.mjs' */
@@ -108,7 +109,8 @@ try {
       // there, a warning, and it stays on 127.0.0.1.
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
       if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
-      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined });
+      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined,
+        routes: cockpitRoutes({ cfg, gh, board, log, ws }), log });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);

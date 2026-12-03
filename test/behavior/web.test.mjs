@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
-import { gate, clean, implement, settled } from './steps.mjs';
+import { gate, clean, implement, settled, ok, factoryComments } from './steps.mjs';
 
 const LINK = /cockpit: (http:\/\/127\.0\.0\.1:\d+\/\?t=([0-9a-f]{64}))/;
 
@@ -106,6 +106,35 @@ test('a webHost no interface has gives a warning and the page runs on 127.0.0.1 
     assert.doesNotMatch(f.output(), /cockpit \(home network\)|certificate fingerprint/);
     const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
     assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('POST /api/runs/<n>/stop from the page stops the session, and the run parks with "stopped by you", as k does', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { session: 'implement', placeholders: true, hang: true, output: ok('x') }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+    await w.until(() => w.claudeCalls().some((c) => c.session === 'implement'), 20000, 'the implement session');
+    const origin = new URL(link).origin;
+    const stop = () => fetch(new URL(`/api/runs/${n}/stop`, link), {
+      method: 'POST', body: '{}', headers: { cookie, origin, 'content-type': 'application/json' },
+    });
+    // The session may take a moment to register its stopper after it starts.
+    let res = await stop();
+    for (let i = 0; res.status === 409 && i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      res = await stop();
+    }
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { stopped: n });
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
+    assert.match(factoryComments(w, n).at(-1).body, /stopped by you during the implement session/i);
+    assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: stopped`));
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
