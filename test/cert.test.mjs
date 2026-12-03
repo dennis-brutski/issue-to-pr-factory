@@ -153,3 +153,10 @@ test('homeNetwork says why when the certificate cannot be written', () => {
   assert.equal(got.fingerprint, null);
   assert.match(got.error ?? '', /ENOTDIR/);
 });
+
+test('the serial is 16 bytes and positive, in every certificate', () => {
+  for (let i = 0; i < 200; i++) {
+    const serial = new X509Certificate(selfSigned({ ip: '10.0.0.1', now }).cert).serialNumber;
+    assert.match(serial, /^[4-7][0-9A-F]{31}$/);
+  }
+});
