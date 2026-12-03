@@ -1,5 +1,5 @@
 // The only place that calls fetch or EventSource.
-import type { CockpitState } from './types';
+import type { CockpitApi, CockpitState } from './types';
 
 /**
  * Follows the factory's live state on `/api/events`.
@@ -38,4 +38,50 @@ export function connect(on: { state(s: CockpitState): void; lost(): void; logged
     for (const check of checks) check.abort();
   }
   return close;
+}
+
+/** What a route answered: its answer, or the status and the server's error (status 0 when the factory could not be reached). */
+export type Answer<K extends keyof CockpitApi> =
+  | { ok: true; answer: CockpitApi[K]['answer'] }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Calls a cockpit route, typed by its key in CockpitApi. Never throws for an HTTP error or a lost network.
+ * @param route the key, like `'POST /api/issues/:n/approve'`
+ * @param params a value for each `:name` in the path; a missing one throws, and nothing is sent
+ * @param body the route's JSON body; a read takes none
+ */
+export function call<K extends keyof CockpitApi>(
+  route: K,
+  params: Record<string, number>,
+  ...body: CockpitApi[K]['body'] extends never ? [] : [CockpitApi[K]['body']]
+): Promise<Answer<K>> {
+  const space = route.indexOf(' ');
+  const method = route.slice(0, space);
+  const path = route.slice(space + 1).replace(/:(\w+)/g, (_, name: string) => {
+    if (params[name] === undefined) throw new Error(`${route} needs a value for :${name}`);
+    return encodeURIComponent(params[name]);
+  });
+  const init: RequestInit = body.length
+    ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body[0]) }
+    : { method };
+  return send<K>(path, init);
+}
+
+async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    return { ok: false, status: 0, error: 'could not reach the factory' };
+  }
+  if (res.ok) return { ok: true, answer: await res.json() };
+  let error = `the factory answered ${res.status}`;
+  try {
+    const told = await res.json();
+    if (typeof told?.error === 'string') error = told.error;
+  } catch {
+    // not JSON: the status says it
+  }
+  return { ok: false, status: res.status, error };
 }
