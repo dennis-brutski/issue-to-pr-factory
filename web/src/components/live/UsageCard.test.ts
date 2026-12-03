@@ -33,3 +33,16 @@ test('a number that changed flashes, the others do not', async () => {
   expect(card.find('.u-cost').classes()).toContain('flash');
   expect(card.find('[data-u=tin]').classes()).not.toContain('flash');
 });
+
+test('another run shown does not flash its numbers', async () => {
+  const card = mount(UsageCard, { props: { run: makeRun({ issue: 1, costUsd: 1, tokensIn: 10 }) } });
+  await card.setProps({ run: makeRun({ issue: 2, costUsd: 2, tokensIn: 20 }) });
+  expect(card.findAll('.flash')).toHaveLength(0);
+});
+
+test('after switching runs, a change of the same run flashes again', async () => {
+  const card = mount(UsageCard, { props: { run: makeRun({ issue: 1, costUsd: 1 }) } });
+  await card.setProps({ run: makeRun({ issue: 2, costUsd: 2 }) });
+  await card.setProps({ run: makeRun({ issue: 2, costUsd: 3 }) });
+  expect(card.find('.u-cost').classes()).toContain('flash');
+});

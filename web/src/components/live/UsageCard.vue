@@ -17,11 +17,16 @@ const shown = computed(() => ({
 const cached = computed(() => (props.run.tokensIn > 0 ? Math.round((props.run.cachedIn / props.run.tokensIn) * 100) : 0));
 
 // A number that changed flashes once. Its element is keyed by its text, so each change starts the flash again.
+// Another run shown is not a change: nothing flashes.
 type Key = keyof typeof shown.value;
 const flash = reactive<Record<Key, boolean>>({ cost: false, tin: false, tout: false, denied: false });
-watch(shown, (now, before) => {
-  for (const k of Object.keys(now) as Key[]) flash[k] = now[k] !== before[k];
-});
+watch(
+  () => ({ issue: props.run.issue, values: shown.value }),
+  (now, before) => {
+    const same = now.issue === before.issue;
+    for (const k of Object.keys(now.values) as Key[]) flash[k] = same && now.values[k] !== before.values[k];
+  },
+);
 </script>
 
 <template>
