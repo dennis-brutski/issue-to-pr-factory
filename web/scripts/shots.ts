@@ -1,12 +1,13 @@
 // `npm run shots`: screenshots of the built page and of Claude Design's prototype, at the sizes and themes the owner
-// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events.
+// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events,
+// and the idle limit from a fake /api/settings.
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import type { CockpitState, Run } from '../src/types';
+import type { CockpitState, Run, Settings } from '../src/types';
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -65,6 +66,12 @@ function stateAt(now: number): CockpitState {
   };
 }
 
+// The idle limit for "Since last step".
+const SETTINGS: Settings = {
+  settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+  restartNeeded: [],
+};
+
 // The built page, any other path its index (the router's history mode), and the live stream.
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -72,6 +79,11 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     res.write(`event: state\ndata: ${JSON.stringify(stateAt(Date.now()))}\n\n`);
     return; // kept open, as the factory does
+  }
+  if (path === '/api/settings') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(SETTINGS));
+    return;
   }
   const file = join(DIST, path);
   const found = file.startsWith(DIST) && existsSync(file) && statSync(file).isFile() ? file : join(DIST, 'index.html');

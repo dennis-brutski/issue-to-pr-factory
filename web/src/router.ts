@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory, type Router, type RouterHistory, ty
 import type { IconName } from './components/base/icons';
 import LiveDesk from './views/LiveDesk.vue';
 import LivePending from './views/LivePending.vue';
+import SettingsPage from './views/SettingsPage.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -17,6 +18,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
   { path: '/live', name: 'live', component: LiveDesk, meta: { nav: { label: 'Live', icon: 'live' } } },
   { path: '/run/:issue', name: 'run', component: LivePending, meta: { navAs: 'live' } },
+  { path: '/settings', name: 'settings', component: SettingsPage, meta: { nav: { label: 'Settings', icon: 'settings' } } },
 ];
 
 /**

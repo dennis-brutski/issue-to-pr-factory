@@ -6,3 +6,5 @@
 /* A forced dark theme wins over a light system. */
 :root[data-theme=dark]{color-scheme:dark;--bg:#070b12;--bg-2:#0a101b;--surface:#0e1522;--surface-2:#131c2b;--surface-3:#1a2537;--line:rgb(148 163 184/.12);--line-2:rgb(148 163 184/.22);--text:#e6edf6;--text-2:#a3b1c4;--text-3:#7f8ea4;--run:#22d3ee;--run-bg:rgb(34 211 238/.10);--done:#34d399;--done-bg:rgb(52 211 153/.10);--wait:#fbbf24;--wait-bg:rgb(251 191 36/.10);--fail:#f87171;--fail-bg:rgb(248 113 113/.10);--idle:#64748b;--halt-bg:#8f1d1d;--on-run:#04232a;--on-wait:#1a1204;--focus:#7dd3fc;--add:rgb(52 211 153/.12);--del:rgb(248 113 113/.12);--hatch:rgb(251 191 36/.22);--shadow:none;--pop:0 1rem 2.5rem rgb(0 0 0/.5);--glow:0 0 0 1px rgb(34 211 238/.55),0 0 1.25rem rgb(34 211 238/.35);--glow-2:0 0 0 1px rgb(34 211 238/.35),0 0 .5rem rgb(34 211 238/.15);--t1:#ff8700;--t2:#5fafff;--t3:#ff5faf;--t4:#afd75f;--t5:#d75fff;--t6:#d7af00;--t7:#8787ff;--t8:#ffaf87;--t9:#5fd7af;--t10:#ff87ff;--t11:#d7d787;--t12:#af87ff}
 html{font-size:clamp(15px,calc(.3vw + 11.5px),22px)}
+/* The QR code stays dark on white in both themes, so a phone can read it. */
+:root{--qr-paper:#fff;--qr-ink:#0b1220}
