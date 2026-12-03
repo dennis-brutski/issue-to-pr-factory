@@ -50,6 +50,13 @@ test('the review prompt runs the look check AGENTS.md names, and reports what di
   assert.match(p, /`AGENTS\.md` has a look check for files this diff changes, run it/);
   assert.match(p, /report each difference it asks about as a finding/);
 });
+test('the look check is its own part before the report, and the rule against running things does not cover it', () => {
+  const p = renderPrompt('review', { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', baseSha: 'b'.repeat(40) });
+  assert.ok(p.indexOf('## Look check') > p.indexOf('## Try to break it'));
+  assert.ok(p.indexOf('## Look check') < p.indexOf('## What to report'));
+  assert.match(p, /not done until you have run it/);
+  assert.match(p, /even when the diff alone already shows the problem/);
+});
 
 // After the general checks, the review tries to break the change.
 describe('review: try to break it', () => {
