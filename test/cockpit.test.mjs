@@ -1,0 +1,240 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { cockpit } from '../lib/cockpit.mjs';
+
+const repo = 'o/r';
+const fresh = (lines = []) => {
+  const c = cockpit({ repo });
+  for (const [msg, at = 0] of lines) c.feed(msg, at);
+  return c;
+};
+const run = (c, issue = 12) => c.state().runs.find((r) => r.issue === issue);
+
+describe('phase and warnings', () => {
+  test('a fresh state is starting with nothing in it', () => {
+    assert.deepEqual(fresh().state(), { repo, phase: 'starting', warnings: [], poll: null, runs: [] });
+  });
+
+  test('the factory started line sets the phase to running', () => {
+    const c = fresh();
+    assert.equal(c.feed('factory started for o/r (main) at abc — polling every 2 min, up to 2 at a time', 1), true);
+    assert.equal(c.state().phase, 'running');
+  });
+
+  test('stopping and stopped set the phase', () => {
+    const c = fresh();
+    assert.equal(c.feed('stopping', 1), true);
+    assert.equal(c.state().phase, 'stopping');
+    assert.equal(c.feed('stopped', 2), true);
+    assert.equal(c.state().phase, 'stopped');
+  });
+
+  test('the same phase again changes nothing', () => {
+    const c = fresh([['stopping']]);
+    assert.equal(c.feed('stopping', 1), false);
+  });
+
+  test('a warning line adds its text to the warnings', () => {
+    const c = fresh();
+    assert.equal(c.feed('warning: base branch lacks x', 1), true);
+    assert.deepEqual(c.state().warnings, ['base branch lacks x']);
+  });
+
+  test('the poll line is kept as it is', () => {
+    const c = fresh();
+    assert.equal(c.feed('2 running · plan 5h 54% · week 92%', 1), true);
+    assert.equal(c.state().poll, '2 running · plan 5h 54% · week 92%');
+    assert.equal(c.feed('0 eligible', 2), true);
+    assert.equal(c.state().poll, '0 eligible');
+    assert.equal(c.feed('0 eligible', 3), false);
+  });
+
+  test('a line that matches nothing changes nothing', () => {
+    const c = fresh();
+    assert.equal(c.feed('something else entirely', 1), false);
+    assert.deepEqual(c.state(), fresh().state());
+  });
+
+  test('a multi-line message is read by its first line only', () => {
+    const c = fresh();
+    assert.equal(c.feed('something else\nwarning: hidden', 1), false);
+    assert.equal(c.feed('warning: shown\nstopped', 1), true);
+    assert.deepEqual(c.state().warnings, ['shown']);
+    assert.equal(c.state().phase, 'starting');
+  });
+
+  test('the state is a fresh object each time', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    const s = c.state();
+    s.runs[0].step = 'changed';
+    s.warnings.push('x');
+    assert.equal(run(c).step, null);
+    assert.deepEqual(c.state().warnings, []);
+  });
+});
+
+describe('runs', () => {
+  test('a started line with a title opens a running run at all zeros', () => {
+    const c = fresh();
+    assert.equal(c.feed('#12 implement started (Fix the thing)', 1000), true);
+    assert.deepEqual(c.state().runs, [{
+      issue: 12, stage: 'implement', title: 'Fix the thing', status: 'running', startedAt: 1000,
+      session: null, step: null, lastStepAt: null, endedAt: null, end: null,
+      costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, denials: 0, sessions: 0,
+    }]);
+  });
+
+  test('a started line on a pull request has no title', () => {
+    const c = fresh([['#13 review started on PR #40', 5]]);
+    assert.equal(run(c, 13).stage, 'review');
+    assert.equal(run(c, 13).title, null);
+  });
+
+  test('a session started line sets the session', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    assert.equal(c.feed('#12 implement session started', 2), true);
+    assert.equal(run(c).session, 'implement');
+  });
+
+  test('an agent step sets the step, its time and the session', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
+    assert.equal(c.feed('#12 gate step: Read lib/a.mjs', 2000), true);
+    assert.equal(run(c).step, 'Read lib/a.mjs');
+    assert.equal(run(c).lastStepAt, 2000);
+    assert.equal(run(c).session, 'gate');
+  });
+
+  test('a factory step sets the step and leaves the session', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
+    assert.equal(c.feed('#12 factory step: running checks', 3000), true);
+    assert.equal(run(c).step, 'running checks');
+    assert.equal(run(c).lastStepAt, 3000);
+    assert.equal(run(c).session, 'implement');
+  });
+
+  test('a done line with a link ends the run as done', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    assert.equal(c.feed('#12 implement done: https://github.com/o/r/pull/41', 5000), true);
+    const r = run(c);
+    assert.deepEqual([r.status, r.endedAt, r.end], ['done', 5000, 'https://github.com/o/r/pull/41']);
+  });
+
+  test('a bare done line ends the run with no end text', () => {
+    const c = fresh([['#12 rework started', 1]]);
+    assert.equal(c.feed('#12 rework done', 5000), true);
+    assert.deepEqual([run(c).status, run(c).end], ['done', null]);
+  });
+
+  test('a parked line with or without a stage parks the run', () => {
+    for (const line of ['#12 parked: tests fail', '#12 implement parked: tests fail']) {
+      const c = fresh([['#12 implement started', 1]]);
+      assert.equal(c.feed(line, 7), true);
+      assert.deepEqual([run(c).status, run(c).end, run(c).endedAt], ['parked', 'tests fail', 7]);
+    }
+  });
+
+  test('a failed or crashed line fails the run', () => {
+    for (const line of ['#12 implement failed: boom', '#12 implement crashed: boom']) {
+      const c = fresh([['#12 implement started', 1]]);
+      assert.equal(c.feed(line, 7), true);
+      assert.deepEqual([run(c).status, run(c).end], ['failed', 'boom']);
+    }
+  });
+
+  test('an ended run takes no more lines', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 implement done', 2]]);
+    assert.equal(c.feed('#12 gate step: x', 3), false);
+    assert.equal(c.feed('#12 implement parked: late', 3), false);
+    assert.equal(run(c).status, 'done');
+  });
+
+  test('a new start for an ended run replaces it', () => {
+    const c = fresh([['#12 implement started (Old)', 1], ['#12 implement session ended · 1 turn · 1s · 1k in · 1k out · ≈ $1.00', 2], ['#12 implement parked: no', 3]]);
+    assert.equal(c.feed('#12 rework started on PR #40', 10), true);
+    assert.equal(c.state().runs.length, 1);
+    const r = run(c);
+    assert.deepEqual([r.stage, r.title, r.status, r.startedAt, r.end, r.sessions, r.costUsd], ['rework', null, 'running', 10, null, 0, 0]);
+  });
+
+  test('a second start for a running run is ignored', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    assert.equal(c.feed('#12 review started', 2), false);
+    assert.equal(run(c).stage, 'implement');
+  });
+
+  test('lines for an issue with no run are ignored', () => {
+    const c = fresh();
+    for (const line of ['#99 gate step: x', '#99 factory step: x', '#99 implement session started', '#99 implement session ended', '#99 implement done', '#99 parked: x', '#99 implement failed: x']) {
+      assert.equal(c.feed(line, 1), false, line);
+    }
+    assert.deepEqual(c.state().runs, []);
+  });
+
+  test('running runs come first, then ended runs newest first', () => {
+    const c = fresh([
+      ['#1 implement started', 1], ['#2 implement started', 2], ['#3 implement started', 3],
+      ['#1 implement done', 10], ['#3 implement done', 20],
+    ]);
+    assert.deepEqual(c.state().runs.map((r) => r.issue), [2, 3, 1]);
+  });
+
+  test('at most 20 ended runs are kept, the oldest dropped first, running runs never', () => {
+    const c = fresh([['#100 implement started', 0], ['#101 implement started', 0]]);
+    for (let i = 1; i <= 22; i++) {
+      c.feed(`#${i} implement started`, i);
+      c.feed(`#${i} implement done`, 100 + i);
+    }
+    const issues = c.state().runs.map((r) => r.issue);
+    assert.equal(issues.length, 22);
+    assert.deepEqual(issues.slice(0, 2).sort(), [100, 101]);
+    assert.deepEqual(issues.slice(2), Array.from({ length: 20 }, (_, k) => 22 - k));
+  });
+});
+
+describe('usage', () => {
+  const started = () => fresh([['#12 implement started', 1]]);
+  const usage = (r) => ({ sessions: r.sessions, tokensIn: r.tokensIn, cachedIn: r.cachedIn, tokensOut: r.tokensOut, costUsd: r.costUsd, denials: r.denials });
+
+  test('a session ended line adds its usage to the run', () => {
+    const c = started();
+    assert.equal(c.feed('#12 gate session ended · 3 turns · 41s · 12k in (80% cached) · 3.4k out · ≈ $0.42', 2), true);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 12000, cachedIn: 9600, tokensOut: 3400, costUsd: 0.42, denials: 0 });
+  });
+
+  test('a second session ended line adds up, M counting a million', () => {
+    const c = started();
+    c.feed('#12 gate session ended · 3 turns · 41s · 12k in (80% cached) · 3.4k out · ≈ $0.42', 2);
+    c.feed('#12 implement session ended · 20 turns · 9m12s · 1.3M in (95% cached) · 18k out · ≈ $3.10 · 2 denied', 3);
+    assert.deepEqual(usage(run(c)), { sessions: 2, tokensIn: 1312000, cachedIn: 1244600, tokensOut: 21400, costUsd: 3.52, denials: 2 });
+  });
+
+  test('plain counts and a count with no cached share are read', () => {
+    const c = started();
+    c.feed('#12 implement session ended · 1 turn · 5s · 812 in · 40 out', 2);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 812, cachedIn: 0, tokensOut: 40, costUsd: 0, denials: 0 });
+  });
+
+  test('a bare session ended line only counts the session', () => {
+    const c = started();
+    assert.equal(c.feed('#12 implement session ended', 2), true);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 0 });
+  });
+
+  test('a local run with no token counts only counts the session', () => {
+    const c = started();
+    c.feed('#12 implement session ended · 3 turns · 41s · local, no token counts', 2);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 0 });
+  });
+
+  test('a local run with token counts only counts the session', () => {
+    const c = started();
+    c.feed('#12 implement session ended · 3 turns · 41s · 12k in · 3.4k out · local', 2);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 0 });
+  });
+
+  test('a session ended line ends the session', () => {
+    const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
+    c.feed('#12 implement session ended', 3);
+    assert.equal(run(c).session, null);
+  });
+});
