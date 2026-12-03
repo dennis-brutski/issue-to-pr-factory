@@ -27,7 +27,7 @@ test('buildArgs carries schema, settings, turn cap and no user settings', () => 
   assert.ok(a.includes('-p') && a.includes('--no-session-persistence'));
 });
 test('buildArgs always disallows asking, subagents, waiting and the web', () =>
-  assert.match(buildArgs(base).join(' '), /--disallowedTools AskUserQuestion,Agent,Monitor,ScheduleWakeup,WebFetch,WebSearch,ListAgents,ReportFindings$/));
+  assert.match(buildArgs(base).join(' '), /--disallowedTools AskUserQuestion,Agent,Monitor,ScheduleWakeup,WebFetch,WebSearch,ListAgents,ReportFindings,DesignSync,EnterWorktree,ExitWorktree,McpTaskCheck,NotebookEdit,PushNotification,RemoteTrigger,SendMessage,TaskStop$/));
 test('readOnly disallows the file-writing tools', () =>
   assert.match(buildArgs({ ...base, readOnly: true }).join(' '), /Write,Edit,NotebookEdit/));
 test('model is passed only when set', () => {
@@ -176,7 +176,7 @@ test('buildArgs keeps per-machine details out of the system prompt', () => {
 });
 
 test('buildArgs disallows the tools no stage uses', () =>
-  assert.match(buildArgs(base).at(-1), /,ListAgents,ReportFindings$/));
+  assert.match(buildArgs(base).at(-1), /,ListAgents,ReportFindings,DesignSync,EnterWorktree,ExitWorktree,McpTaskCheck,NotebookEdit,PushNotification,RemoteTrigger,SendMessage,TaskStop$/));
 
 test('runAgent turns off Claude Code\'s memory', async () => {
   const { writeFileSync, readFileSync, chmodSync } = await import('node:fs');
@@ -434,3 +434,43 @@ test('sessionTimeoutMin still stops a session that keeps stepping, with its own 
 
 test('interpret: an idle session without any step says so', () =>
   assert.equal(interpret({ code: null, stdout: '', stderr: '', timedOut: false, idle: true }, 120, { idleMin: 25 }).reason, 'no new step for 25 min'));
+
+// Fewer tools on every call: none of these is used by a factory session.
+const UNUSED_TOOLS = ['DesignSync', 'EnterWorktree', 'ExitWorktree', 'McpTaskCheck', 'NotebookEdit', 'PushNotification', 'RemoteTrigger', 'SendMessage', 'TaskStop'];
+const disallowed = (a) => a[a.indexOf('--disallowedTools') + 1].split(',');
+test('buildArgs disallows the tools a session never uses, read-only or writing', () => {
+  for (const readOnly of [false, true]) {
+    const d = disallowed(buildArgs({ ...base, readOnly }));
+    for (const t of UNUSED_TOOLS) assert.ok(d.includes(t), `${t} (readOnly: ${readOnly})`);
+  }
+});
+test('buildArgs keeps Skill and ToolSearch', () => {
+  for (const readOnly of [false, true]) {
+    const d = disallowed(buildArgs({ ...base, readOnly }));
+    assert.ok(!d.includes('Skill') && !d.includes('ToolSearch'), `readOnly: ${readOnly}`);
+  }
+});
+
+// The conversation is cached for 5 minutes, not 1 hour; Claude Code's bundled skills stay out.
+test('runAgent asks for a 5-minute conversation cache and no bundled skills', async () => {
+  const { writeFileSync, readFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { runAgent } = await import('../lib/agent.mjs');
+  const bin = tempDir('cache-claude-'), dump = join(bin, 'env.json');
+  writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
+require('fs').writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env));
+process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({ type: 'result', terminal_reason: 'completed', is_error: false, structured_output: {} })));
+`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const r = await runAgent({ cwd: bin, prompt: 'p', schema: { type: 'object' }, cfg: config, port: 4201 });
+    assert.equal(r.ok, true, r.reason);
+    const env = JSON.parse(readFileSync(dump, 'utf8'));
+    assert.equal(env.CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL, '5m');
+    assert.equal(env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS, '1');
+  } finally {
+    process.env.PATH = saved;
+  }
+});
