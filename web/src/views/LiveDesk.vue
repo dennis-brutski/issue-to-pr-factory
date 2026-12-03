@@ -1,7 +1,6 @@
 <!-- prototype: liveDeskH, emptyLiveH -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
@@ -12,19 +11,13 @@ import NowReadout from '../components/live/NowReadout.vue';
 import RunPipeline from '../components/live/RunPipeline.vue';
 import UsageCard from '../components/live/UsageCard.vue';
 import { useNow } from '../composables/useNow';
+import { useShownRun } from '../composables/useShownRun';
 import { clock } from '../model/format';
 import { useCockpitStore } from '../stores/cockpit';
 
 const store = useCockpitStore();
-const route = useRoute();
 const now = useNow();
-
-/** The run picked with `?run=<n>`, or the oldest running one, as the rail lists them first. */
-const run = computed(() => {
-  const running = [...store.running].sort((a, b) => a.startedAt - b.startedAt);
-  const picked = Number(route.query.run);
-  return running.find((r) => r.issue === picked) ?? running[0];
-});
+const run = useShownRun();
 const since = (ms: number) => clock((now.value - ms) / 1000);
 const live = computed(() => store.connection === 'live');
 </script>
@@ -133,7 +126,7 @@ const live = computed(() => store.connection === 'live');
 .meta{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-top:.45rem;font-size:var(--t-sm);color:var(--text-2)}
 .meta a{color:var(--text-2);text-decoration:none;display:inline-flex;align-items:center;gap:.3rem}.meta a:hover{color:var(--text)}
 .branch{display:inline-flex;align-items:center;gap:.35rem;min-width:0}
-.hero-h{display:flex;align-items:center;gap:1.75rem;padding:.85rem 1.25rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.hero-h{display:flex;align-items:flex-start;gap:1.75rem;padding:.85rem 1.25rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .hero-b{display:flex;min-height:0}
 .grow{flex:1}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
