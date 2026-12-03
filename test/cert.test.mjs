@@ -101,3 +101,10 @@ test('certFor makes new files when the old ones cannot be read', () => {
   assert.notEqual(again.fingerprint, first.fingerprint);
   assert.equal(readFileSync(join(dir, 'cert.pem'), 'utf8'), again.cert);
 });
+
+test('the certificate PEM has base64 lines of 64 characters, the last one shorter or equal', () => {
+  const lines = made.cert.trim().split('\n').slice(1, -1);
+  assert.ok(lines.length > 1);
+  for (const line of lines.slice(0, -1)) assert.equal(line.length, 64);
+  assert.ok(lines.at(-1).length > 0 && lines.at(-1).length <= 64);
+});
