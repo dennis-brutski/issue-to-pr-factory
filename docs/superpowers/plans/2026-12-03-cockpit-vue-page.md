@@ -48,7 +48,7 @@ Issues: Task 0 #415, Task 1 #416, Task 2 #417, Task 3 #418, Task 4 #419, Task 5 
 1. **The factory restarts.** It has a new token, so the stream answers `401`. The page shows the not-logged-in page, not an endless offline banner. (Test in Task 3.)
 2. **Long text.** A 120-character title, a long command as the step, a long branch name: they cut with an ellipsis and never widen the page, on a phone too. (Tests in Tasks 5 and 6: the title and the step get the ellipsis class.)
 3. **Nothing running.** No runs, or only ended ones: Live shows the prototype's empty state ("Nothing to do." with the label hint), not an empty frame. (Tests in Tasks 5 and 6.)
-4. **Many runs and a long run.** Ten running runs, a run with 40 steps and 4 rounds: old rounds fold, the activity list keeps its height and scrolls. (Test in Task 5: four rounds → the first two fold.)
+4. **Many runs and a long run.** Ten running runs, a run with 40 steps and 4 rounds: old rounds fold, the activity list keeps its height and scrolls. (Test in Task 5: four rounds → the first three fold, the last stays open.)
 5. **A step with no time yet.** A run that just started has no steps, a step with no `lastStepAt`: no `NaN`, no negative time, the pipeline shows only the steps still to come. (Tests in Tasks 3 and 5.)
 
 ---
@@ -297,7 +297,7 @@ The Live screen's hero is the selected run's progress: every session and factory
 ### Acceptance criteria
 
 - `web/src/components/live/RunPipeline.test.ts`:
-  - four rounds → two `RoundFold`s and two open rows; clicking a fold opens it;
+  - four rounds → three `RoundFold`s and the last round open, as the prototype (`fold = n > 2 && !last`); clicking a fold opens it;
   - 12 steps in one round → a "continued" row;
   - a `next` step has the dashed class.
 - `web/src/views/LiveDesk.test.ts`:
