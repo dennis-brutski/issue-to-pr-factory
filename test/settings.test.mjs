@@ -33,6 +33,26 @@ test('one check run at a time by default; a target or local.mjs may allow more',
 test('no cockpit page unless a setting asks for one: webPort is null by default', async () => {
   assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webPort, null);
 });
+test('the cockpit stays on this machine unless a setting asks for more: webHost is null by default', async () => {
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webHost, null);
+});
+test('webHost may be lan or a private IPv4 address when webPort is set', async () => {
+  for (const webHost of ['lan', '192.168.1.20', '10.0.0.5']) {
+    const cfg = await loadSettings('one', { factoryRoot: root({ one: target({ webPort: 7777, webHost }) }) });
+    assert.equal(cfg.webHost, webHost);
+  }
+});
+test('webHost that is not lan or a private IPv4 address is refused, naming the allowed values', async () => {
+  for (const webHost of ['0.0.0.0', '8.8.8.8', 'example.com', '::1', '127.0.0.1', 7777, '']) {
+    const r = root({ one: target({ webPort: 7777, webHost }) });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }),
+      /webHost must be null, 'lan' or a private IPv4 address of this machine \(10\.x, 172\.16-31\.x, 192\.168\.x\)/, String(webHost));
+  }
+});
+test('webHost without webPort is refused', async () => {
+  const r = root({ one: target({ webHost: 'lan' }) });
+  await assert.rejects(loadSettings('one', { factoryRoot: r }), /webHost needs webPort: set webPort too, or webHost to null/);
+});
 test('maxParallelChecks that is not a whole number of at least 1 is refused', async () => {
   for (const bad of [0, -1, 1.5, 'one', null]) {
     const r = root({ one: target({ maxParallelChecks: bad }) });
