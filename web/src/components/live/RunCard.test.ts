@@ -4,12 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import { makeRun, NOW } from './fixtures';
+import { useCockpitStore } from '../../stores/cockpit';
 import RunCard from './RunCard.vue';
 import RunPipeline from './RunPipeline.vue';
 import StopButton from './StopButton.vue';
 
 function mountCard(run: Run) {
-  return mount(RunCard, { props: { run }, global: { plugins: [createPinia()] } });
+  return mount(RunCard, { props: { run } });
 }
 
 beforeEach(() => {
@@ -63,4 +64,21 @@ test('one usage line', () => {
 
 test('the activity shows the last 5 lines', () => {
   expect(mountCard(running).findComponent(ActivityFeed).props('limit')).toBe(5);
+});
+
+test('a halted factory parks the Now box: a pause icon, the parked class, the wait-coloured time', () => {
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'stopped', warnings: [], poll: null, runs: [running] });
+  const now = mountCard(running).find('.now');
+  expect(now.classes()).toContain('parked');
+  expect(now.find('.now-h .ico').exists()).toBe(true);
+  expect(now.find('.live').exists()).toBe(false);
+  expect(now.find('[data-step-time]').classes()).toContain('parked');
+});
+
+test('a running factory keeps the live dot in the Now box', () => {
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [running] });
+  const now = mountCard(running).find('.now');
+  expect(now.classes()).not.toContain('parked');
+  expect(now.find('.live').exists()).toBe(true);
+  expect(now.find('.now-h .ico').exists()).toBe(false);
 });

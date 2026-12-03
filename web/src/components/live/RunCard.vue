@@ -1,12 +1,14 @@
 <!-- prototype: runCardH -->
 <script setup lang="ts">
 import { computed } from 'vue';
+import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import IssueTag from '../base/IssueTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
-import { clock, money, tokens } from '../../model/format';
+import { useCockpitStore } from '../../stores/cockpit';
+import { cachedPercent, clock, money, tokens } from '../../model/format';
 import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import RunPipeline from './RunPipeline.vue';
@@ -14,11 +16,14 @@ import StopButton from './StopButton.vue';
 
 const props = defineProps<{ run: Run }>();
 const now = useNow();
+const store = useCockpitStore();
+// A halted factory parks its runs: the running step waits.
+const parked = computed(() => store.halted);
 const since = (ms: number) => clock((now.value - ms) / 1000);
 
 /** The step that runs now: the run's last one, while it runs. */
 const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
-const cached = computed(() => (props.run.tokensIn > 0 ? Math.round((props.run.cachedIn / props.run.tokensIn) * 100) : 0));
+const cached = computed(() => cachedPercent(props.run));
 </script>
 
 <template>
@@ -73,16 +78,24 @@ const cached = computed(() => (props.run.tokensIn > 0 ? Math.round((props.run.ca
     />
     <div
       v-if="step"
-      class="now"
+      :class="['now', parked && 'parked']"
     >
       <div class="now-h">
-        <StatusDot live /><b>{{ step.name }}</b>
+        <AppIcon
+          v-if="parked"
+          name="pause"
+          class="pause"
+        />
+        <StatusDot
+          v-else
+          live
+        /><b>{{ step.name }}</b>
         <BaseChip :kind="step.kind === 'factory' ? 'factory' : 'default'">
           {{ step.kind }}
         </BaseChip>
       </div>
       <div
-        class="mono now-t"
+        :class="['mono', 'now-t', parked && 'parked']"
         data-step-time
       >
         {{ since(run.lastStepAt ?? step.at) }}
@@ -120,8 +133,10 @@ const cached = computed(() => (props.run.tokensIn > 0 ? Math.round((props.run.ca
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
 .idle{font-size:var(--t-lg);font-weight:500;margin-top:.3rem}
 .now{margin:0 1.1rem 1rem;padding:.7rem .85rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;align-items:center}
+.now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
+.pause{color:var(--wait)}
 .now-h{display:flex;align-items:center;gap:.5rem;min-width:0}
-.now-t{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;grid-row:span 2}
+.now-t{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;grid-row:span 2}.now-t.parked{color:var(--wait)}
 .cmd{font-size:var(--t-sm)}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .uline{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
