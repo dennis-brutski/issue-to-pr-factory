@@ -7,8 +7,10 @@ import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
+import LiveEmpty from '../components/live/LiveEmpty.vue';
 import NowReadout from '../components/live/NowReadout.vue';
 import RunPipeline from '../components/live/RunPipeline.vue';
+import StopButton from '../components/live/StopButton.vue';
 import UsageCard from '../components/live/UsageCard.vue';
 import { useNow } from '../composables/useNow';
 import { useShownRun } from '../composables/useShownRun';
@@ -23,41 +25,35 @@ const live = computed(() => store.connection === 'live');
 </script>
 
 <template>
-  <BaseCard
-    v-if="!run"
-    class="empty"
-  >
-    <div class="em-i">
-      <AppIcon name="tag" />
-    </div>
-    <b>Nothing to do.</b>
-    <span class="dim">Label an issue <span class="mono hint">agent:implement</span> to start.</span>
-  </BaseCard>
+  <LiveEmpty v-if="!run" />
   <template v-else>
-    <div class="head">
-      <div class="title-row">
-        <IssueTag
-          :issue="run.issue"
-          big
-        />
-        <h1
-          class="h1 ell"
-          :title="run.title ?? ''"
-        >
-          {{ run.title }}
-        </h1>
+    <div class="top">
+      <div class="head">
+        <div class="title-row">
+          <IssueTag
+            :issue="run.issue"
+            big
+          />
+          <h1
+            class="h1 ell"
+            :title="run.title ?? ''"
+          >
+            {{ run.title }}
+          </h1>
+        </div>
+        <div class="meta">
+          <BaseChip kind="running">
+            {{ run.stage }}
+          </BaseChip>
+          <span class="branch"><AppIcon name="branch" /><span class="mono ell">factory/issue-{{ run.issue }}</span></span>
+          <a
+            :href="`https://github.com/${store.state?.repo}/issues/${run.issue}`"
+            target="_blank"
+            rel="noopener"
+          >Issue<AppIcon name="open" /></a>
+        </div>
       </div>
-      <div class="meta">
-        <BaseChip kind="running">
-          {{ run.stage }}
-        </BaseChip>
-        <span class="branch"><AppIcon name="branch" /><span class="mono ell">factory/issue-{{ run.issue }}</span></span>
-        <a
-          :href="`https://github.com/${store.state?.repo}/issues/${run.issue}`"
-          target="_blank"
-          rel="noopener"
-        >Issue<AppIcon name="open" /></a>
-      </div>
+      <StopButton :issue="run.issue" />
     </div>
     <BaseCard aria-label="Run pipeline">
       <div class="hero-h">
@@ -116,10 +112,8 @@ const live = computed(() => store.connection === 'live');
 </template>
 
 <style scoped>
-.empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
-.em-i{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;border:1px dashed var(--line-2);color:var(--text-3);font-size:1.3rem}
-.hint{color:var(--text)}
-.head{min-width:0}
+.top{display:flex;align-items:flex-start;gap:1rem}
+.head{flex:1;min-width:0}
 .title-row{display:flex;align-items:center;gap:.6rem;min-width:0}
 .h1{margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.2}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
