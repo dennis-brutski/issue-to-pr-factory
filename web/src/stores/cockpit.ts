@@ -1,0 +1,34 @@
+import { defineStore } from 'pinia';
+import type { CockpitState, Run } from '../types';
+
+export type Connection = 'connecting' | 'live' | 'offline' | 'loggedOut';
+
+/** The factory's live state, how the page is connected to it, and when it froze (`null` while live). */
+export const useCockpitStore = defineStore('cockpit', {
+  state: () => ({
+    state: null as CockpitState | null,
+    connection: 'connecting' as Connection,
+    frozenAt: null as number | null,
+  }),
+  getters: {
+    running: (s): Run[] => s.state?.runs.filter((r) => r.status === 'running') ?? [],
+    ended: (s): Run[] => s.state?.runs.filter((r) => r.status !== 'running') ?? [],
+  },
+  actions: {
+    /** Takes a new state from the stream: the page is live again. */
+    receive(s: CockpitState) {
+      this.state = s;
+      this.connection = 'live';
+      this.frozenAt = null;
+    },
+    /** The stream is lost: keeps the last state and the time it first froze. */
+    lost() {
+      this.connection = 'offline';
+      this.frozenAt ??= Date.now();
+    },
+    /** The factory no longer knows this login (it restarted with a new token). */
+    loggedOut() {
+      this.connection = 'loggedOut';
+    },
+  },
+});
