@@ -501,3 +501,88 @@ test('the history routes answer 502 when gh fails, cut to 300 characters, and do
   assert.equal((await one(7)).status, 502);
   assert.equal(calls.comments, 2);
 });
+
+/**
+ * The stats route over a log folder with one issue's run, and fake gh lists that count their calls. The clock is
+ * Wednesday 4 November 2026, noon, local time.
+ */
+function statsSetup({ fail = null } = {}) {
+  const runDir = tempDir('cockpit-stats-');
+  const cfg = { ...config, repo: 'me/web', runDir };
+  const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime(), iso = (ms) => new Date(ms).toISOString();
+  const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  const logs7 = join(runDir, 'logs', 'issue-7');
+  put(logPath(logs7, 1, 'implement', at(3, 10, 1)), JSON.stringify({ type: 'result', num_turns: 3, total_cost_usd: 0.5, duration_ms: 60_000 }));
+  put(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: iso(at(3, 10)), ms: 1000, ok: true, stage: 'implement' })}\n`);
+  const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false }];
+  const comments = [{ author: cfg.owner, body: stopped('implement', reasons.noChanges(), cfg.states.needsHuman), at: iso(at(3, 10, 40)), on: 7 }];
+  const events = [{ issue: 7, event: 'labeled', at: iso(at(4, 10)) }];
+  const calls = { prs: 0, comments: 0, events: 0 };
+  let time = at(4, 12);
+  const gh = {
+    listAllPullRequests: async () => { calls.prs++; if (fail) throw new Error(fail); return prs; },
+    listAllIssueComments: async () => { calls.comments++; return comments; },
+    listLabelEvents: async () => { calls.events++; return events; },
+  };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
+  const stats = async (q = '') => /** @type {any} */ (await routes['GET /api/stats']({ params: {}, body: {}, query: new URLSearchParams(q) }));
+  return { stats, calls, later: (ms) => { time += ms; } };
+}
+
+test('the stats route answers the stats of the last 30 days, today included, from the gh lists and the run logs', async () => {
+  const { stats, calls } = statsSetup();
+  const r = await stats();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.days, 30);
+  assert.deepEqual(r.body.totals, { pullRequests: 1, merged: 0, stops: 1, costUsd: 0.5, medianToPrMs: 30 * 60_000 });
+  assert.equal(r.body.costByDay.length, 30);
+  assert.deepEqual(r.body.costByDay.slice(-2), [{ day: '2026-11-03', costUsd: 0.5 }, { day: '2026-11-04', costUsd: 0 }]);
+  assert.deepEqual(r.body.stopsByCause, [{ label: 'no changes', count: 1 }]);
+  assert.deepEqual(r.body.rework, { issues: 1, reworked: 0 });
+  assert.deepEqual(r.body.timeByWeek.at(-1), { week: '2026-W45', machineMs: 120_000, waitingMs: 2 * 3_600_000 });
+  assert.deepEqual(calls, { prs: 1, comments: 1, events: 1 });
+});
+
+test('the stats route takes days from 1 to 365, and refuses any other value before calling gh', async () => {
+  const { stats, calls } = statsSetup();
+  assert.deepEqual((await stats('days=1')).body.costByDay.map((d) => d.day), ['2026-11-04']);
+  assert.equal((await stats('days=365')).body.costByDay.length, 365);
+  const before = { ...calls };
+  for (const days of ['0', 'abc', '366', '1.5', '-3', '']) {
+    assert.deepEqual(await stats(`days=${days}`), { status: 400, body: { error: 'days must be a whole number from 1 to 365' } }, days);
+  }
+  assert.deepEqual(calls, before);
+});
+
+test('the stats route shares one read of GitHub per days for 5 minutes', async () => {
+  const { stats, calls, later } = statsSetup();
+  await stats();
+  await stats('days=30');
+  assert.deepEqual(calls, { prs: 1, comments: 1, events: 1 });
+  await stats('days=7');
+  assert.deepEqual(calls, { prs: 2, comments: 2, events: 2 });
+  later(299_000);
+  await stats();
+  assert.equal(calls.prs, 2);
+  later(2_000);
+  await stats();
+  assert.equal(calls.prs, 3);
+});
+
+test('the stats route answers 502 when gh fails, cut to 300 characters, and does not keep the failure', async () => {
+  const { stats, calls } = statsSetup({ fail: `gh failed: ${'x'.repeat(400)}` });
+  const r = await stats();
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error.length, 300);
+  await stats();
+  assert.equal(calls.prs, 2);
+});
+
+test('the stats route answers with no run logs yet: no cost and no machine time', async () => {
+  const cfg = { ...config, repo: 'me/web', runDir: tempDir('cockpit-stats-empty-') };
+  const gh = { listAllPullRequests: async () => [], listAllIssueComments: async () => [], listLabelEvents: async () => [] };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => new Date(2026, 10, 4, 12).getTime() }));
+  const r = /** @type {any} */ (await routes['GET /api/stats']({ params: {}, body: {}, query: new URLSearchParams('days=7') }));
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.body.totals.costUsd, r.body.timeByWeek.map((w) => w.machineMs)], [0, [0, 0]]);
+});

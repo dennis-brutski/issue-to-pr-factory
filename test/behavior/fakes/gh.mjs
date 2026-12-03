@@ -113,6 +113,8 @@ try {
     out = s.items.filter((i) => i.kind === 'pr').map((i) => JSON.stringify({ number: i.number, ref: i.headRefName, repo: i.headRepo ?? null,
       state: i.state === 'OPEN' ? 'open' : 'closed', merged: i.state === 'MERGED', at: i.createdAt ?? now(),
       mergedAt: i.state === 'MERGED' ? (i.mergedAt ?? now()) : null, title: i.title, body: i.body ?? null })).join('\n');
+    // GitHub's draft flag, which the cockpit's stats read.
+    out = out.split('\n').filter(Boolean).map((l) => JSON.stringify({ ...JSON.parse(l), draft: !!item(JSON.parse(l).number).isDraft })).join('\n');
   } else if (pos[0] === 'api' && !opt.method && opt.paginate && opt.jq === COMMENTS_JQ && /^repos\/[^/]+\/[^/]+\/issues\/comments\?per_page=100$/.test(pos[1])) {
     // Review comments (with a path) live elsewhere on GitHub, so this list leaves them out.
     out = s.items.flatMap((i) => i.comments.filter((c) => !c.path).map((c) => JSON.stringify({ author: c.author, body: c.body, at: c.at, on: i.number }))).join('\n');

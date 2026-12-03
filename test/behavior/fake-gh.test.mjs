@@ -315,10 +315,17 @@ describe('all pull requests', () => {
 
   test('listAllPullRequests returns every pull request, open or closed, with its head, outcome, merge time, title and body', async () => {
     assert.deepEqual(await gh.listAllPullRequests(cfg), [
-      { number: 2, ref: 'factory/issue-2', repo: 'dennis-brutski/demo', state: 'closed', merged: true, at: T, mergedAt: '2026-11-02T10:00:00Z', title: '#2', body: 'Closes #1' },
-      { number: 3, ref: 'factory/issue-3', repo: 'mallory/demo', state: 'closed', merged: false, at: T, mergedAt: null, title: '#3', body: '' },
-      { number: 4, ref: 'factory/issue-4', repo: null, state: 'open', merged: false, at: T, mergedAt: null, title: '#4', body: null },
+      { number: 2, ref: 'factory/issue-2', repo: 'dennis-brutski/demo', state: 'closed', merged: true, at: T, mergedAt: '2026-11-02T10:00:00Z', title: '#2', body: 'Closes #1', draft: false },
+      { number: 3, ref: 'factory/issue-3', repo: 'mallory/demo', state: 'closed', merged: false, at: T, mergedAt: null, title: '#3', body: '', draft: false },
+      { number: 4, ref: 'factory/issue-4', repo: null, state: 'open', merged: false, at: T, mergedAt: null, title: '#4', body: null, draft: false },
     ]);
+  });
+
+  test('listAllPullRequests says which pull requests are drafts', async () => {
+    const s = JSON.parse(readFileSync(stateFile, 'utf8'));
+    s.items.find((i) => i.number === 4).isDraft = true;
+    writeFileSync(stateFile, JSON.stringify(s));
+    assert.deepEqual((await gh.listAllPullRequests(cfg)).map((p) => [p.number, p.draft]), [[2, false], [3, false], [4, true]]);
   });
 
   test('listAllIssueComments returns the comments of every issue and pull request with the number they are on, not review comments', async () => {
