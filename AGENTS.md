@@ -46,6 +46,16 @@ Needs Linux with `bwrap` and Node (tested on 26). Tests that need real bwrap or 
 7. **Read the decisions.** Before changing a module, read the records in `docs/adr/` that concern it. Do not undo a recorded decision; if your change needs to, stop and say which record and why.
 8. **JSDoc on exports you touch.** An exported function you add or change gets a JSDoc block: one summary line, then `@param` and `@returns` types. Describe only what the code can't show: what `null` or empty means, side effects (writes files, calls `gh`, pushes), what it throws. Don't repeat the name or the types.
 
+## Look check
+
+For a diff that changes `web/`, the review compares the cockpit page with Claude Design's prototype:
+
+1. Run `npm --prefix web run shots`. It saves `web/shots/page-<width>-<theme>.png` and `web/shots/prototype-<width>-<theme>.png` for widths 390, 1440, 2560 and 3840, light and dark.
+2. Read each page screenshot with the prototype screenshot of the same width and theme.
+3. Report each difference in spacing, colour, type, or text cut off or overflowing, as a finding that names the width, the theme and the part of the page.
+
+The two show different data, so different numbers or names are not a finding. Neither is a part the page has not built yet.
+
 ## Commits
 
 - Short imperative subject, as in the history: "Run setup and checks confined in bwrap".

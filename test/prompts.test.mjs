@@ -44,6 +44,13 @@ describe('review of test changes', () => {
   });
 });
 
+// A target's AGENTS.md may name a look check: screenshots the review compares (#432).
+test('the review prompt runs the look check AGENTS.md names, and reports what differs as findings', () => {
+  const p = renderPrompt('review', { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', baseSha: 'b'.repeat(40) });
+  assert.match(p, /`AGENTS\.md` has a look check for files this diff changes, run it/);
+  assert.match(p, /report each difference it asks about as a finding/);
+});
+
 // After the general checks, the review tries to break the change.
 describe('review: try to break it', () => {
   const p = renderPrompt('review', { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', baseSha: 'b'.repeat(40) });
