@@ -6,7 +6,8 @@ import { stopped, reasons } from '../lib/comments.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
 import { BUILT_IN_FILES, BUILT_IN_DIRS } from '../lib/brakes.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readSettings } from '../lib/settings.mjs';
 import { dirname, join } from 'node:path';
 import { logPath } from '../lib/sessions.mjs';
 import { pullRequest, rework } from '../lib/comments.mjs';
@@ -585,4 +586,169 @@ test('the stats route answers with no run logs yet: no cost and no machine time'
   const r = /** @type {any} */ (await routes['GET /api/stats']({ params: {}, body: {}, query: new URLSearchParams('days=7') }));
   assert.equal(r.status, 200);
   assert.deepEqual([r.body.totals.costUsd, r.body.timeByWeek.map((w) => w.machineMs)], [0, [0, 0]]);
+});
+
+/**
+ * The settings routes over a real factory folder: a target with a secret in env, local.mjs with a local block and,
+ * when given, a local.web.json. `writeFile` replaces the file write, to make it fail.
+ */
+async function settingsSetup({ page = null, writeFile = undefined, target = {} } = {}) {
+  const dir = tempDir('cockpit-settings-');
+  mkdirSync(join(dir, 'targets'));
+  writeFileSync(join(dir, 'targets', 'web.mjs'), `export default ${JSON.stringify({ repo: 'me/web', baseBranch: 'main', pollSec: 120, env: { GH_TOKEN: 'secret-1', PORT: '{port}' }, ...target })};\n`);
+  writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', local: { baseUrl: 'http://127.0.0.1:1', model: 'm', env: { KEY: 'secret-2' } } };\n");
+  if (page) writeFileSync(join(dir, 'local.web.json'), JSON.stringify(page));
+  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
+  /** @type {string[]} */
+  const lines = [];
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, settings: { dir, file, layers }, writeFile }));
+  const call = async (key, { params = {}, body = {} } = {}) => /** @type {any} */ (await routes[key]({ params, body, query: new URLSearchParams() }));
+  const saved = () => (existsSync(join(dir, 'local.web.json')) ? readFileSync(join(dir, 'local.web.json'), 'utf8') : null);
+  return { cfg, dir, lines, saved, get: () => call('GET /api/settings'), patch: (body) => call('PATCH /api/settings', { body }),
+    reset: (key) => call('DELETE /api/settings/:key', { params: { key } }) };
+}
+const entry = (r, key) => r.body.settings.find((s) => s.key === key);
+
+test('the settings route lists every setting with its value, source, and whether the page may change it', async () => {
+  const { get } = await settingsSetup({ page: { maxParallel: 4 } });
+  const r = await get();
+  assert.equal(r.status, 200);
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, live: true });
+  assert.deepEqual(entry(r, 'maxParallel'), { key: 'maxParallel', value: 4, source: 'page', editable: true, live: true });
+  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, live: false });
+  assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, live: false });
+  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, live: false });
+  assert.deepEqual(r.body.restartNeeded, []);
+});
+
+test('the settings route hides the values of env and leaves out the local block', async () => {
+  const { get } = await settingsSetup();
+  const r = await get();
+  assert.deepEqual(entry(r, 'env').value, { GH_TOKEN: '…', PORT: '…' });
+  assert.equal(entry(r, 'local'), undefined);
+  assert.doesNotMatch(JSON.stringify(r.body), /secret-/);
+});
+
+test('the settings route leaves out functions', async () => {
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: { ...config, hook: () => {} }, gh: {}, board: {}, log: () => {}, ws: {},
+    settings: { dir: tempDir('cockpit-settings-fn-'), file: config, layers: { default: {}, config, local: {}, target: {}, page: {} } } }));
+  const r = /** @type {any} */ (await routes['GET /api/settings']({ params: {}, body: {}, query: new URLSearchParams() }));
+  assert.equal(entry(r, 'hook'), undefined);
+  assert.equal(entry(r, 'pollSec').value, config.pollSec);
+});
+
+test('a change of a live setting goes on the running settings and into local.web.json, and is logged', async () => {
+  const { cfg, patch, saved, lines } = await settingsSetup({ page: { maxParallel: 4 } });
+  const r = await patch({ pollSec: 60, turns: { implement: 90 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual([cfg.pollSec, cfg.turns, cfg.maxParallel], [60, { implement: 90 }, 4]);
+  assert.deepEqual(JSON.parse(saved()), { maxParallel: 4, pollSec: 60, turns: { implement: 90 } });
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 60, source: 'page', editable: true, live: true });
+  assert.deepEqual(r.body.restartNeeded, []);
+  assert.deepEqual(lines, ['cockpit: set pollSec to 60', 'cockpit: set turns to {"implement":90}']);
+});
+
+test('a change of maxParallelChecks is saved but waits for a restart', async () => {
+  const { cfg, patch, saved, get } = await settingsSetup();
+  const r = await patch({ maxParallelChecks: 3 });
+  assert.equal(r.status, 200);
+  assert.equal(cfg.maxParallelChecks, 1);
+  assert.deepEqual(JSON.parse(saved()), { maxParallelChecks: 3 });
+  assert.deepEqual(r.body.restartNeeded, ['maxParallelChecks']);
+  assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 3, source: 'page', editable: true, live: false });
+  assert.deepEqual((await get()).body.restartNeeded, ['maxParallelChecks']);
+});
+
+test('a setting that decides what runs, what the sandbox reaches or what merges is 400, and nothing is saved', async () => {
+  for (const key of ['setup', 'autoMerge', 'webHost', 'owner', 'env', 'local', 'nonsense']) {
+    const { cfg, patch, saved, lines } = await settingsSetup({ page: { maxParallel: 4 } });
+    const before = saved();
+    const r = await patch({ pollSec: 60, [key]: 'x' });
+    assert.deepEqual(r, { status: 400, body: { error: `${key} can only be changed in the file` } }, key);
+    assert.equal(saved(), before, key);
+    assert.equal(cfg.pollSec, 120, key);
+    assert.deepEqual(lines, [], key);
+  }
+});
+
+test('a value of the wrong type is 400 with what is allowed, and nothing is saved', async () => {
+  const { cfg, patch, saved } = await settingsSetup();
+  assert.deepEqual(await patch({ maxParallel: 0 }), { status: 400, body: { error: 'maxParallel must be a whole number of at least 1' } });
+  assert.deepEqual(await patch({ model: '' }), { status: 400, body: { error: 'model must be a model name' } });
+  assert.equal(saved(), null);
+  assert.equal(cfg.maxParallel, config.maxParallel);
+});
+
+test('a change that breaks sessionIdleMin > commandMaxMin is 400 with the startup message, and nothing is saved', async () => {
+  const { cfg, patch, saved } = await settingsSetup();
+  const r = await patch({ sessionIdleMin: 20 });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /^sessionIdleMin \(20\) must be above commandMaxMin \(20\): a command that runs prints no new step/);
+  assert.equal(saved(), null);
+  assert.equal(cfg.sessionIdleMin, config.sessionIdleMin);
+});
+
+test('a change body that is not an object with at least one setting is 400', async () => {
+  const { patch, saved } = await settingsSetup();
+  for (const body of [null, [], 'x', {}]) {
+    assert.equal((await patch(body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(saved(), null);
+});
+
+test('the file is written whole or not at all: a failing write leaves the old file, no temp file and the running settings as they were', async () => {
+  const writeFile = (/** @type {string} */ path, /** @type {string} */ text) => {
+    writeFileSync(path, text.slice(0, 5));
+    throw new Error('disk full');
+  };
+  const { cfg, dir, patch, saved, lines } = await settingsSetup({ page: { maxParallel: 4 }, writeFile });
+  const before = saved();
+  const r = await patch({ pollSec: 60 });
+  assert.equal(r.status, 500);
+  assert.match(r.body.error, /^could not save local\.web\.json: disk full/);
+  assert.equal(saved(), before);
+  assert.deepEqual(readdirSync(dir).sort(), ['local.mjs', 'local.web.json', 'targets']);
+  assert.equal(cfg.pollSec, 120);
+  assert.deepEqual(lines, []);
+});
+
+test('a reset takes the setting out of local.web.json and puts the file value back on the running settings', async () => {
+  const { cfg, patch, reset, saved, lines } = await settingsSetup({ page: { maxParallel: 4 } });
+  await patch({ pollSec: 60 });
+  lines.length = 0;
+  const r = await reset('pollSec');
+  assert.equal(r.status, 200);
+  assert.equal(cfg.pollSec, 120);
+  assert.deepEqual(JSON.parse(saved()), { maxParallel: 4 });
+  assert.deepEqual(entry(r, 'pollSec'), { key: 'pollSec', value: 120, source: 'target', editable: true, live: true });
+  assert.deepEqual(lines, ['cockpit: reset pollSec to 120']);
+});
+
+test('a reset of maxParallelChecks leaves the running value and needs no restart when it matches the file again', async () => {
+  const { cfg, patch, reset } = await settingsSetup();
+  await patch({ maxParallelChecks: 3 });
+  const r = await reset('maxParallelChecks');
+  assert.equal(cfg.maxParallelChecks, 1);
+  assert.deepEqual(r.body.restartNeeded, []);
+});
+
+test('a reset of a setting the page did not set is 404, and of one it may not change is 400', async () => {
+  const { reset, saved } = await settingsSetup();
+  assert.deepEqual(await reset('pollSec'), { status: 404, body: { error: 'pollSec is not changed on the page' } });
+  assert.deepEqual(await reset('owner'), { status: 400, body: { error: 'owner can only be changed in the file' } });
+  assert.equal(saved(), null);
+});
+
+test('the access route gives both links and the fingerprint with the home network', async () => {
+  const access = () => ({ url: 'http://127.0.0.1:7777', lanUrl: 'https://192.168.1.20:7777', lanLink: 'https://192.168.1.20:7777/?t=tok', fingerprint: 'AB:CD' });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access }));
+  assert.deepEqual(await routes['GET /api/access']({ params: {}, body: {}, query: new URLSearchParams() }),
+    { status: 200, body: { local: 'http://127.0.0.1:7777', home: 'https://192.168.1.20:7777', homeLink: 'https://192.168.1.20:7777/?t=tok', fingerprint: 'AB:CD' } });
+});
+
+test('the access route gives the local link only without the home network', async () => {
+  const access = () => ({ url: 'http://127.0.0.1:7777', lanUrl: null, lanLink: null, fingerprint: 'AB:CD' });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access }));
+  assert.deepEqual(await routes['GET /api/access']({ params: {}, body: {}, query: new URLSearchParams() }),
+    { status: 200, body: { local: 'http://127.0.0.1:7777', home: null, homeLink: null, fingerprint: null } });
 });

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadSettings, cloneUrl, parseFactoryArgs } from './lib/settings.mjs';
+import { readSettings, cloneUrl, parseFactoryArgs } from './lib/settings.mjs';
 import { run, children, killGroup } from './lib/exec.mjs';
 import * as gh from './lib/github.mjs';
 import { workspace } from './lib/workspace.mjs';
@@ -32,8 +32,14 @@ const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { i
 const factoryRoot = dirname(fileURLToPath(import.meta.url));
 /** @type {Config} */
 let cfg;
-let args;
-try { args = parseFactoryArgs(process.argv.slice(2)); cfg = await loadSettings(args.target, { factoryRoot, local: args.local }); } catch (e) { cannotRun(e.message); process.exit(1); }
+let args, settings;
+// settings: what the cockpit's settings page shows and resets to; changes there go on cfg itself.
+try {
+  args = parseFactoryArgs(process.argv.slice(2));
+  const read = await readSettings(args.target, { factoryRoot, local: args.local });
+  cfg = read.cfg;
+  settings = { dir: factoryRoot, file: read.file, layers: read.layers };
+} catch (e) { cannotRun(e.message); process.exit(1); }
 const root = cfg.runDir;
 const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // checks the clone before each git command
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: cfg.pollSec });
@@ -110,7 +116,8 @@ try {
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
       if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
       web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined,
-        routes: cockpitRoutes({ cfg, gh, board, log, ws }), log });
+        routes: cockpitRoutes({ cfg, gh, board, log, ws, settings,
+          access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } }), log });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);

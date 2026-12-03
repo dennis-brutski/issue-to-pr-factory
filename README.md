@@ -62,7 +62,7 @@ You need:
 - **A git identity** (`git config --global user.name` and `user.email`).
 
 Then:
-1. Create `local.mjs` next to `config.mjs` for your own settings. It is git-ignored and goes over `config.mjs`; the file for one repository (step 2) goes over both.
+1. Create `local.mjs` next to `config.mjs` for your own settings. It is git-ignored and goes over `config.mjs`; the file for one repository (step 2) goes over both. Settings you change on the cockpit page are saved in a git-ignored `local.web.json`, which goes over all three.
    ```js
    export default { owner: 'your-github-login', ownerName: 'Alex' };
    ```
