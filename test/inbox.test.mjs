@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from './fixtures/config.mjs';
 import { inbox } from '../lib/inbox.mjs';
-import { stopped, reasons, approveSetup, rework, gateQuestions } from '../lib/comments.mjs';
+import { stopped, didNotStart, reasons, approveSetup, rework, gateQuestions } from '../lib/comments.mjs';
 import { list, fence } from '../lib/text.mjs';
 
 const OWNER = config.owner;
@@ -83,6 +83,22 @@ test('a stop before setup with Windows line ends still names its sha', () => {
   const r = inbox({ candidates: [item(14, [says(stop, 1)])], openIssues: [], cfg });
   assert.equal(r.setup.length, 1);
   assert.equal(r.setup[0].sha, SHA);
+});
+
+test('a stop before setup that quotes no approval line has no sha', () => {
+  const stop = beforeSetup(SHA, ['package.json']).replace(approveSetup(SHA), 'approve it');
+  const r = inbox({ candidates: [item(15, [says(stop, 1)])], openIssues: [], cfg });
+  assert.equal(r.setup.length, 1);
+  assert.equal(r.setup[0].sha, null);
+  assert.deepEqual(r.setup[0].files, ['package.json']);
+});
+
+test('a did-not-start stop has no stage', () => {
+  const stop = didNotStart('issue changed after approval', NEEDS);
+  const s = one([item(16, [says(stop, 1)])]);
+  assert.equal(s.stop, stop);
+  assert.equal(s.at, at(1));
+  assert.equal(s.stage, null);
 });
 
 test('a hand-set label has no label, stage or time', () => {

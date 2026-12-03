@@ -79,3 +79,10 @@ test('a gh error answers 502 with its message cut to 300 characters, and is not 
   await get();
   assert.equal(calls.candidates, 2);
 });
+
+test('a gh failure that is not an Error answers 502 with what it threw', async () => {
+  const gh = { listCandidates: async () => { throw 'gh: no network'; }, listOpenIssues: async () => [] };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh, board: {}, log: () => {}, ws: {} }));
+  const r = await routes['GET /api/inbox']({ params: {}, body: {}, query: new URLSearchParams() });
+  assert.deepEqual(r, { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
+});
