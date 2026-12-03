@@ -148,10 +148,12 @@ const weeks = computed(() => {
             class="hb"
           >
             <span class="dim ell">{{ s.label }}</span>
-            <div><div
-              class="hb-t"
-              :style="{ width: `${s.width}%` }"
-            /></div>
+            <div>
+              <div
+                class="hb-t"
+                :style="{ width: `${s.width}%` }"
+              />
+            </div>
             <span class="mono c">{{ s.count }}</span>
           </div>
         </div>

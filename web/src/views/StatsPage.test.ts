@@ -79,8 +79,10 @@ test('rework, stops and time per week show their numbers', async () => {
 
 test('a chart whose data the API does not give is left out', async () => {
   serve((days) => {
-    const { timeByWeek: _, stopsByCause: __, ...rest } = makeStats({ days });
-    return rest as Stats;
+    const given: Partial<Stats> = makeStats({ days });
+    delete given.timeByWeek;
+    delete given.stopsByCause;
+    return given as Stats;
   });
   const page = mount(StatsPage);
   await flushPromises();
