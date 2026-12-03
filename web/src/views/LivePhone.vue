@@ -92,7 +92,7 @@ const head = computed(() => {
 .n{font-size:2rem;font-weight:500;line-height:1}.n.run{color:var(--run)}
 .n-l{font-size:var(--t-xs);margin-top:.25rem}
 .foot{font-size:var(--t-xs);display:flex;gap:.5rem;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:.6rem}
-.linkbtn{background:none;border:0;padding:0;font:inherit;cursor:pointer;color:var(--wait);text-decoration:none}
+.linkbtn{background:none;border:0;padding:0;font:inherit;font-weight:600;cursor:pointer;color:var(--wait);text-decoration:none}
 .running{display:flex;flex-direction:column;gap:.6rem}
 .sec-h{display:flex;justify-content:space-between;align-items:baseline}
 .sec-h h2{margin:0;font-size:var(--t-lg)}
