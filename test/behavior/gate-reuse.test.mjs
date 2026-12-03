@@ -52,7 +52,8 @@ test('an issue whose gate stopped it runs a gate after the owner\'s answer', asy
     w.script(n, [gate(90), unfinished]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the first stop');
-    // The owner raises the bar: the saved answer no longer passes, and the stop forgets it.
+    assert.ok(existsSync(gatePass(w, n)), 'the passing gate is saved');
+    // The owner's comment changes what the gate reads, so a new gate session runs; it stops the run and forgets the saved one.
     w.script(n, [gate(20, ['Which file?'])]);
     w.comment(n, 'Please be sure first.');
     w.unlabel(n, 'agent:needs-human');
