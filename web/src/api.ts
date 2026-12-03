@@ -69,6 +69,18 @@ export function call<K extends keyof CockpitApi>(
   return send<K>(path, init);
 }
 
+/**
+ * Stops a run's session, as `k` does in the terminal: the run parks and keeps its work. Never throws.
+ * @param issue the run's issue
+ * @returns ok, or the server's error; "The factory did not answer." when it could not be reached
+ */
+export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
+  const r = await send<'POST /api/runs/:issue/stop'>(`/api/runs/${issue}/stop`, init);
+  if (r.ok) return { ok: true };
+  return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+}
+
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
   let res: Response;
   try {
