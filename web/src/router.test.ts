@@ -3,7 +3,8 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { createAppRouter, hasSettings } from './router';
 import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
-import LiveDesk from './views/LiveDesk.vue';
+import LiveView from './views/LiveView.vue';
+import RunView from './views/RunView.vue';
 
 test('/ goes to /live', async () => {
   const router = createAppRouter(createMemoryHistory());
@@ -30,10 +31,16 @@ test('hasSettings is true only once the settings route exists', () => {
   expect(hasSettings(withSettings)).toBe(true);
 });
 
-test('/live shows the Live desk', async () => {
+test('/live shows Live, which picks its layout', async () => {
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live?run=13');
-  expect(router.currentRoute.value.matched[0].components?.default).toBe(LiveDesk);
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(LiveView);
+});
+
+test('/run/13 shows the run, which picks its layout', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/run/13');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(RunView);
 });
 
 test('/history shows the History list, with the history icon in the navigation', async () => {

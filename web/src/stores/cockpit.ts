@@ -12,6 +12,10 @@ export const useCockpitStore = defineStore('cockpit', {
   }),
   getters: {
     running: (s): Run[] => s.state?.runs.filter((r) => r.status === 'running') ?? [],
+    /** The running runs by start, oldest first, as Live lists them. */
+    runningOldestFirst(): Run[] {
+      return [...this.running].sort((a, b) => a.startedAt - b.startedAt);
+    },
     ended: (s): Run[] => s.state?.runs.filter((r) => r.status !== 'running') ?? [],
     /** The factory is stopping or has stopped. */
     halted: (s): boolean => s.state?.phase === 'stopping' || s.state?.phase === 'stopped',

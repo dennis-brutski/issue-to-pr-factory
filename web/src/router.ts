@@ -3,8 +3,8 @@ import { createRouter, createWebHashHistory, type Router, type RouterHistory, ty
 import type { IconName } from './components/base/icons';
 import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
-import LiveDesk from './views/LiveDesk.vue';
-import LivePending from './views/LivePending.vue';
+import LiveView from './views/LiveView.vue';
+import RunView from './views/RunView.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -17,8 +17,8 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
-  { path: '/live', name: 'live', component: LiveDesk, meta: { nav: { label: 'Live', icon: 'live' } } },
-  { path: '/run/:issue', name: 'run', component: LivePending, meta: { navAs: 'live' } },
+  { path: '/live', name: 'live', component: LiveView, meta: { nav: { label: 'Live', icon: 'live' } } },
+  { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },
   { path: '/history', name: 'history', component: HistoryPage, meta: { nav: { label: 'History', icon: 'history' } } },
   { path: '/history/:issue', name: 'history-run', component: HistoryRun, meta: { navAs: 'history' } },
 ];

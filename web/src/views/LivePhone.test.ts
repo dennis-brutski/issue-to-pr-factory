@@ -1,0 +1,65 @@
+import { mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { makeRun, NOW } from '../components/live/fixtures';
+import PhoneRunCard from '../components/live/PhoneRunCard.vue';
+import { createAppRouter } from '../router';
+import { useCockpitStore } from '../stores/cockpit';
+import type { CockpitState } from '../types';
+import LivePhone from './LivePhone.vue';
+
+async function mountPhone(over: Partial<CockpitState> = {}, offline = false) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = useCockpitStore();
+  store.receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over });
+  if (offline) store.lost();
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live');
+  return mount(LivePhone, { global: { plugins: [pinia, router] } });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => vi.useRealTimers());
+
+test('two running runs show 2 over running and two cards linking to their run', async () => {
+  const phone = await mountPhone({
+    runs: [makeRun({ issue: 12 }), makeRun({ issue: 14 }), makeRun({ issue: 3, status: 'done', endedAt: NOW, end: 'merged' })],
+  });
+  const state = phone.find('[aria-label="Factory state"]');
+  expect(state.text()).toContain('All fine');
+  const count = state.findAll('[data-count=running] div').map((d) => d.text());
+  expect(count).toEqual(['2', 'running']);
+  const cards = phone.findAllComponents(PhoneRunCard);
+  expect(cards).toHaveLength(2);
+  expect(phone.findAll('a.pcard').map((a) => a.attributes('href'))).toEqual(['/run/12', '/run/14']);
+});
+
+test('a stopped factory says Halted', async () => {
+  const phone = await mountPhone({ phase: 'stopped' });
+  expect(phone.find('[aria-label="Factory state"]').text()).toContain('Halted');
+  expect(phone.find('[aria-label="Factory state"]').text()).not.toContain('All fine');
+});
+
+test('offline says Factory offline', async () => {
+  const phone = await mountPhone({}, true);
+  expect(phone.find('[aria-label="Factory state"]').text()).toContain('Factory offline');
+});
+
+test('the poll line and the warnings show in the state card', async () => {
+  const phone = await mountPhone({ poll: 'next poll 14:05', warnings: ['disk almost full'] });
+  const state = phone.find('[aria-label="Factory state"]');
+  expect(state.text()).toContain('next poll 14:05');
+  await state.find('[data-warnings]').trigger('click');
+  expect(phone.find('[aria-label="Warnings"]').text()).toContain('disk almost full');
+});
+
+test('nothing running says Nothing to do.', async () => {
+  const phone = await mountPhone();
+  expect(phone.find('[aria-label="Running"]').text()).toContain('Nothing to do.');
+});

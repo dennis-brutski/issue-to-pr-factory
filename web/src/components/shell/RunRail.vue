@@ -22,7 +22,7 @@ const shown = useShownRun();
 const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue : undefined));
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
-const running = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
+const running = computed(() => store.runningOldestFirst);
 const finished = computed(() => [...store.ended].sort((a, b) => endTime(b) - endTime(a)).slice(0, 3));
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>

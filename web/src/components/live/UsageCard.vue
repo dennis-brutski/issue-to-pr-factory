@@ -3,7 +3,7 @@
 import { computed, reactive, watch } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
-import { money, tokens } from '../../model/format';
+import { cachedPercent, money, tokens } from '../../model/format';
 import type { Run } from '../../types';
 
 const props = defineProps<{ run: Run }>();
@@ -14,7 +14,7 @@ const shown = computed(() => ({
   tout: tokens(props.run.tokensOut),
   denied: String(props.run.denials),
 }));
-const cached = computed(() => (props.run.tokensIn > 0 ? Math.round((props.run.cachedIn / props.run.tokensIn) * 100) : 0));
+const cached = computed(() => cachedPercent(props.run));
 
 // A number that changed flashes once. Its element is keyed by its text, so each change starts the flash again.
 // Another run shown is not a change: nothing flashes.

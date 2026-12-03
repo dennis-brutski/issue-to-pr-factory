@@ -3,6 +3,7 @@ import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory, type Router } from 'vue-router';
 import App from './App.vue';
+import { useToasts } from './composables/useToasts';
 import { createAppRouter } from './router';
 import { useCockpitStore } from './stores/cockpit';
 
@@ -96,7 +97,7 @@ test('on a phone, the frame has the top line, the scroll area and the tabs', asy
   await app.vm.$nextTick();
   expect(app.find('.app').classes()).toContain('phone');
   expect(app.find('.top').text()).toContain('acme/score-pad');
-  expect(app.find('.scroll').text()).toContain('Live');
+  expect(app.find('.scroll').text()).toContain('All fine');
   expect(app.find('.tabs a').text()).toBe('Live');
   expect(app.find('.sb').exists()).toBe(false);
   expect(app.find('.rail').exists()).toBe(false);
@@ -127,22 +128,50 @@ test('offline on a desk, the banner shows under the status bar', async () => {
   expect(app.find('.banner').text()).toContain('Factory offline — reconnecting…');
 });
 
-test('wide, the rail on Live keeps Running while Live shows one run on the desk', async () => {
+test('wide, Live shows every running run as a card and the rail leaves out Running', async () => {
   width(2560);
   const app = mountApp();
   receive({ runs: [running, { ...running, issue: 19, title: 'Add a filter', startedAt: 1 }] });
   await app.vm.$nextTick();
   expect(app.find('.rail').exists()).toBe(true);
-  expect(app.find('[data-section=running]').text()).toContain('Add a filter');
+  expect(app.find('[data-section=running]').exists()).toBe(false);
+  expect(app.findAll('main .runs article')).toHaveLength(2);
 });
 
-test('on a phone, Live keeps the stand-in rather than the desk view', async () => {
+test('on a phone, Live shows the factory state and the runs as cards', async () => {
   width(390);
   const app = mountApp();
   receive({ runs: [running] });
   await app.vm.$nextTick();
-  expect(app.find('.scroll h1').text()).toBe('Live');
+  expect(app.find('.scroll [aria-label="Factory state"]').exists()).toBe(true);
+  expect(app.find('.scroll a.pcard').text()).toContain('Add a sort order');
   expect(app.find('.scroll [aria-label="Run pipeline"]').exists()).toBe(false);
+});
+
+test('on a phone, a run page shows the run as a list of steps', async () => {
+  width(390);
+  await router.push('/run/13');
+  const app = mountApp();
+  receive({ runs: [running] });
+  await app.vm.$nextTick();
+  expect(app.find('.scroll h1').text()).toBe('Add a sort order');
+  expect(app.find('.scroll .vl').exists()).toBe(true);
+});
+
+test('on a desk, a run page shows that run on the Live desk', async () => {
+  await router.push('/run/19');
+  const app = mountApp();
+  receive({ runs: [running, { ...running, issue: 19, title: 'Add a filter', startedAt: 1 }] });
+  await app.vm.$nextTick();
+  expect(app.find('main h1').text()).toBe('Add a filter');
+  expect(app.find('main [aria-label="Run pipeline"]').exists()).toBe(true);
+});
+
+test('the page shows toasts', async () => {
+  const app = mountApp();
+  useToasts().toast({ text: 'hello' });
+  await app.vm.$nextTick();
+  expect(app.find('.toasts').text()).toContain('hello');
 });
 
 test('on a desk, the rail lists Running', async () => {

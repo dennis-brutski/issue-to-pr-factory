@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { call, connect, history, historyRun } from './api';
+import { call, connect, history, historyRun, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -179,4 +179,20 @@ test("historyRun(issue) reads one issue's runs, and an unknown issue answers 404
   answers(404, '{"error":"#8 has no run logs"}');
   expect(await historyRun(8)).toEqual({ ok: false, status: 404, error: '#8 has no run logs' });
   expect(sent).toEqual([{ url: '/api/history/8', method: 'GET' }]);
+});
+
+test('stopRun(12) posts {} to the run\'s stop route as JSON', async () => {
+  answers(200, '{"stopped":12}');
+  expect(await stopRun(12)).toEqual({ ok: true });
+  expect(sent).toEqual([{ url: '/api/runs/12/stop', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }]);
+});
+
+test('stopRun answers the server\'s error', async () => {
+  answers(409, '{"error":"#12 has no session running"}');
+  expect(await stopRun(12)).toEqual({ ok: false, error: '#12 has no session running' });
+});
+
+test('stopRun says the factory did not answer when fetch fails', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
+  expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
 });
