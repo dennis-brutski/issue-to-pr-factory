@@ -326,3 +326,22 @@ test('a home network port already in use keeps the plain listener and says why',
   assert.equal(web.lanLink, null);
   assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
 });
+
+test('a home network certificate that cannot be used keeps the plain listener and says why', async (t) => {
+  const web = await startWeb({ port: 0, state: fresh, dist: tempDir('web-'), token,
+    lan: { host: LAN, cert: 'junk', key: 'junk' } });
+  t.after(() => web.close());
+  assert.equal(typeof web.lanError, 'string');
+  assert.notEqual(web.lanError, '');
+  assert.equal(web.lanUrl, null);
+  assert.equal(web.lanLink, null);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
+});
+
+test('a home network address this machine does not have keeps the plain listener and says why', async (t) => {
+  const web = await serveLan(t, { host: '192.0.2.1' }); // TEST-NET-1: on no machine
+  assert.match(web.lanError ?? '', /EADDRNOTAVAIL/);
+  assert.equal(web.lanUrl, null);
+  assert.equal(web.lanLink, null);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
+});
