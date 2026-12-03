@@ -22,8 +22,8 @@ import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
 import { startWeb } from './lib/web.mjs';
-import { lanAddress, newToken } from './lib/web-auth.mjs';
-import { certFor } from './lib/cert.mjs';
+import { newToken } from './lib/web-auth.mjs';
+import { homeNetwork } from './lib/cert.mjs';
 /** @import { Config } from './lib/settings.mjs' */
 
 const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { icon, tone } = look(msg); console.error(paint(`${icon} ${msg}`, tone, process.stderr)); };
@@ -64,22 +64,6 @@ const running = new Map();
 let stopping = false, wake = () => {};
 // After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
 const WRAP_UP_MS = 15_000;
-// With webHost set: the address and certificate for the cockpit's HTTPS listener in the home network,
-// or null after a warning, and the page stays on 127.0.0.1.
-const homeNetwork = () => {
-  if (!cfg.webHost) return null;
-  const host = lanAddress(networkInterfaces(), cfg.webHost);
-  if (host === null) {
-    log(`warning: cockpit not on the home network: ${cfg.webHost === 'lan'
-      ? 'no single private address on this machine; set webHost to one of its addresses'
-      : `no network interface has ${cfg.webHost}`}`);
-    return null;
-  }
-  try {
-    const { cert, key, fingerprint } = certFor(join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), host, Date.now());
-    return { lan: { host, cert, key }, fingerprint };
-  } catch (e) { log(`warning: cockpit not on the home network: ${e.message}`); return null; }
-};
 /** @type {(ms: number) => Promise<void>} */
 const sleep = (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); wake = () => { clearTimeout(t); resolve(); }; });
 
@@ -120,8 +104,11 @@ try {
   log(`factory started for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`);
   if (cfg.webPort !== null) {
     try {
-      const home = homeNetwork();
-      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan });
+      // With webHost set, the page also goes over HTTPS in the home network; without an address or certificate
+      // there, a warning, and it stays on 127.0.0.1.
+      const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
+      if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
+      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { X509Certificate, createPublicKey } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { certFor, selfSigned } from '../lib/cert.mjs';
+import { certFor, homeNetwork, selfSigned } from '../lib/cert.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -107,4 +107,49 @@ test('the certificate PEM has base64 lines of 64 characters, the last one shorte
   assert.ok(lines.length > 1);
   for (const line of lines.slice(0, -1)) assert.equal(line.length, 64);
   assert.ok(lines.at(-1).length > 0 && lines.at(-1).length <= 64);
+});
+
+const nic = (address, internal = false) => ({ address, family: 'IPv4', internal });
+const interfaces = { lo: [nic('127.0.0.1', true)], eth0: [nic('192.168.1.20')], wan: [nic('8.8.8.8')] };
+
+test('homeNetwork with lan gives the one private address and its certificate from the folder', () => {
+  const dir = tempDir('cert-');
+  const got = homeNetwork('lan', { interfaces, dir, now });
+  assert.equal(got.error, null);
+  assert.equal(got.lan?.host, '192.168.1.20');
+  assert.equal(got.lan?.cert, readFileSync(join(dir, 'cert.pem'), 'utf8'));
+  assert.equal(got.lan?.key, readFileSync(join(dir, 'key.pem'), 'utf8'));
+  assert.equal(got.fingerprint, new X509Certificate(got.lan?.cert ?? '').fingerprint256);
+  assert.equal(new X509Certificate(got.lan?.cert ?? '').checkIP('192.168.1.20'), '192.168.1.20');
+});
+
+test('homeNetwork with an address an interface has gives that address', () => {
+  const got = homeNetwork('192.168.1.20', { interfaces, dir: tempDir('cert-'), now });
+  assert.equal(got.error, null);
+  assert.equal(got.lan?.host, '192.168.1.20');
+});
+
+test('homeNetwork with lan and no single private address says why', () => {
+  const two = { ...interfaces, wlan0: [nic('10.0.0.5')] };
+  const dir = join(tempDir('cert-'), 'cockpit');
+  assert.deepEqual(homeNetwork('lan', { interfaces: two, dir, now }), {
+    lan: null, fingerprint: null,
+    error: 'no single private address on this machine; set webHost to one of its addresses',
+  });
+  assert.throws(() => statSync(dir), /ENOENT/);
+});
+
+test('homeNetwork with an address no interface has says so', () => {
+  assert.deepEqual(homeNetwork('10.0.0.9', { interfaces, dir: tempDir('cert-'), now }), {
+    lan: null, fingerprint: null, error: 'no network interface has 10.0.0.9',
+  });
+});
+
+test('homeNetwork says why when the certificate cannot be written', () => {
+  const file = join(tempDir('cert-'), 'a-file');
+  writeFileSync(file, '');
+  const got = homeNetwork('lan', { interfaces, dir: join(file, 'cockpit'), now });
+  assert.equal(got.lan, null);
+  assert.equal(got.fingerprint, null);
+  assert.match(got.error ?? '', /ENOTDIR/);
 });
