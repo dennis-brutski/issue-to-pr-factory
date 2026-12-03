@@ -1,6 +1,6 @@
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
@@ -2736,6 +2736,7 @@ describe('last stop reason', () => {
     const d = factory({ agent: [gate(90), work(), review(), work(), review()], checks: red });
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
     d.agentCalls.length = 0;
+    rmSync(join(d.root, 'logs', 'issue-1', 'gate-pass.json')); // the retry runs a gate again, so its prompt can be read
     d.o.agent = [gate(90), work(), review()]; d.o.checks = null;
     assert.equal((await runItem(d.seen(issue), 'implement', d.deps, 4201)).outcome, 'done');
     const implement = d.prompt('implement');
@@ -2847,6 +2848,57 @@ describe('last stop reason', () => {
   });
 });
 
+// A passing gate is kept in the issue's log folder; the next run on the unchanged issue uses it instead of a gate session.
+describe('a saved passing gate', () => {
+  // fakes() with a real log folder.
+  const withLogs = (o) => {
+    const d = fakes(o), root = tempDir('factory-gate-pass-');
+    d.deps.ws = { ...d.deps.ws, paths: (n) => ({ ...fakeWorkspace().paths(n), logs: join(root, 'logs', `issue-${n}`) }) };
+    d.file = join(root, 'logs', 'issue-1', 'gate-pass.json');
+    return d;
+  };
+  const saved = { confidence: 90, questions: [], difficulty: 'simple', files: ['src/state.js'] };
+
+  test('a passing gate is saved with its key, time and whole answer', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    const kept = JSON.parse(readFileSync(d.file, 'utf8'));
+    assert.equal(kept.key, gateKey(issue, d.deps.cfg));
+    assert.ok(!Number.isNaN(Date.parse(kept.at)));
+    assert.deepEqual(kept.gate, saved);
+  });
+
+  test('the next run on the unchanged issue runs no gate session and logs the reuse', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    await runItem(issue, 'implement', d.deps, 4201);
+    const lines = [];
+    d.deps.log = (l) => lines.push(l);
+    d.agentCalls.length = 0;
+    d.deps.runAgent = async (a) => { d.agentCalls.push(a); return [work(), review()][d.agentCalls.length - 1]; };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.agentCalls.map((a) => a.session), ['implement', 'review']);
+    assert.ok(lines.some((l) => /^#1 gate · reused the passing gate from \d\d:\d\d$/.test(l)), lines.join('\n'));
+  });
+
+  test('a raised threshold stops the run on the saved answer and forgets it', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    await runItem(issue, 'implement', d.deps, 4201);
+    d.deps.cfg = { ...d.deps.cfg, confidenceThreshold: 95 };
+    d.agentCalls.length = 0;
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.equal(d.agentCalls.length, 0);
+    assert.ok(!existsSync(d.file));
+  });
+
+  test('an unreadable file counts as none: the gate runs', async () => {
+    const d = withLogs({ agent: [gate(90), work(), review()] });
+    mkdirSync(join(d.file, '..'), { recursive: true });
+    writeFileSync(d.file, '{ not json');
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.equal(d.agentCalls[0].session, 'gate');
+  });
+});
+
 // The stop reason must survive the base merge at the start of a run: that merge moves HEAD to a newer commit.
 describe('last stop after a base merge', () => {
   const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z', T3 = '2026-11-01T12:00:00Z';
@@ -2885,7 +2937,7 @@ describe('last stop after a base merge', () => {
     };
     assert.equal((await runItem(issue, 'implement', deps, 4201)).outcome, 'parked');
     calls.length = 0;
-    agent = [ok({ confidence: 90, questions: [] }), ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] })];
+    agent = [ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] })]; // the issue is unchanged: the passing gate is reused
     checks = { ok: true, failed: null, output: '' };
     assert.equal((await runItem({ ...issue, comments: posted }, 'implement', deps, 4201)).outcome, 'done');
     const implement = calls.find((a) => a.logFile.endsWith('-implement.json')).prompt;
