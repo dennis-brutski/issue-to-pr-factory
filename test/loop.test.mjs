@@ -10,7 +10,7 @@ import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
 import { tempDir } from './fakes/tmp.mjs';
-import { reportMerged } from '../lib/loop.mjs';
+import { reportMerged, clearClosedStops } from '../lib/loop.mjs';
 import { autoMergedOnPull, pullRequest } from '../lib/comments.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
@@ -859,5 +859,67 @@ describe('reportMerged', () => {
     await reportMerged(d.deps);
     assert.deepEqual(d.comments.map((x) => x.split(':')[0]), ['13']);
     assert.ok(d.logs.includes('#2 could not say it merged: GitHub is down'), d.logs.join('\n'));
+  });
+});
+
+describe('clearClosedStops', () => {
+  function withClosed(numbers) {
+    const d = fakes();
+    d.deps.gh.closedWithLabel = async (c, label) => { d.listed = label; return numbers; };
+    return d;
+  }
+
+  test('closed items with agent:needs-human lose the label, each with a log line', async () => {
+    const d = withClosed([7, 5]);
+    await clearClosedStops(d.deps, new Map());
+    assert.equal(d.listed, 'agent:needs-human');
+    assert.deepEqual(d.labelsRemoved, ['7:agent:needs-human', '5:agent:needs-human']);
+    assert.ok(d.logs.includes('#7 closed; agent:needs-human removed'), d.logs.join('\n'));
+    assert.ok(d.logs.includes('#5 closed; agent:needs-human removed'), d.logs.join('\n'));
+  });
+  test('no closed items: no label is removed', async () => {
+    const d = withClosed([]);
+    await clearClosedStops(d.deps, new Map());
+    assert.deepEqual(d.labelsRemoved, []);
+    assert.deepEqual(d.logs, []);
+  });
+  test('a failed list is logged once and the poll goes on', async () => {
+    const d = fakes();
+    d.deps.gh.closedWithLabel = async () => { throw new Error('GitHub is down'); };
+    await clearClosedStops(d.deps, new Map());
+    assert.deepEqual(d.logs, ['could not list closed items with agent:needs-human: GitHub is down']);
+  });
+  test('a failed removal is logged and the other item still loses the label', async () => {
+    const d = withClosed([7, 5]);
+    const remove = d.deps.gh.removeLabel;
+    d.deps.gh.removeLabel = async (c, n, l) => { if (n === 7) throw new Error('GitHub is down'); await remove(c, n, l); };
+    await clearClosedStops(d.deps, new Map());
+    assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
+    assert.ok(d.logs.includes('#7 could not remove agent:needs-human: GitHub is down'), d.logs.join('\n'));
+    assert.ok(d.logs.includes('#5 closed; agent:needs-human removed'), d.logs.join('\n'));
+  });
+  test('an item the factory is running is left alone', async () => {
+    const d = withClosed([7, 5]);
+    await clearClosedStops(d.deps, new Map([[7, Promise.resolve()]]));
+    assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
+  });
+  test('a pull request the factory is running, kept under its issue number, is left alone', async () => {
+    /** @type {(v?: unknown) => void} */
+    let release = () => {};
+    const review = {
+      ...pr(12, 4), headRepo: scorePad.repo,
+      comments: [{ author: 'dennis-brutski', body: 'is this right?', at: '2026-11-02T10:00:00Z' }],
+    };
+    const d = fakes({ candidates: [review], hold: new Promise((r) => { release = r; }) });
+    d.deps.cfg = { ...config, ...scorePad };
+    d.deps.gh.listPullRequests = async () => [];
+    d.deps.gh.closedWithLabel = async () => [12, 5];
+    const running = new Map();
+    assert.deepEqual(await tick(d.deps, running), [12]);
+    assert.ok(running.has(4), 'tick keeps the run under its issue number');
+    await clearClosedStops(d.deps, running);
+    release();
+    await Promise.all(running.values());
+    assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
   });
 });

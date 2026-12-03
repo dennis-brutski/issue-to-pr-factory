@@ -114,6 +114,10 @@ try {
     out = s.items.flatMap((i) => i.comments.filter((c) => !c.path).map((c) => JSON.stringify({ author: c.author, body: c.body, at: c.at, on: i.number }))).join('\n');
   } else if (pos[0] === 'api' && !opt.method && opt.paginate && opt.jq === OPEN_ISSUES_JQ && /^repos\/[^/]+\/[^/]+\/issues\?state=open&per_page=100$/.test(pos[1])) {
     out = s.items.filter((i) => i.kind === 'issue' && i.state === 'OPEN').map((i) => i.number).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.jq === '.[].number' && apiPath(/^repos\/[^/]+\/[^/]+\/issues\?state=closed&labels=([^&]+)&per_page=(\d+)$/)) {
+    // Closed issues and pull requests (merged ones too) with the label: the first page, newest first.
+    const l = decodeURIComponent(m[1]);
+    out = s.items.filter((i) => i.state !== 'OPEN' && i.labels.includes(l)).sort((a, b) => b.number - a.number).slice(0, Number(m[2])).map((i) => i.number).join('\n');
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
     // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
     const limit = Number(argv[argv.indexOf('--limit') + 1]);

@@ -396,3 +396,24 @@ describe('merged pull requests', () => {
     ]);
   });
 });
+
+// The poll takes agent:needs-human off closed issues and pull requests; checked against the real adapter.
+describe('closed items with a label', () => {
+  beforeEach(() => {
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    const it = (number, kind, state, labels) => ({ number, kind, title: 't', body: '', author: 'dennis-brutski', state, labels, labelEvents: [], comments: [] });
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 7, calls: [],
+      items: [it(1, 'issue', 'CLOSED', ['agent:needs-human']), it(2, 'issue', 'OPEN', ['agent:needs-human']), it(3, 'pr', 'MERGED', ['agent:needs-human', 'bug']),
+        it(4, 'pr', 'CLOSED', ['agent:needs-human']), it(5, 'issue', 'CLOSED', ['bug']), it(6, 'pr', 'OPEN', ['agent:needs-human'])] }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test('closedWithLabel returns the closed issues and pull requests with the label, newest first, in one read of the first page', async () => {
+    assert.deepEqual(await gh.closedWithLabel(cfg, 'agent:needs-human'), [4, 3, 1]);
+    const { calls } = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(calls, [['api', 'repos/dennis-brutski/demo/issues?state=closed&labels=agent%3Aneeds-human&per_page=20', '--jq', '.[].number']]);
+  });
+  test('closedWithLabel returns an empty list when nothing closed has the label', async () =>
+    assert.deepEqual(await gh.closedWithLabel(cfg, 'agent:in-progress'), []));
+});
