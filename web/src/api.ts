@@ -81,6 +81,15 @@ export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false
   return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
 }
 
+/**
+ * The Stats page's numbers over the last `days` days, today included. Never throws.
+ * @param days the period
+ * @returns the stats, or the status and the server's error (status 0 when the factory could not be reached)
+ */
+export function stats(days: 7 | 30 | 90): Promise<Answer<'GET /api/stats'>> {
+  return send<'GET /api/stats'>(`/api/stats?days=${days}`, { method: 'GET' });
+}
+
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
   let res: Response;
   try {
