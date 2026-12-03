@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { runsOf, outcomeOf, stageOf, waitsOf, historyList } from '../lib/history.mjs';
+import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath } from '../lib/sessions.mjs';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, reasons, usageLimitWait } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
@@ -172,5 +172,23 @@ describe('historyList', () => {
 
   test('no logs folder is no runs', () => {
     assert.deepEqual(historyList(join(tempDir('history-none-'), 'logs')), []);
+  });
+});
+
+describe('issueComments', () => {
+  const c = (on, body, author = OWNER) => ({ author, body, at: iso(H), on });
+
+  test("the issue's comments and those on its factory pull request, found by the pull request comment", () => {
+    const all = [c(7, 'start'), c(7, pullRequest('https://github.com/me/web/pull/12')), c(12, rework('Done.')), c(13, 'other'), c(8, 'other')];
+    const r = issueComments(all, 7, OWNER);
+    assert.deepEqual(r.pullRequest, { number: 12, url: 'https://github.com/me/web/pull/12' });
+    assert.deepEqual(r.comments.map((x) => [x.on, x.body.slice(0, 5)]), [[7, 'start'], [7, '🏭 Pu'], [12, '🏭 **']]);
+  });
+
+  test('without a pull request comment by the owner only the issue counts', () => {
+    const all = [c(7, pullRequest('https://github.com/me/web/pull/12'), 'mallory'), c(12, rework('Done.'))];
+    const r = issueComments(all, 7, OWNER);
+    assert.equal(r.pullRequest, null);
+    assert.deepEqual(r.comments.map((x) => x.on), [7]);
   });
 });
