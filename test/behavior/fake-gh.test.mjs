@@ -417,3 +417,37 @@ describe('closed items with a label', () => {
   test('closedWithLabel returns an empty list when nothing closed has the label', async () =>
     assert.deepEqual(await gh.closedWithLabel(cfg, 'agent:in-progress'), []));
 });
+
+// The history's owner waits: the needs-human label events of every item; checked against the real adapter.
+describe('label events', () => {
+  beforeEach(() => {
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    const it = (number, kind, labels, labelEvents) => ({ number, kind, title: 't', body: '', author: 'dennis-brutski', state: 'OPEN', labels, labelEvents, comments: [] });
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 4, calls: [],
+      items: [
+        it(1, 'issue', ['agent:implement'], [{ label: 'agent:implement', actor: 'dennis-brutski', at: T }]),
+        it(2, 'issue', ['agent:needs-human'], [{ label: 'agent:needs-human', actor: 'dennis-brutski', at: '2026-11-01T11:00:00Z' }]),
+        it(3, 'pr', [], []),
+      ] }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test('listLabelEvents returns when needs-human was added and removed on each item, and no other label', async () => {
+    await gh.addLabel(cfg, 3, 'agent:needs-human');
+    await gh.removeLabel(cfg, 2, 'agent:needs-human');
+    await gh.removeLabel(cfg, 1, 'agent:implement');
+    const events = await gh.listLabelEvents(cfg);
+    assert.deepEqual(events.map((e) => [e.issue, e.event]).sort(), [[2, 'labeled'], [2, 'unlabeled'], [3, 'labeled']]);
+    assert.equal(events.find((e) => e.issue === 2 && e.event === 'labeled').at, '2026-11-01T11:00:00Z');
+    for (const e of events) assert.ok(!Number.isNaN(Date.parse(e.at)));
+  });
+
+  test('listLabelEvents only reads, all pages', async () => {
+    const before = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).items;
+    await gh.listLabelEvents(cfg);
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(s.items, before);
+    assert.deepEqual(s.calls.map((c) => c.slice(0, 3)), [['api', '--paginate', 'repos/dennis-brutski/demo/issues/events?per_page=100']]);
+  });
+});

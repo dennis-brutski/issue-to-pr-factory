@@ -6,6 +6,11 @@ import { stopped, reasons } from '../lib/comments.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
 import { BUILT_IN_FILES, BUILT_IN_DIRS } from '../lib/brakes.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { logPath } from '../lib/sessions.mjs';
+import { pullRequest, rework } from '../lib/comments.mjs';
+import { tempDir } from './fakes/tmp.mjs';
 
 /** The routes with a fake board whose stop answers `running`, and the log lines they write. */
 function setup(running) {
@@ -387,4 +392,112 @@ test('retry and approve answer 502 when gh cannot read the items, and change not
   assert.deepEqual(await routes['POST /api/issues/:n/approve']({ params: { n: 9 }, body: { stage: 'implement' }, query }),
     { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
   assert.deepEqual(lines, []);
+});
+
+/**
+ * The history routes over a log folder with three runs: #7 implement (pull request #12) and review (pushed on #12),
+ * #9 explore from older logs (stopped). A clock the test moves, and how often each gh list was read.
+ */
+function historySetup({ fail = null } = {}) {
+  const runDir = tempDir('cockpit-history-');
+  const cfg = { ...config, repo: 'me/web', runDir };
+  const H = Date.parse('2026-11-01T10:00:00Z'), iso = (ms) => new Date(ms).toISOString(), min = (m) => H + m * 60_000;
+  const result = (turns) => JSON.stringify({ type: 'result', num_turns: turns, total_cost_usd: 0.1 * turns, usage: { input_tokens: 10, output_tokens: 1 } });
+  const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  const step = (step, at, extra = {}) => `${JSON.stringify({ step, start: iso(at), ms: 1000, ok: true, ...extra })}\n`;
+  const logs7 = join(runDir, 'logs', 'issue-7'), logs9 = join(runDir, 'logs', 'issue-9');
+  put(logPath(logs7, 1, 'gate', min(1)), `${JSON.stringify({ type: 'result', num_turns: 2, structured_output: { confidence: 82 } })}\n--- stderr ---\n`);
+  put(logPath(logs7, 2, 'implement', min(2)), result(5));
+  put(logPath(logs7, 1, 'rework', min(61)), result(3));
+  put(join(logs7, 'steps.jsonl'), step('setup', min(0), { stage: 'implement' }) + step('checks', min(10)) + step('setup', min(60), { stage: 'review' }));
+  put(logPath(logs9, 1, 'explore', min(30)), result(4));
+  const pr = 'https://github.com/me/web/pull/12';
+  const comments = [
+    { author: cfg.owner, body: pullRequest(pr), at: iso(min(12)), on: 7 },
+    { author: cfg.owner, body: stopped('implement', reasons.draft(pr, '- package.json'), cfg.states.needsHuman), at: iso(min(13)), on: 7 },
+    { author: cfg.owner, body: 'please rename it', at: iso(min(40)), on: 12 },
+    { author: cfg.owner, body: rework('Renamed.'), at: iso(min(65)), on: 12 },
+    { author: cfg.owner, body: stopped('explore', reasons.noChanges(), cfg.states.needsHuman), at: iso(min(35)), on: 9 },
+  ];
+  const events = [
+    { issue: 7, event: 'labeled', at: iso(min(13)) }, { issue: 7, event: 'unlabeled', at: iso(min(50)) },
+    { issue: 12, event: 'labeled', at: iso(min(66)) }, { issue: 9, event: 'labeled', at: iso(min(35)) },
+  ];
+  const calls = { comments: 0, events: 0 };
+  let time = 1_000_000;
+  const gh = {
+    listAllIssueComments: async () => { calls.comments++; if (fail) throw new Error(fail); return comments; },
+    listLabelEvents: async () => { calls.events++; return events; },
+  };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
+  const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
+  const one = async (n) => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams() }));
+  return { list, one, calls, min, pr, later: (ms) => { time += ms; } };
+}
+
+test('the history route lists every run, newest first, with its stage and outcome, from one read of the comments', async () => {
+  const { list, calls, pr } = historySetup();
+  const r = await list();
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.runs.map((x) => [x.issue, x.index, x.stage, x.outcome, x.sessionCount, x.stepCount]), [
+    [7, 2, 'review', { kind: 'pushed' }, 1, 1],
+    [9, 1, 'explore', { kind: 'stopped', label: 'no changes', stage: 'explore' }, 1, 0],
+    [7, 1, 'implement', { kind: 'pull request', url: pr }, 2, 2],
+  ]);
+  assert.equal(r.body.runs[2].usage.turns, 7);
+  assert.ok(r.body.runs.every((x) => !('sessions' in x) && !('steps' in x)));
+  assert.deepEqual(calls, { comments: 1, events: 0 });
+});
+
+test('the history route filters by stage and by outcome, and refuses a value that is not one', async () => {
+  const { list } = historySetup();
+  const keys = (r) => r.body.runs.map((x) => [x.issue, x.index]);
+  assert.deepEqual(keys(await list('stage=review')), [[7, 2]]);
+  assert.deepEqual(keys(await list('outcome=stopped')), [[9, 1]]);
+  assert.deepEqual(keys(await list('stage=implement&outcome=pull+request')), [[7, 1]]);
+  assert.deepEqual(keys(await list('stage=merge')), []);
+  assert.deepEqual(await list('stage=deploy'), { status: 400, body: { error: 'the stage must be implement, explore, review or merge' } });
+  assert.deepEqual(await list('outcome=merged'), { status: 400, body: { error: 'the outcome must be pull request, stopped, write-up, pushed or unknown' } });
+});
+
+test('the history routes share one read of each gh list for 60 s', async () => {
+  const { list, one, calls, later } = historySetup();
+  await list();
+  await one(7);
+  later(59_000);
+  await list();
+  await one(9);
+  assert.deepEqual(calls, { comments: 1, events: 1 });
+  later(2_000);
+  await list();
+  await one(7);
+  assert.deepEqual(calls, { comments: 2, events: 2 });
+});
+
+test("one issue's history has its runs in full, with outcome, waits and its pull request", async () => {
+  const { one, min, pr } = historySetup();
+  const r = await one(7);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.issue, 7);
+  assert.deepEqual(r.body.pullRequest, { number: 12, url: pr });
+  const [first, second] = r.body.runs;
+  assert.deepEqual(first.sessions.map((s) => [s.name, s.seq, s.confidence]), [['gate', 1, 82], ['implement', 2, null]]);
+  assert.deepEqual(first.steps.map((s) => s.step), ['setup', 'checks']);
+  assert.deepEqual([first.stage, first.outcome, first.waits], ['implement', { kind: 'pull request', url: pr }, [{ from: min(13), to: min(50) }]]);
+  assert.deepEqual([second.stage, second.outcome, second.waits], ['review', { kind: 'pushed' }, [{ from: min(66), to: null }]]);
+});
+
+test('an issue with no logs is a 404', async () => {
+  const { one, calls } = historySetup();
+  assert.deepEqual(await one(8), { status: 404, body: { error: '#8 has no run logs' } });
+  assert.deepEqual(calls, { comments: 0, events: 0 });
+});
+
+test('the history routes answer 502 when gh fails, cut to 300 characters, and do not keep the failure', async () => {
+  const { list, one, calls } = historySetup({ fail: `gh failed: ${'x'.repeat(400)}` });
+  const r = await list();
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error.length, 300);
+  assert.equal((await one(7)).status, 502);
+  assert.equal(calls.comments, 2);
 });

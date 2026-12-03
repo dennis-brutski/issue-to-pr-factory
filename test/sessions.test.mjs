@@ -1,9 +1,10 @@
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { logPath, issueTotals, readSessions, readLog } from '../lib/sessions.mjs';
 import { tempDir } from './fakes/tmp.mjs';
+import { issueLog, issueLogs } from '../lib/sessions.mjs';
 
 const result = (extra = {}) => JSON.stringify({ type: 'result', num_turns: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 }, total_cost_usd: 0.25, permission_denials: [], terminal_reason: 'completed', ...extra });
 const write = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -45,4 +46,64 @@ test('no folder, or no readable log, has no totals', () => {
   mkdirSync(join(root, '1-1-gate.json'), { recursive: true }); // named like a log, but a folder
   assert.equal(issueTotals(root), null);
   assert.equal(readLog(join(root, 'missing.json')), null);
+});
+
+describe('issueLog', () => {
+  const gateResult = (confidence) => result({ structured_output: { confidence, scores: { clarity: 3 } } });
+  /** One issue's folder with two runs (seq 1, 2, then 1, 2, 3), an unreadable log and a steps.jsonl with one broken line. */
+  function folder() {
+    const dir = join(tempDir('issue-log-'), 'issue-7');
+    write(logPath(dir, 1, 'gate', 1000), `${gateResult(82)}\n--- stderr ---\n\n`);
+    write(logPath(dir, 2, 'implement', 2000), `${result({ num_turns: 10 })}\n--- stderr ---\n\n`);
+    write(logPath(dir, 1, 'rework', 5000), result());
+    mkdirSync(logPath(dir, 2, 'fix', 6000)); // named like a log, but cannot be read
+    write(logPath(dir, 3, 'review', 7000), 'killed before its result');
+    write(join(dir, 'steps.jsonl'), [
+      JSON.stringify({ step: 'setup', start: '2026-11-01T10:00:00.000Z', ms: 900, ok: true }),
+      '{"step": "checks", broken',
+      JSON.stringify({ step: 'setup', start: '2026-11-01T11:00:00.000Z', ms: 800, ok: false, stage: 'review' }),
+      '',
+    ].join('\n'));
+    return dir;
+  }
+
+  test('lists the sessions in time order with their number, usage and the gate confidence', () => {
+    const { sessions } = issueLog(folder());
+    assert.deepEqual(sessions.map((s) => [s.name, s.seq, s.at, s.confidence]),
+      [['gate', 1, 1000, 82], ['implement', 2, 2000, null], ['rework', 1, 5000, null], ['fix', 2, 6000, null], ['review', 3, 7000, null]]);
+    assert.deepEqual(sessions.map((s) => s.usage?.turns ?? null), [3, 10, 3, null, null]);
+  });
+
+  test('reads the steps and skips a broken line', () => {
+    assert.deepEqual(issueLog(folder()).steps, [
+      { step: 'setup', start: '2026-11-01T10:00:00.000Z', ms: 900, ok: true },
+      { step: 'setup', start: '2026-11-01T11:00:00.000Z', ms: 800, ok: false, stage: 'review' },
+    ]);
+  });
+
+  test('a gate without a confidence, or that did not finish, has none', () => {
+    const dir = join(tempDir('issue-log-gate-'), 'issue-8');
+    write(logPath(dir, 1, 'gate', 1000), result());
+    write(logPath(dir, 1, 'gate', 2000), 'crashed');
+    write(logPath(dir, 2, 'implement', 3000), result({ structured_output: { confidence: 90 } })); // not a gate
+    assert.deepEqual(issueLog(dir).sessions.map((s) => s.confidence), [null, null, null]);
+  });
+
+  test('a folder without steps.jsonl has no steps; no folder has no log', () => {
+    const dir = join(tempDir('issue-log-nosteps-'), 'issue-9');
+    write(logPath(dir, 1, 'explore', 1000), result());
+    assert.deepEqual(issueLog(dir).steps, []);
+    assert.equal(issueLog(join(dir, 'missing')), null);
+  });
+
+  test('issueLogs gives each issue folder of a logs folder with its log; null without a logs folder', () => {
+    const logs = join(tempDir('issue-logs-'), 'logs');
+    write(logPath(join(logs, 'issue-3'), 1, 'gate', 1000), result());
+    write(join(logs, 'issue-4', 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: '2026-11-01T10:00:00.000Z', ms: 1, ok: true })}\n`);
+    write(join(logs, 'notes.txt'), 'not an issue');
+    mkdirSync(join(logs, 'other'));
+    const all = issueLogs(logs).sort((a, b) => a.issue - b.issue);
+    assert.deepEqual(all.map((l) => [l.issue, l.log.sessions.length, l.log.steps.length]), [[3, 1, 0], [4, 0, 1]]);
+    assert.equal(issueLogs(join(logs, 'missing')), null);
+  });
 });

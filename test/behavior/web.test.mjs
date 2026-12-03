@@ -209,3 +209,32 @@ test('GET /api/items/<n>/setup-diff shows the protected change, and POST /api/it
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
+
+test('GET /api/history and /api/history/<n> show a past run with its sessions, stage, stop and the wait for the owner', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), output: { status: 'incomplete', summary: 'x', detail: 'not yet' } }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+
+    const list = await fetch(new URL('/api/history?stage=implement', link), { headers: { cookie } });
+    assert.equal(list.status, 200, await list.clone().text());
+    const { runs } = await list.json();
+    assert.deepEqual(runs.map((r) => [r.issue, r.index, r.stage, r.outcome.kind, r.sessionCount]), [[n, 1, 'implement', 'stopped', 2]]);
+
+    const one = await fetch(new URL(`/api/history/${n}`, link), { headers: { cookie } });
+    assert.equal(one.status, 200, await one.clone().text());
+    const [run] = (await one.json()).runs;
+    assert.deepEqual(run.sessions.map((s) => [s.name, s.seq, s.confidence]), [['gate', 1, 90], ['implement', 2, null]]);
+    assert.deepEqual(run.steps.map((s) => [s.step, s.stage]), [['setup', 'implement']]);
+    assert.equal(run.outcome.label, 'agent could not finish');
+    assert.equal(run.waits.length, 1);
+    assert.equal(run.waits[0].to, null);
+    assert.equal((await fetch(new URL(`/api/history/${n + 100}`, link), { headers: { cookie } })).status, 404);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});

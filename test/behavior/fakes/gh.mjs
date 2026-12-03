@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { acquireLock } from './lock.mjs';
 import { PULLS_JQ, COMMENTS_JQ } from '../../../lib/github.mjs';
 import { OPEN_ISSUES_JQ } from '../../../lib/github.mjs';
+import { labelEventsJq } from '../../../lib/github.mjs';
 
 const argv = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
@@ -24,6 +25,8 @@ for (let i = 0; i < argv.length; i++) {
 }
 const field = (k) => fields.filter((f) => f.startsWith(`${k}=`)).map((f) => f.slice(k.length + 1));
 const stdin = () => readFileSync(0, 'utf8');
+// The label whose events --jq asks for, when it is exactly what listLabelEvents sends; null for any other jq.
+const eventsLabel = () => { const q = /\.label\.name == ("(?:[^"\\]|\\.)*")\)/.exec(opt.jq ?? ''); return q && opt.jq === labelEventsJq(JSON.parse(q[1])) ? JSON.parse(q[1]) : null; };
 const now = () => new Date().toISOString();
 
 // One writer at a time: the factory runs gh from parallel item runs.
@@ -92,6 +95,7 @@ try {
       if (s.removeLabelError) die(s.removeLabelError); // GitHub refuses, not with a 404
       if (!i.labels.includes(l)) die('gh: Label does not exist (HTTP 404)');
       i.labels = i.labels.filter((x) => x !== l);
+      i.labelRemovals = [...(i.labelRemovals ?? []), { label: l, actor: s.login, at: now() }]; // for listLabelEvents
     } else unsupported();
   } else if (pos[0] === 'api' && opt.method === 'POST' && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/)) {
     item(m[1]).comments.push({ author: s.login, body: stdin(), at: now() });
@@ -118,6 +122,13 @@ try {
     // Closed issues and pull requests (merged ones too) with the label: the first page, newest first.
     const l = decodeURIComponent(m[1]);
     out = s.items.filter((i) => i.state !== 'OPEN' && i.labels.includes(l)).sort((a, b) => b.number - a.number).slice(0, Number(m[2])).map((i) => i.number).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.paginate && /^repos\/[^/]+\/[^/]+\/issues\/events\?per_page=100$/.test(pos[1]) && eventsLabel() !== null) {
+    // The repo's issue events of one label: each add from labelEvents, each removal from labelRemovals, oldest first.
+    const label = eventsLabel();
+    out = s.items.flatMap((i) => [
+      ...i.labelEvents.filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'labeled', at: e.at })),
+      ...(i.labelRemovals ?? []).filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'unlabeled', at: e.at })),
+    ]).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => JSON.stringify(e)).join('\n');
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
     // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
     const limit = Number(argv[argv.indexOf('--limit') + 1]);

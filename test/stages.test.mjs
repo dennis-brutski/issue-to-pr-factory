@@ -731,8 +731,9 @@ describe('step times', () => {
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
     const steps = lines(root);
     assert.deepEqual(steps.map((s) => [s.step, s.ok]), [['setup', true], ['checks', true]]);
+    assert.equal(steps[0].stage, 'implement'); // the setup step names the run's stage, for the history
     for (const s of steps) {
-      assert.deepEqual(Object.keys(s), ['step', 'start', 'ms', 'ok']);
+      assert.deepEqual(Object.keys(s), ['step', 'start', 'ms', 'ok', ...(s.step === 'setup' ? ['stage'] : [])]);
       assert.ok(Number.isInteger(s.ms) && s.ms >= 0);
       assert.ok(!Number.isNaN(Date.parse(s.start)));
     }
