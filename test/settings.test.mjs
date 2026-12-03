@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../config.mjs';
-import { loadSettings, cloneUrl, parseFactoryArgs, targetNames, repoOfRemote, forEachTarget } from '../lib/settings.mjs';
+import { loadSettings, readSettings, checkSettings, sourcesOf, EDITABLE, DEFAULTS, cloneUrl, parseFactoryArgs, targetNames, repoOfRemote, forEachTarget } from '../lib/settings.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const tmp = () => tempDir('factory-settings-');
@@ -139,6 +139,116 @@ test('without an owner in local.mjs or the target the factory does not start', a
   await assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, null) }), /owner is not set.*local\.mjs/);
   const cfg = await loadSettings('one', { factoryRoot: root({ one: target({ owner: 'sam' }) }, null) });
   assert.deepEqual([cfg.owner, cfg.ownerName], ['sam', config.ownerName]);
+});
+
+describe('local.web.json: the settings changed on the cockpit page', () => {
+  const page = (r, fields) => writeFileSync(join(r, 'local.web.json'), typeof fields === 'string' ? fields : JSON.stringify(fields));
+  test('it is the last layer: over local.mjs and the target', async () => {
+    const r = root({ one: target({ pollSec: 120, maxParallel: 1 }) }, "export default { owner: 'alex', pollSec: 60 };\n");
+    page(r, { pollSec: 30, turns: { implement: 99 } });
+    const cfg = await loadSettings('one', { factoryRoot: r });
+    assert.deepEqual([cfg.pollSec, cfg.maxParallel, cfg.turns], [30, 1, { implement: 99 }]);
+  });
+  test('without the file nothing changes', async () => {
+    const { cfg, layers } = await readSettings('one', { factoryRoot: root({ one: target() }) });
+    assert.equal(cfg.pollSec, config.pollSec);
+    assert.deepEqual(layers.page, {});
+  });
+  test('readSettings also gives the settings without the page layer, and each layer', async () => {
+    const r = root({ one: target({ pollSec: 120 }) });
+    page(r, { pollSec: 30 });
+    const { cfg, file, layers } = await readSettings('one', { factoryRoot: r });
+    assert.deepEqual([cfg.pollSec, file.pollSec], [30, 120]);
+    assert.equal(file.runDir, cfg.runDir);
+    assert.deepEqual(layers.page, { pollSec: 30 });
+    assert.equal(layers.target.pollSec, 120);
+    assert.equal(layers.local.owner, 'alex');
+    assert.equal(layers.config, config);
+    assert.equal(layers.default, DEFAULTS);
+  });
+  test('a broken file is a plain error', async () => {
+    const r = root({ one: target() });
+    page(r, '{"pollSec": 3');
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /^Error: local\.web\.json is not valid JSON: /);
+  });
+  test('a file that is not an object is refused', async () => {
+    const r = root({ one: target() });
+    page(r, '[1]');
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /local\.web\.json is not valid JSON: it must hold one object/);
+  });
+  test('a key that is not editable is refused, naming the ones that are', async () => {
+    for (const key of ['setup', 'owner', 'autoMerge', 'webHost']) {
+      const r = root({ one: target() });
+      page(r, { pollSec: 30, [key]: 'x' });
+      await assert.rejects(loadSettings('one', { factoryRoot: r }), new RegExp(`^Error: local\\.web\\.json may only set: pollSec, maxParallel, maxParallelChecks, model,.*confidenceThreshold \\(not ${key}\\)$`), key);
+    }
+  });
+  test('a value of the wrong type is refused, naming the file', async () => {
+    const r = root({ one: target() });
+    page(r, { pollSec: 'soon' });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /local\.web\.json: pollSec must be a number above 0/);
+  });
+  test('pageDir: the file is read from there, not from the factory folder', async () => {
+    const r = root({ one: target({ pollSec: 120 }) });
+    page(r, { pollSec: 300 });
+    const own = tmp();
+    assert.equal((await loadSettings('one', { factoryRoot: r, pageDir: own })).pollSec, 120);
+    page(own, { pollSec: 30 });
+    const { cfg, layers } = await readSettings('one', { factoryRoot: r, pageDir: own });
+    assert.deepEqual([cfg.pollSec, layers.page], [30, { pollSec: 30 }]);
+  });
+  test('the startup checks see the page values', async () => {
+    const r = root({ one: target() });
+    page(r, { sessionIdleMin: 10 });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /sessionIdleMin \(10\) must be above commandMaxMin \(20\)/);
+  });
+});
+
+describe('EDITABLE', () => {
+  test('holds the operating settings; only maxParallelChecks waits for a restart', () => {
+    assert.deepEqual(Object.keys(EDITABLE), ['pollSec', 'maxParallel', 'maxParallelChecks', 'model', 'gateModel', 'simpleModel', 'turns',
+      'sessionIdleMin', 'sessionTimeoutMin', 'checkTimeoutMin', 'maxBudgetUsd', 'confidenceThreshold']);
+    assert.deepEqual(Object.keys(EDITABLE).filter((k) => !EDITABLE[k].live), ['maxParallelChecks']);
+  });
+  test('each check takes the shared default and refuses the wrong type', () => {
+    for (const [key, { check }] of Object.entries(EDITABLE)) {
+      assert.equal(check(Object.hasOwn(config, key) ? config[key] : DEFAULTS[key]), null, key);
+      assert.equal(typeof check('x'.repeat(key.endsWith('odel') ? 0 : 1)), 'string', key);
+      assert.equal(check({}) === null, key === 'turns', key); // an empty turns map leaves every type at maxTurns
+    }
+  });
+  test('the checks say what is allowed', () => {
+    assert.equal(EDITABLE.maxParallel.check(1.5), 'maxParallel must be a whole number of at least 1');
+    assert.equal(EDITABLE.confidenceThreshold.check(101), 'confidenceThreshold must be a whole number from 0 to 100');
+    assert.equal(EDITABLE.maxBudgetUsd.check(null), null);
+    assert.equal(EDITABLE.maxBudgetUsd.check(0), 'maxBudgetUsd must be null or a number above 0');
+    assert.equal(EDITABLE.turns.check({ implement: 0 }), 'turns must map session types to whole numbers of at least 1');
+    assert.equal(EDITABLE.turns.check([1]), 'turns must map session types to whole numbers of at least 1');
+    assert.equal(EDITABLE.model.check(' '), 'model must be a model name');
+  });
+});
+
+describe('sourcesOf', () => {
+  test('each key comes from the last layer that sets it', () => {
+    const layers = { default: { webPort: null, maxParallelChecks: 1 }, config: { pollSec: 300, maxParallel: 2, model: 'opus', turns: {} },
+      local: { maxParallel: 3, model: 'sonnet' }, target: { model: 'haiku', repo: 'a/b' }, page: { turns: { gate: 1 } } };
+    assert.deepEqual(sourcesOf(layers), { webPort: 'default', maxParallelChecks: 'default', pollSec: 'config', maxParallel: 'local',
+      model: 'target', turns: 'page', repo: 'target' });
+  });
+  test('a key a layer sets to undefined still counts as set there', () => {
+    assert.deepEqual(sourcesOf({ default: {}, config: { a: 1 }, local: {}, target: { a: undefined }, page: {} }), { a: 'target' });
+  });
+});
+
+describe('checkSettings', () => {
+  const ok = { maxParallelChecks: 1, sessionIdleMin: 25, commandMaxMin: 20, target: 'one' };
+  test('takes good settings', () => assert.doesNotThrow(() => checkSettings(ok)));
+  test('gives the same messages loadSettings gave', () => {
+    assert.throws(() => checkSettings({ ...ok, maxParallelChecks: 0 }), /^Error: maxParallelChecks must be a whole number of at least 1, not 0$/);
+    assert.throws(() => checkSettings({ ...ok, maxParallelChecks: undefined }), /maxParallelChecks must be a whole number of at least 1, not undefined/);
+    assert.throws(() => checkSettings({ ...ok, sessionIdleMin: 20 }),
+      /^Error: sessionIdleMin \(20\) must be above commandMaxMin \(20\): a command that runs prints no new step, so the session would be stopped as stuck\. Raise sessionIdleMin in targets\/one\.mjs$/);
+  });
 });
 
 test('skillsDir is set only when <factory>/skills exists', async () => {

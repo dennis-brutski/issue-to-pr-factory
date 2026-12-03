@@ -238,3 +238,23 @@ test('GET /api/history and /api/history/<n> show a past run with its sessions, s
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
+
+test('GET /api/settings and /api/access answer from the running factory: its settings without secrets, and its address', async () => {
+  const w = await world({ settings: { webPort: 0, pollSec: 3600, env: { SOME_TOKEN: 'hidden-value' } } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+    const res = await fetch(new URL('/api/settings', link), { headers: { cookie } });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.doesNotMatch(text, /hidden-value/);
+    const { settings } = JSON.parse(text);
+    assert.deepEqual(settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 3600, source: 'target', editable: true, live: true });
+    assert.equal(settings.find((s) => s.key === 'env').value.SOME_TOKEN, '…');
+    const access = await fetch(new URL('/api/access', link), { headers: { cookie } });
+    assert.deepEqual(await access.json(), { local: new URL(link).origin, home: null, homeLink: null, fingerprint: null });
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});

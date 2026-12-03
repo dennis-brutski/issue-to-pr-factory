@@ -98,6 +98,8 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const runDir = join(dir, 'run');
   // The factory's Claude login folder: empty, so behaviour tests never use the real login or reach the network.
   const claudeConfig = join(dir, 'claude-config'); mkdirSync(claudeConfig);
+  // The folder of the cockpit page's local.web.json: empty, so the developer's own page settings never go over the target.
+  const pageDir = join(dir, 'page'); mkdirSync(pageDir);
   writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: SETUP, checks: [['node', ['--test']]], env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, ...settings })};\n`);
 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
@@ -121,7 +123,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
 
   const w = {
     dir, origin, runDir, settingsFile,
-    claudeConfig,
+    claudeConfig, pageDir,
     issue({ title = 'Change a', body = 'Do it.', labels = [], by = OWNER, author = OWNER } = {}) {
       let n;
       change((s) => {
@@ -164,7 +166,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       if (running.size === 0) for (const lock of [`${ghState}.lock`, `${script}.lock`]) clearStaleLock(lock);
       const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig, ...(home && homeEnv(home, env)) },
+          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, ...(home && homeEnv(home, env)) },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';
