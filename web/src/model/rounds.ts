@@ -1,0 +1,87 @@
+// A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
+import type { Run, RunStep } from '../types';
+
+export type ShownStep = {
+  name: string;
+  kind: 'agent' | 'factory';
+  status: 'done' | 'failed' | 'running' | 'next';
+  startedAt: number | null;
+  seconds: number | null;
+};
+
+export type Round = { steps: ShownStep[]; loop: string | null };
+
+const AGENT = 'agent';
+const FACTORY = 'factory';
+
+/** Each stage's usual steps. Steps that happen only sometimes (fix, merge on a conflict, auto-merge) are left out. */
+const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
+  implement: [
+    ['setup', FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
+    ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY], ['pull request', FACTORY],
+  ],
+  review: [['setup', FACTORY], ['rework', AGENT], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
+  merge: [['setup', FACTORY], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
+  explore: [['setup', FACTORY], ['explore', AGENT]],
+};
+
+/** A factory step counts by its first word: "checks and held-out checks" is `checks`. */
+const key = (name: string, kind: ShownStep['kind']): string => (kind === FACTORY ? name.split(' ')[0] : name);
+
+/** Seconds from one `Date.now()` time to another; never negative. */
+const secondsBetween = (from: number, to: number): number => Math.max(0, (to - from) / 1000);
+
+/** The steps still to come after the last real step, or the whole order when there is none. */
+function nextSteps(stage: string, last: RunStep | undefined): ShownStep[] {
+  const order = ORDERS[stage] ?? [];
+  let from = 0;
+  if (last) {
+    const k = key(last.name, last.kind);
+    const at = order.findLastIndex(([name, kind]) => key(name, kind) === k);
+    if (at < 0) return [];
+    from = at + 1;
+  }
+  return order.slice(from).map(([name, kind]) => ({ name, kind, status: 'next', startedAt: null, seconds: null }));
+}
+
+/**
+ * A run's steps in rounds. A new round starts after a failed step, and when an agent session already in the round
+ * starts again. A running run ends with the steps of its stage still to come (`next`); there are none when its last
+ * step is not in the stage's usual order.
+ *
+ * @param {Run} run
+ * @param {number} now `Date.now()`, for the time of a running run's last step.
+ * @returns {Round[]} empty for an ended run with no steps.
+ */
+export function rounds(run: Run, now: number): Round[] {
+  const running = run.status === 'running';
+  const result: Round[] = [];
+  let round: Round | null = null;
+  run.steps.forEach((step, i) => {
+    const isLast = i === run.steps.length - 1;
+    const end = isLast ? (running ? now : run.endedAt) : run.steps[i + 1].at;
+    const prev = run.steps[i - 1];
+    let loop: string | null = null;
+    if (prev?.failed) loop = 'checks failed → back to the agent';
+    else if (step.kind === AGENT && round?.steps.some((s) => s.kind === AGENT && s.name === step.name)) {
+      loop = `another ${step.name} round`;
+    }
+    if (!round || loop) {
+      round = { steps: [], loop };
+      result.push(round);
+    }
+    round.steps.push({
+      name: step.name,
+      kind: step.kind,
+      status: step.failed ? 'failed' : isLast && running ? 'running' : 'done',
+      startedAt: step.at,
+      seconds: end == null ? null : secondsBetween(step.at, end),
+    });
+  });
+  if (running) {
+    const next = nextSteps(run.stage, run.steps.at(-1));
+    if (result.length) result[result.length - 1].steps.push(...next);
+    else if (next.length) result.push({ steps: next, loop: null });
+  }
+  return result;
+}
