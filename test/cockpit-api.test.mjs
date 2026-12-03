@@ -40,6 +40,17 @@ test('stop with no session running answers 409 and logs nothing', async () => {
   assert.deepEqual(lines, []);
 });
 
+test('CockpitRoutes types each route by its answer: a wrong shape fails the type check, an error answer passes', () => {
+  /** @typedef {import('../lib/cockpit-types.mjs').CockpitRoutes} CockpitRoutes */
+  /** @type {CockpitRoutes['GET /api/inbox']} */
+  // @ts-expect-error the inbox does not answer { stopped }
+  const wrong = () => ({ status: 200, body: { stopped: 'none' } });
+  /** @type {CockpitRoutes['POST /api/runs/:issue/stop']} */
+  const busy = () => ({ status: 409, body: { error: '#7 has no session running' } });
+  assert.deepEqual(busy(/** @type {any} */ ({})), { status: 409, body: { error: '#7 has no session running' } });
+  assert.equal(typeof wrong, 'function');
+});
+
 /** The inbox route with fake `gh` lists, a clock the test moves, and how often each list was read. */
 function inboxSetup({ fail = null } = {}) {
   const calls = { candidates: 0, open: 0 };
