@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
 import { gate, clean, implement, settled, ok, factoryComments } from './steps.mjs';
@@ -161,6 +161,51 @@ test('POST /api/items/<n>/retry with an answer posts it, removes agent:needs-hum
     await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done after the retry');
     assert.equal(w.claudeCalls().filter((c) => c.issue === n && c.session === 'implement').length, 2);
     assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: retried, with an answer`));
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+// ADR 0007 from the page: the owner reads the protected diff from the factory's clone, then approves that commit.
+test('GET /api/items/<n>/setup-diff shows the protected change, and POST /api/items/<n>/approve-setup with its sha lets the next run run setup', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const lock = `${JSON.stringify({ name: 'demo', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'demo', version: '1.0.1' } } }, null, 2)}\n`;
+    w.script(n, [gate(90), { session: 'implement', write: { 'package-lock.json': lock, 'src/a.js': 'export const a = 2;\n' }, commit: 'Bump the lockfile',
+      output: { status: 'incomplete', summary: 'Stuck', detail: 'Ran out of ideas' } }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the first park');
+    const dir = join(w.runDir, 'worktrees', `issue-${n}`);
+    rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
+    w.unlabel(n, 'agent:needs-human');
+    await w.until(() => factoryComments(w, n).length === 2 && settled(w, n, 'agent:needs-human')(), 20000, 'the stop before setup');
+    const sha = /\napprove protected setup ([0-9a-f]{40})\n/.exec(factoryComments(w, n).at(-1).body)?.[1];
+    assert.ok(sha);
+
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+    const got = await fetch(new URL(`/api/items/${n}/setup-diff`, link), { headers: { cookie } });
+    assert.equal(got.status, 200, await got.clone().text());
+    const { sha: shown, files, diff } = await got.json();
+    assert.equal(shown, sha);
+    assert.deepEqual(files, ['protected file changed: package-lock.json']);
+    assert.match(diff, /^diff --git a\/package-lock\.json b\/package-lock\.json$/m);
+    assert.match(diff, /\+ {6}"version": "1\.0\.1"/);
+    assert.doesNotMatch(diff, /src\/a\.js/);
+
+    w.script(n, [gate(90), { session: 'implement', output: { status: 'incomplete', summary: 'Stuck', detail: 'Still no ideas' } }]);
+    const res = await fetch(new URL(`/api/items/${n}/approve-setup`, link), {
+      method: 'POST', body: JSON.stringify({ sha }), headers: { cookie, origin: new URL(link).origin, 'content-type': 'application/json' },
+    });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { approvedSetup: n, sha });
+    assert.ok(w.item(n).comments.some((c) => c.author === w.state().login && c.body === `approve protected setup ${sha}`), 'the approval is on the issue');
+    // Run 3 stops again for its own reason; what counts is that setup ran first.
+    await w.until(() => factoryComments(w, n).length === 3 && settled(w, n, 'agent:needs-human')(), 20000, 'the third park');
+    assert.match(factoryComments(w, n).at(-1).body, /Still no ideas/);
+    assert.ok(existsSync(join(dir, 'node_modules')), 'setup ran after the approval');
+    assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: approved setup for ${sha.slice(0, 7)}`));
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
