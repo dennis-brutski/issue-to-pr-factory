@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath } from '../lib/sessions.mjs';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, reasons, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const OWNER = 'dennis-brutski';
@@ -127,6 +127,12 @@ describe('stageOf', () => {
     assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'setup failed', stage: 'implement' }), 'implement');
     assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: null }), 'merge');
     assert.equal(stageOf({ stage: null }, { kind: 'unknown' }), 'merge');
+  });
+
+  test('a stop whose heading names no stage, such as the CI stop, falls back to merge', () => {
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: 'CI' }), 'merge');
+    const ci = outcomeOf({ startedAt: H, nextAt: null }, [{ author: OWNER, body: ciFailed('https://github.com/me/web/pull/12', null, 'agent:needs-human', 'agent:review'), at: iso(H + 60_000) }], OWNER);
+    assert.equal(stageOf({ stage: null }, ci), 'merge');
   });
 });
 
