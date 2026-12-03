@@ -85,3 +85,13 @@ export function rounds(run: Run, now: number): Round[] {
   }
   return result;
 }
+
+/**
+ * How long a round took: the times of its steps added up. Steps still to come, and steps with no time, count 0.
+ *
+ * @param {Round} round
+ * @returns {number} seconds
+ */
+export function roundSeconds(round: Round): number {
+  return round.steps.reduce((sum, s) => sum + (s.status === 'next' ? 0 : (s.seconds ?? 0)), 0);
+}

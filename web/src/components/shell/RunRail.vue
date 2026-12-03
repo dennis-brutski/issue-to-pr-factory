@@ -1,9 +1,11 @@
 <!-- prototype: railH -->
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 import IssueTag from '../base/IssueTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
+import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
 import { useCockpitStore } from '../../stores/cockpit';
 import type { Run } from '../../types';
@@ -14,6 +16,10 @@ withDefaults(defineProps<{ wide?: boolean }>(), { wide: false });
 
 const store = useCockpitStore();
 const now = useNow();
+const route = useRoute();
+const shown = useShownRun();
+// On Live, the run the screen shows is the active row.
+const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue : undefined));
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
 const running = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
@@ -38,6 +44,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           v-for="r in running"
           :key="r.issue"
           class="rrow"
+          :class="{ active: r.issue === activeIssue }"
           :to="{ path: '/live', query: { run: String(r.issue) } }"
         >
           <StatusDot tone="run" />
@@ -99,6 +106,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
 .none{font-size:var(--t-xs);padding:0 .5rem}
 .rrow{display:flex;align-items:flex-start;gap:.6rem;padding:.5rem;border-radius:var(--r-md);text-decoration:none;color:inherit;border:1px solid transparent;width:100%;background:transparent;text-align:left;cursor:pointer}
 .rrow:hover{background:var(--surface-2)}
+.rrow.active{background:var(--surface);border-color:var(--line-2);box-shadow:var(--shadow)}
 .rrow.ended{opacity:.85;cursor:default}
 .rrow .dot{margin-top:.45rem}
 .rr-b{min-width:0;flex:1}

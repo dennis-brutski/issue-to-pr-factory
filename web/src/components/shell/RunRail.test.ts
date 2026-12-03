@@ -103,3 +103,28 @@ test('the rail ends with the page links', async () => {
   const rail = await mountRail([]);
   expect(rail.find('.nav a').text()).toBe('Live');
 });
+
+async function mountRailAt(path: string, runs: Run[]) {
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  return mount(RunRail, { global: { plugins: [pinia, router] } });
+}
+
+const active = (rail: Awaited<ReturnType<typeof mountRail>>) =>
+  rail.findAll('[data-section=running] .rrow.active .tag').map((t) => t.text());
+
+test('on Live, the row of the oldest running run is active when none is selected', async () => {
+  const rail = await mountRailAt('/live', [run(2, { startedAt: NOW - 1000 }), run(1, { startedAt: NOW - 5000 })]);
+  expect(active(rail)).toEqual(['#1']);
+});
+
+test('on Live, the row of the run in ?run is active', async () => {
+  const rail = await mountRailAt('/live?run=2', [run(2, { startedAt: NOW - 1000 }), run(1, { startedAt: NOW - 5000 })]);
+  expect(active(rail)).toEqual(['#2']);
+});
+
+test('off Live, no row is active', async () => {
+  const rail = await mountRailAt('/run/1', [run(1)]);
+  expect(active(rail)).toEqual([]);
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../types';
-import { rounds } from './rounds';
+import { roundSeconds, rounds } from './rounds';
 
 const AGENTS = ['gate', 'implement', 'review', 'fix', 'rework', 'explore', 'merge'];
 const S = 1000;
@@ -93,5 +93,12 @@ describe('rounds', () => {
   it('never shows a negative time', () => {
     const rs = rounds(run('implement', [['setup', 10]]), 5 * S);
     expect(rs[0].steps[0].seconds).toBe(0);
+  });
+});
+
+describe('roundSeconds', () => {
+  it('adds the times of the steps that ran, not those still to come', () => {
+    const rs = rounds(run('implement', [['setup', 0], ['gate', 70], ['implement', 100]]), 130 * S);
+    expect(roundSeconds(rs[0])).toBe(130);
   });
 });

@@ -77,7 +77,7 @@ test('on a desk, the frame has the status bar, the rail and the route in main', 
   await app.vm.$nextTick();
   expect(app.find('.sb').exists()).toBe(true);
   expect(app.find('.body .rail').exists()).toBe(true);
-  expect(app.find('.body main').text()).toContain('Live');
+  expect(app.find('.body main').text()).toContain('Nothing to do.');
   expect(app.find('.tabs').exists()).toBe(false);
 });
 
@@ -127,13 +127,22 @@ test('offline on a desk, the banner shows under the status bar', async () => {
   expect(app.find('.banner').text()).toContain('Factory offline — reconnecting…');
 });
 
-test('wide, the rail on Live leaves out Running', async () => {
+test('wide, the rail on Live keeps Running while Live shows one run on the desk', async () => {
   width(2560);
+  const app = mountApp();
+  receive({ runs: [running, { ...running, issue: 19, title: 'Add a filter', startedAt: 1 }] });
+  await app.vm.$nextTick();
+  expect(app.find('.rail').exists()).toBe(true);
+  expect(app.find('[data-section=running]').text()).toContain('Add a filter');
+});
+
+test('on a phone, Live keeps the stand-in rather than the desk view', async () => {
+  width(390);
   const app = mountApp();
   receive({ runs: [running] });
   await app.vm.$nextTick();
-  expect(app.find('.rail').exists()).toBe(true);
-  expect(app.find('[data-section=running]').exists()).toBe(false);
+  expect(app.find('.scroll h1').text()).toBe('Live');
+  expect(app.find('.scroll [aria-label="Run pipeline"]').exists()).toBe(false);
 });
 
 test('on a desk, the rail lists Running', async () => {
