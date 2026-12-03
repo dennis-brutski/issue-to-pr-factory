@@ -72,6 +72,14 @@ test('running and ended split the runs', () => {
   expect(store.ended.map((r) => r.issue)).toEqual([2, 3, 5]);
 });
 
+test('runningOldestFirst lists the running runs by start, oldest first', () => {
+  const store = useCockpitStore();
+  expect(store.runningOldestFirst).toEqual([]);
+  const at = (r: Run, startedAt: number): Run => ({ ...r, startedAt });
+  store.receive(state([at(run(1, 'running'), 300), at(run(2, 'done'), 50), at(run(3, 'running'), 100), at(run(4, 'running'), 200)]));
+  expect(store.runningOldestFirst.map((r) => r.issue)).toEqual([3, 4, 1]);
+});
+
 test('halted is true while the factory stops and once it has stopped', () => {
   const store = useCockpitStore();
   expect(store.halted).toBe(false);

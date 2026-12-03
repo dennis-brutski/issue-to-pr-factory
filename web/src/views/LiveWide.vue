@@ -6,7 +6,7 @@ import RunCard from '../components/live/RunCard.vue';
 import { useCockpitStore } from '../stores/cockpit';
 
 const store = useCockpitStore();
-const runs = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
+const runs = computed(() => store.runningOldestFirst);
 </script>
 
 <template>

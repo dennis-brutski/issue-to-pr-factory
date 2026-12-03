@@ -9,7 +9,7 @@ import WarningsPopover from '../components/shell/WarningsPopover.vue';
 import { useCockpitStore } from '../stores/cockpit';
 
 const store = useCockpitStore();
-const runs = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
+const runs = computed(() => store.runningOldestFirst);
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 
