@@ -356,6 +356,20 @@ describe('colours', () => {
     assert.ok(code16(a), JSON.stringify(a));
     assert.notEqual(code16(a), code16(b));
   }));
+
+  test('without a colour depth, two issues running at once whose hues are six apart get different colours', () => withColour(() => {
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0 });
+    const a = show(T, '#245 implement started');
+    const b = show(T, '#251 implement started');
+    assert.ok(code16(a), JSON.stringify(a));
+    assert.notEqual(code16(a), code16(b));
+  }));
+
+  test('without a colour depth, six issues running at once all get different colours', () => withColour(() => {
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0 });
+    const codes = [245, 251, 257, 263, 300, 306].map((n) => code16(show(T, `#${n} implement started`)));
+    assert.equal(new Set(codes).size, 6, JSON.stringify(codes));
+  }));
 });
 
 describe('aligned columns', () => {
