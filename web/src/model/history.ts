@@ -1,0 +1,127 @@
+// What the History pages show of past runs: the search and filters, the totals, the outcome, the timeline and the lanes.
+import type { HistoryIssue, HistoryItem } from '../types';
+import { duration, money, tokens } from './format';
+
+type Outcome = HistoryItem['outcome'];
+type IssueRun = HistoryIssue['runs'][number];
+
+/** The stages and outcome kinds the filters offer, as the server names them. */
+export const STAGES = ['explore', 'implement', 'review', 'merge'] as const;
+export const OUTCOMES = ['pull request', 'stopped', 'write-up', 'pushed', 'unknown'] as const;
+
+/** The History list's search text and filters; `all` keeps every stage or outcome. */
+export interface HistoryFilter { q: string; stage: string; outcome: string }
+
+/**
+ * The runs that match the search and both filters, in the order given.
+ * @param runs the runs
+ * @param filter the search finds an issue's number (with or without `#`) or part of its title, in any case
+ * @returns the runs that match
+ */
+export function filterRuns(runs: HistoryItem[], filter: HistoryFilter): HistoryItem[] {
+  const q = filter.q.trim().toLowerCase().replace(/^#/, '');
+  return runs.filter((r) => (filter.stage === 'all' || r.stage === filter.stage)
+    && (filter.outcome === 'all' || r.outcome.kind === filter.outcome)
+    && (!q || String(r.issue).includes(q) || (r.title ?? '').toLowerCase().includes(q)));
+}
+
+/**
+ * The cost and the machine time of the runs, from each run's start to its end.
+ * @param runs the runs
+ * @returns the cost in dollars and the time in seconds
+ */
+export function totals(runs: HistoryItem[]): { costUsd: number; seconds: number } {
+  return runs.reduce((a, r) => ({ costUsd: a.costUsd + (r.usage.costUsd ?? 0), seconds: a.seconds + (r.endedAt - r.startedAt) / 1000 }), { costUsd: 0, seconds: 0 });
+}
+
+/**
+ * How an outcome is drawn: its mark, its words, its colour class, and a note: a pull request's number, a stop's label.
+ * @param outcome what the run ended in
+ * @returns the parts to show; `note` is empty when there is none
+ */
+export function outcomeShown(outcome: Outcome): { mark: string; label: string; tone: string; note: string } {
+  switch (outcome.kind) {
+    case 'pull request': return { mark: '✔', label: 'pull request', tone: 'oc-done', note: `#${/(\d+)$/.exec(outcome.url)?.[1] ?? ''}` };
+    case 'stopped': return { mark: '⏸', label: 'stopped', tone: 'oc-wait', note: outcome.label };
+    case 'write-up': return { mark: '✔', label: 'write-up', tone: 'oc-done', note: '' };
+    case 'pushed': return { mark: '✔', label: 'pushed', tone: 'oc-done', note: '' };
+    default: return { mark: '?', label: 'unknown', tone: 'oc-unknown', note: '' };
+  }
+}
+
+/**
+ * The run of an issue that `?run=` names, else its newest.
+ * @param runs the issue's runs, oldest first
+ * @param index the `run` query value; missing or unknown means the newest
+ * @returns undefined when the issue has no runs
+ */
+export function shownRun(runs: IssueRun[], index: string | undefined): IssueRun | undefined {
+  return runs.find((r) => String(r.index) === index) ?? runs.at(-1);
+}
+
+/**
+ * How long the owner was waited for in a run, an open wait up to `now`.
+ * @param run the run
+ * @param now in epoch milliseconds
+ * @returns milliseconds; 0 without waits
+ */
+export function waitedMs(run: IssueRun, now: number): number {
+  return run.waits.reduce((a, w) => a + Math.max(0, (w.to ?? now) - w.from), 0);
+}
+
+/** One row of a run's timeline: a session, a factory step, or a wait for the owner. `ms` is how long it took. */
+export interface TimelineRow { kind: 'agent' | 'factory' | 'wait'; name: string; at: number; ms: number; failed: boolean; detail: string; note: string }
+
+const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
+  if (!u) return '';
+  const tin = u.tokensIn ?? 0;
+  const cached = tin ? Math.round(((u.cachedIn ?? 0) / tin) * 100) : 0;
+  return `${u.turns ?? 0} turns · ${duration((u.durationMs ?? 0) / 1000)} · ${tokens(tin)} in (${cached}% cached) · ${tokens(u.tokensOut ?? 0)} out · ${money(u.costUsd ?? 0)}`;
+};
+
+/**
+ * A run's sessions, steps and waits, in time order; a step and a session at the same time keep the step first.
+ * @param run the run
+ * @param now in epoch milliseconds: the end of a wait still open
+ * @returns the rows
+ */
+export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
+  const rows: TimelineRow[] = [
+    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: '', note: '' })),
+    ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
+      detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}` })),
+    ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
+      detail: w.to === null ? 'still waiting' : '', note: '' })),
+  ];
+  const order = { factory: 0, agent: 1, wait: 2 };
+  return rows.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
+}
+
+/** A block in a lane: where it starts and how wide it is, in % of the run's time, its colour class and its words. */
+export interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string }
+export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
+
+/**
+ * "Who spent the time": a lane each for the agent's sessions, the owner's waits and the factory's steps, everything
+ * to scale, waits and gaps included. The axis runs from the run's start to the later of its end and its last wait's end.
+ * @param run the run
+ * @param now in epoch milliseconds: the end of a wait still open
+ * @returns the lanes; the one for you only when the run has waits
+ */
+export function lanesOf(run: IssueRun, now: number): Lane[] {
+  const start = run.startedAt;
+  const end = Math.max(run.endedAt, ...run.waits.map((w) => w.to ?? now));
+  const span = end - start || 1;
+  const block = (from: number, to: number, tone: LaneBlock['tone'], text: string): LaneBlock => {
+    const a = Math.min(Math.max(from, start), end), b = Math.min(Math.max(to, a), end);
+    return { left: ((a - start) / span) * 100, width: ((b - a) / span) * 100, tone, text };
+  };
+  const rows = timelineOf(run, now);
+  const lane = (kind: TimelineRow['kind']) => rows.filter((r) => r.kind === kind)
+    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name));
+  return [
+    { name: 'agent' as const, blocks: lane('agent') },
+    ...(run.waits.length ? [{ name: 'you' as const, blocks: lane('wait') }] : []),
+    { name: 'factory' as const, blocks: lane('factory') },
+  ];
+}
