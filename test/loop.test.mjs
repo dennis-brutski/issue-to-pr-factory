@@ -903,4 +903,23 @@ describe('clearClosedStops', () => {
     await clearClosedStops(d.deps, new Map([[7, Promise.resolve()]]));
     assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
   });
+  test('a pull request the factory is running, kept under its issue number, is left alone', async () => {
+    /** @type {(v?: unknown) => void} */
+    let release = () => {};
+    const review = {
+      ...pr(12, 4), headRepo: scorePad.repo,
+      comments: [{ author: 'dennis-brutski', body: 'is this right?', at: '2026-11-02T10:00:00Z' }],
+    };
+    const d = fakes({ candidates: [review], hold: new Promise((r) => { release = r; }) });
+    d.deps.cfg = { ...config, ...scorePad };
+    d.deps.gh.listPullRequests = async () => [];
+    d.deps.gh.closedWithLabel = async () => [12, 5];
+    const running = new Map();
+    assert.deepEqual(await tick(d.deps, running), [12]);
+    assert.ok(running.has(4), 'tick keeps the run under its issue number');
+    await clearClosedStops(d.deps, running);
+    release();
+    await Promise.all(running.values());
+    assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
+  });
 });
