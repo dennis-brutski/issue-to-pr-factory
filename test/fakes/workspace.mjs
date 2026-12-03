@@ -33,6 +33,7 @@ export function fakeWorkspace(over = {}, root = '/f') {
     listWorktrees: async () => [],
     headInfo: async () => ({ sha: 'abc' }),
     againstBase: async () => fakeView(),
+    protectedDiff: async (_dir, _sha, _paths) => '',
     isClean: async () => true,
     mergeBase: async () => 'clean',
     abortMerge: async () => {},
