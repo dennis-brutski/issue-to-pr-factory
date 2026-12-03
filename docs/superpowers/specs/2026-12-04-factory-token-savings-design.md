@@ -57,10 +57,8 @@ docs; the help text of the related `promptCacheTtl` setting reads "Unset = autom
 
 - Add `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL: '5m'` to the fixed env in `runAgent`, next to
   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`.
-- Check first that it does what it says: run one short session with it and read the result line's
-  `cacheCreationEphemeral5mInputTokens` and `cacheCreationEphemeral1hInputTokens`. Expected: the 1h part is about the
-  system prompt and tools (~16k), the 5m part the rest. If everything still lands in 1h, stop and report; do not fall
-  back to `FORCE_PROMPT_CACHING_5M` without the owner.
+- Checked by hand: a two-turn session wrote 21,097 tokens as 1-hour writes without it, and 19,082 as 5-minute plus
+  1,975 as 1-hour with it.
 - A command longer than 5 minutes (checks can run up to `commandMaxMin`) lets the conversation expire, and the next call
   writes it again. That is rare and still cheaper than paying 2× on every write.
 
@@ -69,9 +67,9 @@ docs; the help text of the related `promptCacheTtl` setting reads "Unset = autom
 
 - Add them to `ALWAYS_DISALLOWED`. Keep `Bash`, `Read`, `Edit`, `Write`, `Skill` (the factory's skills),
   `StructuredOutput` and `ToolSearch`.
-- The init line also lists about 50 skills and commands from Claude Code itself (`dataviz`, `claude-api`, `design`, …).
-  Measure how many tokens their listing costs. If there is a setting that keeps only the factory's own skills (from
-  `cfg.skillsDir`), use it; if not, report the number and leave them.
+- Add `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1'` to the same env: it removes the skills that ship with Claude Code
+  (`dataviz`, `claude-api`, …) and hides the built-in commands from the model; plugin skills (the factory's, from
+  `cfg.skillsDir`) stay. Checked by hand: the first call shrank from 30,427 to 27,937 tokens.
 - Report the first call's input tokens (`input + cache read + cache write`) of a gate session before and after.
 
 **Shared start (look, then decide).** Sessions share only the first ~5.7k tokens; the next ~10k are written again per
