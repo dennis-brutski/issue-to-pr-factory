@@ -7,6 +7,7 @@ import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
+import LiveEmpty from '../components/live/LiveEmpty.vue';
 import NowReadout from '../components/live/NowReadout.vue';
 import RunPipeline from '../components/live/RunPipeline.vue';
 import UsageCard from '../components/live/UsageCard.vue';
@@ -23,16 +24,7 @@ const live = computed(() => store.connection === 'live');
 </script>
 
 <template>
-  <BaseCard
-    v-if="!run"
-    class="empty"
-  >
-    <div class="em-i">
-      <AppIcon name="tag" />
-    </div>
-    <b>Nothing to do.</b>
-    <span class="dim">Label an issue <span class="mono hint">agent:implement</span> to start.</span>
-  </BaseCard>
+  <LiveEmpty v-if="!run" />
   <template v-else>
     <div class="head">
       <div class="title-row">
@@ -116,9 +108,6 @@ const live = computed(() => store.connection === 'live');
 </template>
 
 <style scoped>
-.empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
-.em-i{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;border:1px dashed var(--line-2);color:var(--text-3);font-size:1.3rem}
-.hint{color:var(--text)}
 .head{min-width:0}
 .title-row{display:flex;align-items:center;gap:.6rem;min-width:0}
 .h1{margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.2}

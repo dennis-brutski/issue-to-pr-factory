@@ -1,0 +1,66 @@
+import { mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Run } from '../../types';
+import ActivityFeed from './ActivityFeed.vue';
+import { makeRun, NOW } from './fixtures';
+import RunCard from './RunCard.vue';
+import RunPipeline from './RunPipeline.vue';
+import StopButton from './StopButton.vue';
+
+function mountCard(run: Run) {
+  return mount(RunCard, { props: { run }, global: { plugins: [createPinia()] } });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  setActivePinia(createPinia());
+});
+
+afterEach(() => vi.useRealTimers());
+
+const running = makeRun({
+  issue: 13, stage: 'review', title: 'Add a sort order', startedAt: NOW - 125_000, lastStepAt: NOW - 7000,
+  step: 'npm test', steps: [{ name: 'checks', kind: 'factory', at: NOW - 7000, failed: false }],
+});
+
+test('the header has the tag, the stage, a small Stop and the title', () => {
+  const card = mountCard(running);
+  expect(card.find('.tag').text()).toBe('#13');
+  expect(card.find('.chip').text()).toBe('review');
+  expect(card.findComponent(StopButton).props()).toMatchObject({ issue: 13, small: true });
+  expect(card.find('h3').text()).toBe('Add a sort order');
+});
+
+test('shows Elapsed and Since last step', () => {
+  const card = mountCard(running);
+  expect(card.find('[data-elapsed]').text()).toBe('2:05');
+  expect(card.find('[data-idle]').text()).toBe('0:07');
+});
+
+test('the pipeline is compact', () => {
+  expect(mountCard(running).findComponent(RunPipeline).props('compact')).toBe(true);
+});
+
+test('the Now box shows the step, its kind, its time and the command', () => {
+  const now = mountCard(running).find('.now');
+  expect(now.find('b').text()).toBe('checks');
+  expect(now.find('.chip').text()).toBe('factory');
+  expect(now.find('[data-step-time]').text()).toBe('0:07');
+  expect(now.find('.cmd').text()).toBe('npm test');
+  expect(now.find('.cmd').classes()).toContain('ell');
+});
+
+test('no step yet, no Now box', () => {
+  expect(mountCard(makeRun()).find('.now').exists()).toBe(false);
+});
+
+test('one usage line', () => {
+  const card = mountCard(makeRun({ costUsd: 3.5, tokensIn: 2000, cachedIn: 1000, tokensOut: 812, sessions: 2, denials: 1 }));
+  expect(card.find('.uline').text()).toBe('cost≈ $3.50in2.0kcached50%out812sessions2denied1');
+});
+
+test('the activity shows the last 5 lines', () => {
+  expect(mountCard(running).findComponent(ActivityFeed).props('limit')).toBe(5);
+});
