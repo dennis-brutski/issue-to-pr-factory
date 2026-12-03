@@ -188,6 +188,15 @@ describe('local.web.json: the settings changed on the cockpit page', () => {
     page(r, { pollSec: 'soon' });
     await assert.rejects(loadSettings('one', { factoryRoot: r }), /local\.web\.json: pollSec must be a number above 0/);
   });
+  test('pageDir: the file is read from there, not from the factory folder', async () => {
+    const r = root({ one: target({ pollSec: 120 }) });
+    page(r, { pollSec: 300 });
+    const own = tmp();
+    assert.equal((await loadSettings('one', { factoryRoot: r, pageDir: own })).pollSec, 120);
+    page(own, { pollSec: 30 });
+    const { cfg, layers } = await readSettings('one', { factoryRoot: r, pageDir: own });
+    assert.deepEqual([cfg.pollSec, layers.page], [30, { pollSec: 30 }]);
+  });
   test('the startup checks see the page values', async () => {
     const r = root({ one: target() });
     page(r, { sessionIdleMin: 10 });

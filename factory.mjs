@@ -36,9 +36,12 @@ let args, settings;
 // settings: what the cockpit's settings page shows and resets to; changes there go on cfg itself.
 try {
   args = parseFactoryArgs(process.argv.slice(2));
-  const read = await readSettings(args.target, { factoryRoot, local: args.local });
+  // FACTORY_PAGE_DIR: where local.web.json lives instead of the factory folder. Only the behaviour tests set it,
+  // so the owner's page settings never go over a test world's target.
+  const pageDir = process.env.FACTORY_PAGE_DIR || factoryRoot;
+  const read = await readSettings(args.target, { factoryRoot, pageDir, local: args.local });
   cfg = read.cfg;
-  settings = { dir: factoryRoot, file: read.file, layers: read.layers };
+  settings = { dir: pageDir, file: read.file, layers: read.layers };
 } catch (e) { cannotRun(e.message); process.exit(1); }
 const root = cfg.runDir;
 const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch }); // checks the clone before each git command

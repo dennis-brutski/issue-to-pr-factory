@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, utimesSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
@@ -58,6 +58,16 @@ test('the factory starts in a world and reports 0 eligible', async () => {
   } finally { w.close(); }
 });
 
+test("the factory reads local.web.json from the world's own empty folder, so the developer's page settings never reach a test", async () => {
+  const w = await world();
+  try {
+    assert.deepEqual(readdirSync(w.pageDir), []);
+    writeFileSync(join(w.pageDir, 'local.web.json'), '{"pollSec": 3');
+    const f = w.start();
+    assert.equal(await f.exited, 1);
+    assert.match(f.output(), /factory cannot run: local\.web\.json is not valid JSON/);
+  } finally { w.close(); }
+});
 test('the stand-in bwrap runs the command in --chdir with only the --setenv variables', async () => {
   const bwrap = join(FAKE_BWRAP_BIN, 'bwrap'), dir = tempDir('fake-bwrap-');
   process.env.FACTORY_SENTINEL_SECRET = 'leak';
