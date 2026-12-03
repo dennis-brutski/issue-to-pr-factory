@@ -1,0 +1,176 @@
+// Past runs from the log folder, with their outcome and the owner's waits from GitHub.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { runsOf, outcomeOf, stageOf, waitsOf, historyList } from '../lib/history.mjs';
+import { logPath } from '../lib/sessions.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, reasons, usageLimitWait } from '../lib/comments.mjs';
+import { tempDir } from './fakes/tmp.mjs';
+
+const OWNER = 'dennis-brutski';
+const H = Date.parse('2026-11-01T10:00:00Z'); // the first run starts here
+const iso = (ms) => new Date(ms).toISOString();
+const usage = (turns, costUsd, durationMs = 1000) => ({ turns, durationMs, costUsd, tokensIn: 100, cachedIn: 50, tokensOut: 10, models: ['m'], denials: 0, reason: 'completed' });
+const session = (name, seq, at, u = usage(1, 0.1)) => ({ name, seq, at, usage: u, confidence: null });
+const step = (name, at, extra = {}) => ({ step: name, start: iso(at), ms: 500, ok: true, ...extra });
+
+describe('runsOf', () => {
+  test('a run starts at each setup step; the setup and the steps after it belong to the run about to start', () => {
+    const log = {
+      sessions: [session('gate', 1, H + 1000), session('implement', 2, H + 2000, usage(5, 0.4, 3000)), session('rework', 1, H + 60_000)],
+      steps: [step('setup', H), step('checks', H + 6000), step('setup', H + 59_000, { stage: 'review' }), step('checks', H + 70_000)],
+    };
+    const runs = runsOf(7, log);
+    assert.deepEqual(runs.map((r) => [r.issue, r.index, r.stage, r.sessions.map((s) => s.name), r.steps.map((s) => s.step)]), [
+      [7, 1, 'implement', ['gate', 'implement'], ['setup', 'checks']],
+      [7, 2, 'review', ['rework'], ['setup', 'checks']],
+    ]);
+    assert.deepEqual([runs[0].startedAt, runs[0].endedAt, runs[0].nextAt], [H, H + 6500, H + 59_000]);
+    assert.deepEqual([runs[1].startedAt, runs[1].endedAt, runs[1].nextAt], [H + 59_000, H + 70_500, null]);
+    assert.equal(runs[0].usage.turns, 6);
+    assert.equal(runs[0].usage.costUsd, 0.5);
+  });
+
+  test('without setup steps (older logs) a run starts at each session with seq 1, and steps go by their time', () => {
+    const log = {
+      sessions: [session('gate', 1, H), session('implement', 2, H + 1000), session('gate', 1, H + 10_000), session('implement', 2, H + 11_000), session('review', 3, H + 12_000)],
+      steps: [step('checks', H + 5000), step('checks', H + 20_000)],
+    };
+    const runs = runsOf(7, log);
+    assert.deepEqual(runs.map((r) => [r.sessions.map((s) => s.seq), r.steps.map((s) => s.start)]), [
+      [[1, 2], [iso(H + 5000)]],
+      [[1, 2, 3], [iso(H + 20_000)]],
+    ]);
+  });
+
+  test('a seq-1 session after a run that already had one starts a new run, even after a setup', () => {
+    const log = { sessions: [session('gate', 1, H + 1000), session('gate', 1, H + 5000)], steps: [step('setup', H)] };
+    assert.deepEqual(runsOf(7, log).map((r) => [r.startedAt, r.sessions.length, r.steps.length]), [[H, 1, 1], [H + 5000, 1, 0]]);
+  });
+
+  test('a merge run with no session is its own run, with steps only and no usage', () => {
+    const log = { sessions: [session('gate', 1, H + 1000)], steps: [step('setup', H), step('setup', H + 50_000, { stage: 'merge' }), step('checks', H + 51_000)] };
+    const [, run] = runsOf(7, log);
+    assert.deepEqual([run.stage, run.sessions, run.steps.length], ['merge', [], 2]);
+    assert.equal(run.usage.costUsd, undefined);
+    assert.equal(run.usage.denials, 0);
+  });
+
+  test('the setup step names the stage; without it the first session that is not merge or fix decides', () => {
+    const stage = (names, steps = [step('setup', H)]) => runsOf(1, { sessions: names.map((n, i) => session(n, i + 1, H + 1000 * (i + 1))), steps })[0].stage;
+    assert.equal(stage(['merge', 'gate'], [step('setup', H, { stage: 'explore' })]), 'explore'); // the setup step wins
+    assert.equal(stage(['gate', 'implement']), 'implement');
+    assert.equal(stage(['implement']), 'implement');
+    assert.equal(stage(['merge', 'explore']), 'explore'); // a base conflict before an explore session
+    assert.equal(stage(['merge', 'gate', 'implement']), 'implement');
+    assert.equal(stage(['rework', 'fix']), 'review');
+    assert.equal(stage(['fix', 'rework']), 'review');
+    assert.equal(stage(['fix']), 'merge');
+    assert.equal(stage(['merge']), 'merge');
+    assert.equal(stage([]), null); // decided by the outcome: stageOf
+  });
+
+  test('an empty log has no runs', () => {
+    assert.deepEqual(runsOf(1, { sessions: [], steps: [] }), []);
+  });
+});
+
+describe('outcomeOf', () => {
+  const run = { startedAt: H, nextAt: H + 3_600_000 };
+  const c = (body, minutes, author = OWNER) => ({ author, body, at: iso(H + minutes * 60_000) });
+
+  test('a pull request comment', () => {
+    assert.deepEqual(outcomeOf(run, [c(pullRequest('https://github.com/me/web/pull/12'), 5), c(stopped('implement', reasons.draft('https://github.com/me/web/pull/12', '- a'), 'n'), 6)], OWNER),
+      { kind: 'pull request', url: 'https://github.com/me/web/pull/12' });
+  });
+
+  test('a stop, with its label and the stage its heading names', () => {
+    assert.deepEqual(outcomeOf(run, [c(stopped('review', reasons.noChanges(), 'agent:needs-human'), 5)], OWNER),
+      { kind: 'stopped', label: 'no changes', stage: 'review' });
+    assert.deepEqual(outcomeOf(run, [c(didNotStart('issue was edited after it was approved', 'agent:needs-human'), 5)], OWNER),
+      { kind: 'stopped', label: 'edited after approval', stage: null });
+  });
+
+  test('a write-up', () => {
+    assert.deepEqual(outcomeOf(run, [c(explore('It is easy.', true, true), 5)], OWNER), { kind: 'write-up' });
+  });
+
+  test('a rework, a check fix or a base merge pushed', () => {
+    for (const body of [rework('Done.'), checksFixed('npm test', []), merged])
+      assert.deepEqual(outcomeOf(run, [c(body, 5)], OWNER), { kind: 'pushed' });
+  });
+
+  test('nothing in the run, before it or after the next run started is unknown', () => {
+    const elsewhere = [c(pullRequest('https://github.com/me/web/pull/1'), -1), c(rework('Later.'), 60), c('a plain comment', 5)];
+    assert.deepEqual(outcomeOf(run, elsewhere, OWNER), { kind: 'unknown' });
+    assert.deepEqual(outcomeOf(run, [], OWNER), { kind: 'unknown' });
+  });
+
+  test('the last run reads up to now', () => {
+    assert.deepEqual(outcomeOf({ startedAt: H, nextAt: null }, [c(merged, 600)], OWNER), { kind: 'pushed' });
+  });
+
+  test('a comment by someone else is ignored, and so is a factory comment of no listed kind', () => {
+    const comments = [c(stopped('implement', reasons.noChanges(), 'n'), 2, 'mallory'), c(usageLimitWait(H), 3), c(rework('Done.'), 4)];
+    assert.deepEqual(outcomeOf(run, comments, OWNER), { kind: 'pushed' });
+  });
+
+  test('the first factory comment wins, whatever order the comments come in', () => {
+    assert.deepEqual(outcomeOf(run, [c(merged, 9), c(stopped('merge', reasons.noChanges(), 'n'), 4)], OWNER).kind, 'stopped');
+  });
+});
+
+describe('stageOf', () => {
+  test('the run stage, else the stop heading, else merge', () => {
+    assert.equal(stageOf({ stage: 'explore' }, { kind: 'stopped', label: 'x', stage: 'implement' }), 'explore');
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'setup failed', stage: 'implement' }), 'implement');
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: null }), 'merge');
+    assert.equal(stageOf({ stage: null }, { kind: 'unknown' }), 'merge');
+  });
+});
+
+describe('waitsOf', () => {
+  const e = (issue, event, minutes) => ({ issue, event, at: iso(H + minutes * 60_000) });
+  const at = (minutes) => H + minutes * 60_000;
+
+  test('labeled then unlabeled is one wait', () => {
+    assert.deepEqual(waitsOf([e(7, 'labeled', 1), e(7, 'unlabeled', 30)], 7), [{ from: at(1), to: at(30) }]);
+  });
+
+  test('labeled twice gives two waits; a second label while it waits does not start another', () => {
+    const events = [e(7, 'unlabeled', 50), e(7, 'labeled', 40), e(7, 'labeled', 1), e(7, 'labeled', 2), e(7, 'unlabeled', 30)]; // any order
+    assert.deepEqual(waitsOf(events, 7), [{ from: at(1), to: at(30) }, { from: at(40), to: at(50) }]);
+  });
+
+  test('still labeled waits until now (to: null); other items and a removal without a label are left out', () => {
+    assert.deepEqual(waitsOf([e(7, 'unlabeled', 0), e(8, 'labeled', 1), e(7, 'labeled', 5)], 7), [{ from: at(5), to: null }]);
+    assert.deepEqual(waitsOf([], 7), []);
+  });
+});
+
+describe('historyList', () => {
+  const write = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  const result = (turns) => JSON.stringify({ type: 'result', num_turns: turns, total_cost_usd: 0.1 * turns, usage: { input_tokens: 10, output_tokens: 1 } });
+  const stepLine = (at, extra = {}) => `${JSON.stringify(step('setup', at, extra))}\n`;
+
+  test("every issue's runs, newest first, without their sessions and steps but with how many", () => {
+    const logs = join(tempDir('history-'), 'logs');
+    write(logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000), result(2));
+    write(logPath(join(logs, 'issue-3'), 2, 'implement', H + 2000), result(4));
+    write(logPath(join(logs, 'issue-3'), 1, 'rework', H + 30_000), result(1));
+    write(join(logs, 'issue-3', 'steps.jsonl'), stepLine(H, { stage: 'implement' }) + stepLine(H + 29_000, { stage: 'review' }));
+    write(logPath(join(logs, 'issue-5'), 1, 'explore', H + 10_000), result(3));
+    const list = historyList(logs);
+    assert.deepEqual(list.map((r) => [r.issue, r.index, r.stage, r.sessionCount, r.stepCount, r.usage.turns]), [
+      [3, 2, 'review', 1, 1, 1],
+      [5, 1, 'explore', 1, 0, 3],
+      [3, 1, 'implement', 2, 1, 6],
+    ]);
+    for (const r of list) assert.ok(!('sessions' in r) && !('steps' in r));
+  });
+
+  test('no logs folder is no runs', () => {
+    assert.deepEqual(historyList(join(tempDir('history-none-'), 'logs')), []);
+  });
+});
