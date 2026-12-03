@@ -15,9 +15,16 @@
 
 ## Order and why
 
-All tasks touch the route wiring in `factory.mjs`, and tasks 1 and 7 touch `lib/web.mjs`, so they run one after another (`## Depends on`):
+Task 1 lays the routes that everything else uses. After it, two tracks run side by side (`## Depends on`, with `maxParallel: 2`):
 
-#402 → 1 routes and stop → 2 inbox → 3 retry, answer, approve → 4 setup approval → 5 history → 6 stats → 7 settings
+```
+#402 → 1 routes and stop ─┬─ 2 inbox → 3 retry, answer, approve → 4 setup approval
+                          └─ 5 history → 6 stats → 7 settings
+```
+
+- Each track depends on its own data: retry and approve read the inbox, setup approval uses the inbox's `setup` list, and stats use history's `runsOf`, `waitsOf` and `listLabelEvents`.
+- Settings stays at the end of the history track, so at most two tasks run at once.
+- Both tracks add lines to the same files: the route table in `lib/cockpit-api.mjs`, `lib/cockpit-types.mjs`, the wiring in `factory.mjs` and `test/cockpit-api.test.mjs`. So the second of two parallel merges may stop with "conflicts with base". The owner then sets `agent:merge`.
 
 Issues: Task 1 #405, Task 2 #406, Task 3 #407, Task 4 #408, Task 5 #409, Task 6 #410, Task 7 #411.
 
@@ -235,7 +242,7 @@ A branch that changes protected files gets no setup with network until the owner
 
 ### Depends on
 
-- Task 4
+- Task 1
 
 ### Problem
 
