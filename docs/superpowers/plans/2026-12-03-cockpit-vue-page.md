@@ -13,19 +13,21 @@
 ## Order and why
 
 ```
-Task 1 (live state)  ─────────────────────────────┐
-Task 0 (web/ by hand) → 2 base → 3 data → 4 shell → 5 live desk → 6 wide + phone ─┬→ 7 stop      (+ #405)
-                                                                                  ├→ 8 inbox     (+ #408, which follows #406, #407)
-                                                                                  ├→ 9 history   (+ #409)
-                                                                                  ├→ 10 stats    (+ #410)
-                                                                                  └→ 11 settings (+ #411)
+Task 0 (web/ by hand) → 2 base → 3 data ──┬→ 4 shell → 5 live desk → 6 wide + phone ─┬→ 7 stop      (+ #405)
+Task 12 (formats) ────────────────────────┘                ↑                        ├→ 8 inbox     (+ #408, which follows #406, #407)
+Task 1 (live state) → Task 13 (rounds) ────────────────────┤                        ├→ 9 history   (+ #409)
+Task 15 (screenshots, by hand) ────────────────────────────┘                        ├→ 10 stats    (+ #410, next to #409)
+Task 14 (held-out tests, by hand) → Tasks 12 and 13                                 └→ 11 settings (+ #411)
 ```
 
 - Tasks 2–6 each build on the last one's files (`App.vue`, `router.ts`, the store), so they run one after another.
+- Tasks 12 and 13 are pure TypeScript with tests, in files nothing else touches, so they run next to that chain. They wait for the held-out tests (Task 14), so those exist before the code they check.
+- Task 5 waits for the screenshot check (Task 15): from the pipeline on, the look matters most, and agents cannot see the page.
 - Tasks 7–11 each need their API and the finished Live screen. They only add their own view and one route each, so they may run side by side; a conflict in `router.ts` is one line.
 - Task 1 is server-only and can run at once.
+- The stats API (#410) waits only for #405, not for history (#409): three API tracks instead of two.
 
-Issues: Task 0 #415, Task 1 #416, Task 2 #417, Task 3 #418, Task 4 #419, Task 5 #420, Task 6 #421, Task 7 #422, Task 8 #423, Task 9 #424, Task 10 #425, Task 11 #426.
+Issues: Task 0 #415, Task 1 #416, Task 2 #417, Task 3 #418, Task 4 #419, Task 5 #420, Task 6 #421, Task 7 #422, Task 8 #423, Task 9 #424, Task 10 #425, Task 11 #426, Task 12 #433, Task 13 #434, Task 14 #431, Task 15 #432.
 
 ## Global constraints (every task)
 
@@ -184,23 +186,12 @@ The page needs the factory's live state from `/api/events`, to know when the fac
   - `useNow(): Readonly<Ref<number>>`: one shared clock, ticking every second while any component uses it, frozen at `frozenAt` while offline;
   - `useTheme(): { theme: Ref<'system' | 'light' | 'dark'>, setTheme(t): void }`: reads and writes `localStorage` `cockpit-theme`, sets or removes `data-theme` on `<html>`, ignores a stored value that is none of the three;
   - `useLayout(): Readonly<Ref<'phone' | 'desk' | 'wide'>>`: `< 640px` phone, `>= 2000px` wide (`matchMedia`).
-- **`web/src/model/format.ts`**, ported from the prototype's `clockFmt`, `durFmt`, `tok`, `money` and `relFmt`. Each never shows `NaN` or a negative number; it treats those as 0:
-  - `clock(seconds)`;
-  - `duration(seconds)`;
-  - `tokens(n)`;
-  - `money(usd)`;
-  - `ago(ms, now)`.
+- Time and number formats come from `web/src/model/format.ts` (Task 12, #433).
 - **`web/src/views/LoggedOut.vue`** (prototype `c401H`): the desktop text, and the phone text when the layout is phone. The terminal example line shows the page's own origin with `/?t=…`.
 - **`App.vue`:** connects on mount and closes on unmount, shows `LoggedOut` when logged out, and adds the class `is-off` (prototype `.is-off`) to the frame while offline.
 
 ### Acceptance criteria
 
-- `web/src/model/format.test.ts`:
-  - `clock`: 42 → `0:42`, 3725 → `1:02:05`, -5 → `0:00`, NaN → `0:00`;
-  - `duration`: 2 → `2s`, 362 → `6m02s`, 360 → `6m`, 1320 → `22m`, 4320 → `1h 12m`;
-  - `tokens`: 812 → `812`, 1500 → `1.5k`, 195000 → `195k`, 1300000 → `1.3M`;
-  - `money(3.52)` → `≈ $3.52`;
-  - `ago`: 30 s → `now`, 5 min → `5m`, 3 h → `3h`, 2 days → `2d`.
 - `web/src/api.test.ts`, with a fake `EventSource` and `fetch`:
   - a `state` event reaches `state()` parsed;
   - an error with fetch status 200 → only `lost()`;
@@ -224,6 +215,7 @@ The page needs the factory's live state from `/api/events`, to know when the fac
 ### Depends on
 
 - #418
+- #433
 
 ### Problem
 
@@ -274,7 +266,8 @@ Every screen sits in the same frame: a status bar with the factory's state and t
 ### Depends on
 
 - #419
-- #416
+- #434
+- #432
 
 ### Problem
 
@@ -282,26 +275,7 @@ The Live screen's hero is the selected run's progress: every session and factory
 
 ### What to build
 
-- **`web/src/model/rounds.ts`:**
-  - `type ShownStep = { name: string; kind: 'agent' | 'factory'; status: 'done' | 'failed' | 'running' | 'next'; startedAt: number | null; seconds: number | null }`;
-  - `type Round = { steps: ShownStep[]; loop: string | null }`;
-  - `rounds(run: Run, now: number): Round[]`.
-  - A step's `seconds`:
-    - the next step's `at` minus its own;
-    - for the last step: `now` (running run) or `endedAt` (ended run), minus its own.
-  - The last step of a running run is `running`; a `failed` step is `failed`; the others are `done`.
-  - A new round starts:
-    - after a failed step, with `loop` "checks failed → back to the agent";
-    - when an agent session already in the current round starts again, with `loop` "another <name> round".
-  - Steps still to come (`next`), only for a running run, after its last real step:
-    - the stage's usual order: implement `gate, setup, implement, brakes, checks, push, pull request`; review `review, fix, brakes, checks, push`; merge `merge, brakes, checks, push`; explore `explore`;
-    - start after the last place the last real step's name appears in that order;
-    - a factory step's text counts by its first word, so "checks and held-out checks" counts as `checks`;
-    - no match → no `next` steps;
-    - a run with no steps → the whole order as `next`.
-- **`web/src/model/activity.ts`:**
-  - `toolOf(entry: Activity): { tool: 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other'; arg: string }`;
-  - the leading `📖`, `⚙`, `✏` or `🧠` decides the tool; session `factory` → `factory`.
+- `rounds` and `toolOf` come from `web/src/model/rounds.ts` and `web/src/model/activity.ts` (Task 13, #434).
 - **`web/src/components/live/`:**
 
 | Component | Prototype | Notes |
@@ -322,15 +296,6 @@ The Live screen's hero is the selected run's progress: every session and factory
 
 ### Acceptance criteria
 
-- `web/src/model/rounds.test.ts`:
-  - implement run with gate, setup, implement, brakes, checks at times 0, 70, 108, 1428, 1430, running, now 1472 → one round; checks running with 42 s; `next` push and pull request;
-  - the same with checks failed, then fix and brakes → two rounds, the second with `loop` "checks failed → back to the agent", the first round's checks `failed` with 185 s;
-  - a review run with review, fix, brakes, checks, push, review → two rounds, the second with `loop` "another review round";
-  - "checks and held-out checks" running → `next` push and pull request;
-  - an ended run → no `next` steps, and the last step's time ends at `endedAt`;
-  - a running run with no steps → implement's whole order as `next`, all with `startedAt` null;
-  - an unknown step name last → no `next` steps.
-- `web/src/model/activity.test.ts`: `📖 src/a.ts` → Read `src/a.ts`; `⚙ npm test` → Bash; `✏ x` → Edit; `🧠 thinking` → thinking; a factory entry → factory.
 - `web/src/components/live/RunPipeline.test.ts`:
   - four rounds → two `RoundFold`s and two open rows; clicking a fold opens it;
   - 12 steps in one round → a "continued" row;
@@ -567,3 +532,87 @@ Settings are only in files. The page shows every setting, lets the owner change 
   - trust rows have no input;
   - the token never ends up in `localStorage`.
 - The `web/` checks and the root checks pass.
+
+---
+
+## Task 12: The cockpit page's time and number formats
+
+### Depends on
+
+- #431
+
+### What to build
+
+- **`web/src/model/format.ts`**, ported from the prototype's `clockFmt`, `durFmt`, `tok`, `money` and `relFmt`. Each never shows `NaN` or a negative number; it treats those as 0:
+  - `clock(seconds)`;
+  - `duration(seconds)`;
+  - `tokens(n)`;
+  - `money(usd)`;
+  - `ago(ms, now)`.
+
+### Acceptance criteria
+
+- `web/src/model/format.test.ts`:
+  - `clock`: 42 → `0:42`, 3725 → `1:02:05`, -5 → `0:00`, NaN → `0:00`;
+  - `duration`: 2 → `2s`, 362 → `6m02s`, 360 → `6m`, 1320 → `22m`, 4320 → `1h 12m`;
+  - `tokens`: 812 → `812`, 1500 → `1.5k`, 195000 → `195k`, 1300000 → `1.3M`;
+  - `money(3.52)` → `≈ $3.52`;
+  - `ago`: 30 s → `now`, 5 min → `5m`, 3 h → `3h`, 2 days → `2d`.
+- The `web/` checks and the root checks pass.
+
+---
+
+## Task 13: A run's steps in rounds, and the tool of an activity line
+
+### Depends on
+
+- #416
+- #431
+
+### What to build
+
+- **`web/src/model/rounds.ts`:**
+  - `type ShownStep = { name: string; kind: 'agent' | 'factory'; status: 'done' | 'failed' | 'running' | 'next'; startedAt: number | null; seconds: number | null }`;
+  - `type Round = { steps: ShownStep[]; loop: string | null }`;
+  - `rounds(run: Run, now: number): Round[]`.
+  - A step's `seconds`:
+    - the next step's `at` minus its own;
+    - for the last step: `now` (running run) or `endedAt` (ended run), minus its own.
+  - The last step of a running run is `running`; a `failed` step is `failed`; the others are `done`.
+  - A new round starts:
+    - after a failed step, with `loop` "checks failed → back to the agent";
+    - when an agent session already in the current round starts again, with `loop` "another <name> round".
+  - Steps still to come (`next`), only for a running run, after its last real step:
+    - the stage's usual order: implement `gate, setup, implement, brakes, checks, push, pull request`; review `review, fix, brakes, checks, push`; merge `merge, brakes, checks, push`; explore `explore`;
+    - start after the last place the last real step's name appears in that order;
+    - a factory step's text counts by its first word, so "checks and held-out checks" counts as `checks`;
+    - no match → no `next` steps;
+    - a run with no steps → the whole order as `next`.
+- **`web/src/model/activity.ts`:**
+  - `toolOf(entry: Activity): { tool: 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other'; arg: string }`;
+  - the leading `📖`, `⚙`, `✏` or `🧠` decides the tool; session `factory` → `factory`.
+
+### Acceptance criteria
+
+- `web/src/model/rounds.test.ts`:
+  - implement run with gate, setup, implement, brakes, checks at times 0, 70, 108, 1428, 1430, running, now 1472 → one round; checks running with 42 s; `next` push and pull request;
+  - the same with checks failed, then fix and brakes → two rounds, the second with `loop` "checks failed → back to the agent", the first round's checks `failed` with 185 s;
+  - a review run with review, fix, brakes, checks, push, review → two rounds, the second with `loop` "another review round";
+  - "checks and held-out checks" running → `next` push and pull request;
+  - an ended run → no `next` steps, and the last step's time ends at `endedAt`;
+  - a running run with no steps → implement's whole order as `next`, all with `startedAt` null;
+  - an unknown step name last → no `next` steps.
+- `web/src/model/activity.test.ts`: `📖 src/a.ts` → Read `src/a.ts`; `⚙ npm test` → Bash; `✏ x` → Edit; `🧠 thinking` → thinking; a factory entry → factory.
+- The `web/` checks and the root checks pass.
+
+---
+
+## Task 14 (by hand): Held-out tests for the cockpit page
+
+Vitest tests for the page's logic, kept in `heldOutDir` outside the repo, run by `heldOutChecks`. What they check is not written down anywhere agents can read. Tests for parts not built yet are skipped until the part exists.
+
+---
+
+## Task 15 (by hand): Screenshots in the review
+
+`npm run shots` in `web/` (Playwright, pinned) saves the page with a fixed test state and the prototype at 390 × 844, 1440 × 900, 2560 × 1440 and 3840 × 2160, light and dark. Setup installs Chromium for it; the review prompt (protected) has the review session compare each pair and report what differs. Details in #432.
