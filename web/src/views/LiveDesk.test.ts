@@ -1,10 +1,12 @@
 import { mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
 import { createMemoryHistory } from 'vue-router';
 import { makeRun, NOW } from '../components/live/fixtures';
 import { createAppRouter } from '../router';
 import { useCockpitStore } from '../stores/cockpit';
+import { useSettingsStore } from '../stores/settings';
 import type { Run } from '../types';
 import LiveDesk from './LiveDesk.vue';
 
@@ -23,10 +25,13 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   pinia = createPinia();
   setActivePinia(pinia);
+  // The desk reads the settings for the idle limit; no factory answers here.
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 test('no running runs says Nothing to do. with the label hint', async () => {
@@ -80,4 +85,48 @@ test('activity and usage sit side by side', async () => {
   const { desk } = await mountDesk([makeRun({ activity: [{ session: 'implement', text: '📖 a.mjs', at: NOW - 1000 }] })]);
   expect(desk.find('.bottom [aria-label=Activity] .fr-arg').text()).toBe('a.mjs');
   expect(desk.find('.bottom .usage').exists()).toBe(true);
+});
+
+const IDLE_25 = {
+  settings: [{ key: 'sessionIdleMin', value: 25, source: 'default' as const, editable: true, applies: 'now' as const, fileValue: 25 }],
+  restartNeeded: [],
+};
+
+test('Since last step shows the idle limit and a gauge of how much of it has passed', async () => {
+  useSettingsStore().settings = IDLE_25;
+  const { desk } = await mountDesk([makeRun({ lastStepAt: NOW - 15 * 60_000 })]);
+  expect(desk.find('[data-idle-limit]').text()).toBe('of 25:00 idle limit');
+  const gauge = desk.find('.gauge');
+  expect(gauge.attributes('role')).toBe('meter');
+  expect(gauge.attributes('aria-valuenow')).toBe('60');
+  expect(gauge.find('span').attributes('style')).toContain('width: 60%');
+  expect(gauge.classes()).not.toContain('warn');
+});
+
+test('the gauge warns past 80% of the idle limit and stops at 100%', async () => {
+  useSettingsStore().settings = IDLE_25;
+  const { desk } = await mountDesk([makeRun({ lastStepAt: NOW - 21 * 60_000 })]);
+  expect(desk.find('.gauge').classes()).toContain('warn');
+  const late = await mountDesk([makeRun({ lastStepAt: NOW - 40 * 60_000 })]);
+  expect(late.desk.find('.gauge').attributes('aria-valuenow')).toBe('100');
+});
+
+test('the desk reads the idle limit from the settings when they are not read yet', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(new Response(JSON.stringify(IDLE_25), { status: 200 }));
+  });
+  const { desk } = await mountDesk([makeRun({ lastStepAt: NOW - 60_000 })]);
+  await flushPromises();
+  expect(urls).toEqual(['/api/settings']);
+  expect(desk.find('[data-idle-limit]').text()).toBe('of 25:00 idle limit');
+});
+
+test('without the settings Since last step shows the time only', async () => {
+  const { desk } = await mountDesk([makeRun({ lastStepAt: NOW - 60_000 })]);
+  await flushPromises();
+  expect(desk.find('[data-idle]').text()).toBe('1:00');
+  expect(desk.find('[data-idle-limit]').exists()).toBe(false);
+  expect(desk.find('.gauge').exists()).toBe(false);
 });

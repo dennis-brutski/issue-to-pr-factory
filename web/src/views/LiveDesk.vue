@@ -1,4 +1,4 @@
-<!-- prototype: liveDeskH, emptyLiveH -->
+<!-- prototype: liveDeskH, emptyLiveH, idleH -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import AppIcon from '../components/base/AppIcon.vue';
@@ -14,12 +14,24 @@ import { useNow } from '../composables/useNow';
 import { useShownRun } from '../composables/useShownRun';
 import { clock } from '../model/format';
 import { useCockpitStore } from '../stores/cockpit';
+import { useSettingsStore } from '../stores/settings';
 
 const store = useCockpitStore();
 const now = useNow();
 const run = useShownRun();
 const since = (ms: number) => clock((now.value - ms) / 1000);
 const live = computed(() => store.connection === 'live');
+
+// The idle limit comes from the settings; without them "Since last step" shows the time only.
+const settings = useSettingsStore();
+if (!settings.settings) void settings.load();
+const idleLimit = computed(() => (settings.idleMin === null ? null : clock(settings.idleMin * 60)));
+// How much of the idle limit has passed, in whole percent up to 100; past 80 the gauge warns.
+const idlePercent = computed(() => {
+  if (!run.value || settings.idleMin === null) return 0;
+  const passed = (now.value - (run.value.lastStepAt ?? run.value.startedAt)) / (settings.idleMin * 60_000);
+  return Math.round(Math.min(100, Math.max(0, passed * 100)));
+});
 </script>
 
 <template>
@@ -73,15 +85,32 @@ const live = computed(() => store.connection === 'live');
             {{ since(run.startedAt) }}
           </div>
         </div>
-        <div>
+        <div class="idle-box">
           <div class="lbl">
             Since last step
           </div>
+          <div class="idle-row">
+            <span
+              class="idle mono"
+              data-idle
+            >{{ since(run.lastStepAt ?? run.startedAt) }}</span>
+            <span
+              v-if="idleLimit"
+              class="mono faint limit"
+              data-idle-limit
+            >of {{ idleLimit }} idle limit</span>
+          </div>
           <div
-            class="idle mono"
-            data-idle
+            v-if="idleLimit"
+            class="gauge"
+            :class="{ warn: idlePercent > 80 }"
+            role="meter"
+            aria-label="Idle time"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="idlePercent"
           >
-            {{ since(run.lastStepAt ?? run.startedAt) }}
+            <span :style="{ width: `${idlePercent}%` }" />
           </div>
         </div>
       </div>
@@ -130,7 +159,13 @@ const live = computed(() => store.connection === 'live');
 .hero-b{display:flex;min-height:0}
 .grow{flex:1}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
-.idle{font-size:var(--t-lg);font-weight:500;margin-top:.3rem}
+.idle-box{width:11rem}
+.idle-row{display:flex;align-items:baseline;gap:.35rem;margin:.3rem 0 .4rem}
+.idle{font-size:var(--t-lg);font-weight:500}
+.limit{font-size:var(--t-xs)}
+.gauge{height:.35rem;width:100%;border-radius:9px;background:var(--line-2);overflow:hidden}
+.gauge>span{display:block;height:100%;background:var(--text-2);min-width:.35rem;border-radius:9px;transition:width .5s}
+.gauge.warn>span{background:var(--wait)}
 .bottom{display:flex;gap:1rem;flex:1;min-height:15rem}
 .activity{flex:1;min-width:0;display:flex;flex-direction:column}
 .card-h{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
