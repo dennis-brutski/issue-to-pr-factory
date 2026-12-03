@@ -11,6 +11,7 @@ import RunRail from './components/shell/RunRail.vue';
 import StatusBar from './components/shell/StatusBar.vue';
 import { useLayout } from './composables/useLayout';
 import { useTheme } from './composables/useTheme';
+import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
 import LoggedOut from './views/LoggedOut.vue';
 
@@ -21,8 +22,7 @@ const router = useRouter();
 useTheme();
 
 const offline = computed(() => store.connection === 'offline');
-const halted = computed(() => store.state?.phase === 'stopping' || store.state?.phase === 'stopped');
-const hasSettings = computed(() => router.resolve('/settings').matched.length > 0);
+const settings = computed(() => hasSettings(router));
 
 let close: (() => void) | undefined;
 onMounted(() => {
@@ -46,7 +46,7 @@ onUnmounted(() => close?.());
       <span class="mono repo">{{ store.state?.repo }}</span>
       <span class="grow" />
       <BasePill
-        v-if="halted"
+        v-if="store.halted"
         tone="fail"
       >
         <AppIcon name="x" />halted
@@ -58,7 +58,7 @@ onUnmounted(() => close?.());
         <AppIcon name="offline" />offline
       </BasePill>
       <RouterLink
-        v-if="hasSettings"
+        v-if="settings"
         to="/settings"
         class="faint home"
       >

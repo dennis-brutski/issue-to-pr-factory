@@ -19,6 +19,15 @@ export const routes: RouteRecordRaw[] = [
 ];
 
 /**
+ * Whether the Settings page exists, so links to it (the home network) show only once it does.
+ * @param router the page's router
+ * @returns true when `/settings` matches a route
+ */
+export function hasSettings(router: Router): boolean {
+  return router.resolve('/settings').matched.length > 0;
+}
+
+/**
  * The page's router.
  * @param history hash history by default; tests pass a memory history
  * @returns the router, not yet installed

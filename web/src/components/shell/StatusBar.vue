@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
+import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
 import ThemeSwitch from './ThemeSwitch.vue';
 import WarningsPopover from './WarningsPopover.vue';
@@ -12,7 +13,6 @@ const store = useCockpitStore();
 const router = useRouter();
 
 const phase = computed(() => store.state?.phase);
-const halted = computed(() => phase.value === 'stopping' || phase.value === 'stopped');
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 // Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
@@ -20,13 +20,13 @@ watch(() => warnings.value.length, (n) => {
   if (n === 0) warnOpen.value = false;
 });
 // The home-network link goes to Settings, so it shows only once that page exists.
-const hasSettings = computed(() => router.resolve('/settings').matched.length > 0);
+const settings = computed(() => hasSettings(router));
 </script>
 
 <template>
   <header
     class="sb"
-    :class="{ halted }"
+    :class="{ halted: store.halted }"
     aria-label="Factory status"
   >
     <span class="sb-repo"><AppIcon
@@ -34,7 +34,7 @@ const hasSettings = computed(() => router.resolve('/settings').matched.length > 
       class="fac"
     />{{ store.state?.repo }}</span>
     <span
-      v-if="halted"
+      v-if="store.halted"
       class="sb-i strong"
     ><AppIcon name="x" />factory {{ phase }}</span>
     <span
@@ -59,7 +59,7 @@ const hasSettings = computed(() => router.resolve('/settings').matched.length > 
     </span>
     <span class="grow" />
     <RouterLink
-      v-if="hasSettings"
+      v-if="settings"
       class="sb-btn"
       to="/settings"
       data-home

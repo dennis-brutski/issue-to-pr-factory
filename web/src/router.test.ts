@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { createMemoryHistory } from 'vue-router';
-import { createAppRouter } from './router';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { createAppRouter, hasSettings } from './router';
 
 test('/ goes to /live', async () => {
   const router = createAppRouter(createMemoryHistory());
@@ -18,4 +18,11 @@ test('/run/13 is a run page with its issue', async () => {
 test('Live is in the navigation, the run page is not', () => {
   const router = createAppRouter(createMemoryHistory());
   expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav?.label)).toEqual(['Live']);
+});
+
+test('hasSettings is true only once the settings route exists', () => {
+  const Empty = { template: '<div />' };
+  expect(hasSettings(createAppRouter(createMemoryHistory()))).toBe(false);
+  const withSettings = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settings', component: Empty }] });
+  expect(hasSettings(withSettings)).toBe(true);
 });
