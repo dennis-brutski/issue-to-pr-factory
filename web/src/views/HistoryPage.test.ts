@@ -120,3 +120,16 @@ test('an error of the server is shown', async () => {
   const { page } = await mountPage();
   expect(page.find('[role=alert]').text()).toContain('could not read GitHub: gh: no network');
 });
+
+test('a run that ended under a minute ago shows "now", not "now ago"', async () => {
+  answer(200, { runs: [item(5, { endedAt: NOW - 10_000 }), item(6)] });
+  const { page } = await mountPage();
+  const when = page.findAll('tbody tr').map((r) => r.findAll('td').at(-1)?.text());
+  expect(when).toEqual(['now', '50m ago']);
+});
+
+test('the outcome filter shows each outcome with its mark', async () => {
+  answer(200, { runs });
+  const { page } = await mountPage();
+  expect(page.findAll('select[data-filter=outcome] option').map((o) => o.text())).toEqual(['All outcomes', '✔ pull request', '⏸ stopped', '✔ write-up', '✔ pushed', '? unknown']);
+});

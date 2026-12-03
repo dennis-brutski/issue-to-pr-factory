@@ -9,7 +9,7 @@ import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import { useNow } from '../composables/useNow';
 import { ago, duration, money } from '../model/format';
-import { filterRuns, OUTCOMES, outcomeShown, STAGES, totals, type HistoryFilter } from '../model/history';
+import { filterRuns, OUTCOME_MARKS, OUTCOMES, outcomeShown, STAGES, totals, type HistoryFilter } from '../model/history';
 import type { HistoryItem } from '../types';
 
 const router = useRouter();
@@ -19,7 +19,7 @@ const error = ref('');
 const filter = reactive<HistoryFilter>({ q: '', stage: 'all', outcome: 'all' });
 const rows = computed(() => filterRuns(runs.value ?? [], filter));
 const sum = computed(() => totals(rows.value));
-const marks = { 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' } as const;
+const when = (at: number) => { const a = ago(at, now.value); return a === 'now' ? a : `${a} ago`; };
 const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: String(r.index) } });
 
 onMounted(async () => {
@@ -65,7 +65,7 @@ onMounted(async () => {
         v-for="o in OUTCOMES"
         :key="o"
         :value="o"
-      >{{ marks[o] }} {{ o }}</option>
+      >{{ OUTCOME_MARKS[o] }} {{ o }}</option>
     </select></label>
     <span class="grow" />
     <span
@@ -165,7 +165,7 @@ onMounted(async () => {
             {{ r.usage.denials ?? 0 }}
           </td>
           <td class="r faint">
-            {{ ago(r.endedAt, now) }} ago
+            {{ when(r.endedAt) }}
           </td>
         </tr>
       </tbody>
