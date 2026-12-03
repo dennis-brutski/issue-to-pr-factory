@@ -2,15 +2,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
+import { timeOfDay } from '../../model/format';
 import { useCockpitStore } from '../../stores/cockpit';
 
 const store = useCockpitStore();
-const pad = (n: number) => String(n).padStart(2, '0');
-// The local time the state froze, as HH:MM:SS.
-const frozen = computed(() => {
-  const d = new Date(store.frozenAt ?? 0);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-});
+// The local time the state froze.
+const frozen = computed(() => timeOfDay(store.frozenAt ?? 0));
 </script>
 
 <template>

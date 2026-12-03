@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, clock, duration, money, tokens } from './format';
+import { ago, clock, duration, money, timeOfDay, tokens } from './format';
 
 describe('clock', () => {
   it.each([
@@ -64,5 +64,12 @@ describe('ago', () => {
 
   it('reads an unknown time as now', () => {
     expect(ago(NaN, now)).toBe('now');
+  });
+});
+
+describe('timeOfDay', () => {
+  it('is the local time as HH:MM:SS', () => {
+    expect(timeOfDay(new Date(2026, 11, 3, 9, 5, 7).getTime())).toBe('09:05:07');
+    expect(timeOfDay(new Date(2026, 11, 3, 23, 59, 0).getTime())).toBe('23:59:00');
   });
 });
