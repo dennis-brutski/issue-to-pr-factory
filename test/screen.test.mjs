@@ -492,6 +492,15 @@ describe('running polls', () => {
     assert.equal(show('02:38:13', '0 eligible · plan 5h 92% · week 92%'), '02:38:13  ◦ waiting for labelled issues · next check at 02:43:13 · plan 5h 92% · week 92%');
   }));
 
+  test('pollSec may be a function, read at each poll, so a change on the cockpit shows at the next check', () => noColour(() => {
+    const cfg = { pollSec: 300 };
+    const show = screen({ repo: 'o/r', columns: 100, stream: new PassThrough(), now: () => 0, pollSec: () => cfg.pollSec });
+    assert.equal(show('02:33:13', '1 running'), '02:33:13  ◦ 1 running · next check at 02:38:13');
+    cfg.pollSec = 60;
+    assert.equal(show('02:38:13', '1 running'), '02:38:13  ◦ 1 running · next check at 02:39:13');
+    assert.equal(show('02:39:13', '0 eligible'), '02:39:13  ◦ waiting for labelled issues · next check at 02:40:13');
+  }));
+
   test('on a terminal, without pollSec there is no next check part', () => noColour(() => {
     const show = setup(100, null);
     assert.equal(show('02:33:13', '2 running'), '02:33:13  ◦ 2 running');
