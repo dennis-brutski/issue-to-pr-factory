@@ -9,6 +9,9 @@ type IssueRun = HistoryIssue['runs'][number];
 export const STAGES = ['explore', 'implement', 'review', 'merge'] as const;
 export const OUTCOMES = ['pull request', 'stopped', 'write-up', 'pushed', 'unknown'] as const;
 
+/** The mark each outcome kind is drawn with, in the table and the outcome filter. */
+export const OUTCOME_MARKS: Record<(typeof OUTCOMES)[number], string> = { 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' };
+
 /** The History list's search text and filters; `all` keeps every stage or outcome. */
 export interface HistoryFilter { q: string; stage: string; outcome: string }
 
@@ -40,12 +43,13 @@ export function totals(runs: HistoryItem[]): { costUsd: number; seconds: number 
  * @returns the parts to show; `note` is empty when there is none
  */
 export function outcomeShown(outcome: Outcome): { mark: string; label: string; tone: string; note: string } {
+  const mark = OUTCOME_MARKS[outcome.kind];
   switch (outcome.kind) {
-    case 'pull request': return { mark: '✔', label: 'pull request', tone: 'oc-done', note: `#${/(\d+)$/.exec(outcome.url)?.[1] ?? ''}` };
-    case 'stopped': return { mark: '⏸', label: 'stopped', tone: 'oc-wait', note: outcome.label };
-    case 'write-up': return { mark: '✔', label: 'write-up', tone: 'oc-done', note: '' };
-    case 'pushed': return { mark: '✔', label: 'pushed', tone: 'oc-done', note: '' };
-    default: return { mark: '?', label: 'unknown', tone: 'oc-unknown', note: '' };
+    case 'pull request': return { mark, label: 'pull request', tone: 'oc-done', note: `#${/(\d+)$/.exec(outcome.url)?.[1] ?? ''}` };
+    case 'stopped': return { mark, label: 'stopped', tone: 'oc-wait', note: outcome.label };
+    case 'write-up': return { mark, label: 'write-up', tone: 'oc-done', note: '' };
+    case 'pushed': return { mark, label: 'pushed', tone: 'oc-done', note: '' };
+    default: return { mark: OUTCOME_MARKS.unknown, label: 'unknown', tone: 'oc-unknown', note: '' };
   }
 }
 

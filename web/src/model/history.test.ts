@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { HistoryIssue, HistoryItem } from '../types';
-import { filterRuns, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
+import { filterRuns, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
 
 type IssueRun = HistoryIssue['runs'][number];
 
@@ -138,4 +138,10 @@ test('the run shown is the one in ?run, else the newest', () => {
   expect(shownRun(runs, undefined)?.index).toBe(2);
   expect(shownRun(runs, '9')?.index).toBe(2);
   expect(shownRun([], '1')).toBeUndefined();
+});
+
+test('every outcome kind has one mark, and outcomeShown draws it', () => {
+  expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' });
+  for (const kind of ['write-up', 'pushed', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
+  expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
 });
