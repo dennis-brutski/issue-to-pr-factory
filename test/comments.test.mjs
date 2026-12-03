@@ -11,6 +11,7 @@ import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { proxyServer } from '../lib/proxy.mjs';
 import { connect } from 'node:net';
 import { mergedByAutoMerge, awaitsMergedComment } from '../lib/comments.mjs';
+import { pullRequestOf, isPushed, stoppedStage, checksFixed } from '../lib/comments.mjs';
 
 const OWNER = 'dennis-brutski', T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const LABEL = 'agent:needs-human';
@@ -528,5 +529,27 @@ describe('the merged comment on an auto-merged pull request', () => {
   });
   test('a merged comment by someone else does not count', () => {
     assert.equal(awaitsMergedComment([c(handOff), c(mergedByAutoMerge('abc1234', at), T2, 'mallory')], OWNER), true);
+  });
+});
+
+describe('what the history reads from a factory comment', () => {
+  test('pullRequestOf reads the link of the pull request comment, and nothing else', () => {
+    assert.equal(pullRequestOf(pullRequest('https://github.com/me/web/pull/12')), 'https://github.com/me/web/pull/12');
+    assert.equal(pullRequestOf('Pull request: https://github.com/me/web/pull/12'), null); // not the factory's
+    assert.equal(pullRequestOf(rework('Done.')), null);
+  });
+
+  test('isPushed is true for a rework, a check fix and a base merge, not for a stop or a pull request', () => {
+    assert.equal(isPushed(rework('Done.')), true);
+    assert.equal(isPushed(checksFixed('npm test', [])), true);
+    assert.equal(isPushed(merged), true);
+    assert.equal(isPushed(stopped('merge', 'It broke.', 'agent:needs-human')), false);
+    assert.equal(isPushed(pullRequest('https://github.com/me/web/pull/12')), false);
+  });
+
+  test('stoppedStage reads the stage from the stop heading; null when it names none', () => {
+    assert.equal(stoppedStage(stopped('review', 'It broke.', 'agent:needs-human')), 'review');
+    assert.equal(stoppedStage(didNotStart('issue was edited after it was approved', 'agent:needs-human')), null);
+    assert.equal(stoppedStage(rework('Done.')), null);
   });
 });
