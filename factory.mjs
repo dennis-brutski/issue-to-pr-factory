@@ -19,6 +19,9 @@ import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from '.
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
+import { cockpit } from './lib/cockpit.mjs';
+import { startWeb } from './lib/web.mjs';
+import { newToken } from './lib/web-auth.mjs';
 /** @import { Config } from './lib/settings.mjs' */
 
 const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { icon, tone } = look(msg); console.error(paint(`${icon} ${msg}`, tone, process.stderr)); };
@@ -37,7 +40,11 @@ const board = runBoard({ cfg, gh, log: (m) => log(m) });
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stop: board.stop, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
-const log = (msg) => { const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };
+// The cockpit page's state, fed every log line; the page itself starts after `factory started`, when webPort is set.
+const view = cockpit({ repo: cfg.repo });
+/** @type {Awaited<ReturnType<typeof startWeb>> | null} */
+let web = null;
+const log = (msg) => { if (view.feed(msg, Date.now())) web?.changed(); const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
@@ -93,6 +100,12 @@ try {
     if (!labels.includes(l)) { await gh.createLabel(cfg, l); log(`created label ${l}`); }
   await recover(deps);
   log(`factory started for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`);
+  if (cfg.webPort !== null) {
+    try {
+      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken() });
+      out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
+    } catch (e) { log(`warning: ${e.message}`); }
+  }
   while (!stopping) {
     await ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
     await cleanup(deps, running);
@@ -122,5 +135,6 @@ try {
   killNow(1);
 } finally {
   out.close();
+  await web?.close();
   release();
 }

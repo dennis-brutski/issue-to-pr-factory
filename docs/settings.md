@@ -7,6 +7,7 @@
 |---|---|---|
 | `maxParallel` | 2 | runs at a time |
 | `maxParallelChecks` | 1 | check runs at a time across those runs (the checks, held-out checks and `testFiles` on the base); the others wait, logged as `#n waits for a free check slot`. Its default is in `lib/settings.mjs` |
+| `webPort` | null | the port of the cockpit page on 127.0.0.1; null = no page, 0 = any free port. The terminal prints the link to open. Its default is in `lib/settings.mjs` |
 | `confidenceThreshold` | 70 | the gate score an issue needs before it is built |
 | `maxTurns` | 150 | turns per agent session, unless `turns` sets one for its type |
 | `turns` | `{ gate: 30, review: 60, explore: 80, implement: 80 }` | turns per session type; fix, rework and merge get `maxTurns` |
