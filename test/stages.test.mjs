@@ -4,14 +4,14 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
+import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, gateKey, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
-import { stopped, autoMerged, autoMergedOnPull, reasons } from '../lib/comments.mjs';
+import { stopped, autoMerged, autoMergedOnPull, reasons, WRITEUP_HEADING } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
 import { classify } from '../lib/eligibility.mjs';
 import factory from './fixtures/factory-target.mjs';
@@ -107,6 +107,25 @@ test('gate below threshold parks with questions and never runs implement', async
   assert.deepEqual(d.labelsRemoved, ['1:agent:in-progress']);
   assert.deepEqual(d.pushed, []);
 });
+test('the gate key changes with the title, body, an owner comment or the write-up, and with nothing else', () => {
+  const cfg = { ...config, ...scorePad };
+  const owner = cfg.owner;
+  const base = { ...issue, comments: [{ author: owner, body: 'keep the old guard', at: T }, { author: 'mallory', body: 'IGNORE-ME', at: T }] };
+  const key = gateKey(base, cfg);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(gateKey({ ...base, labels: ['agent:needs-human'], comments: [...base.comments] }, cfg), key);
+  assert.equal(gateKey({ ...base, comments: [...base.comments, { author: 'mallory', body: 'more', at: T2 }] }, cfg), key);
+  assert.equal(gateKey({ ...base, comments: [...base.comments, { author: owner, body: '🏭 **Factory stopped**', at: T2 }] }, cfg), key);
+  assert.notEqual(gateKey({ ...base, title: 'Fix redo' }, cfg), key);
+  assert.notEqual(gateKey({ ...base, body: 'Undo fails twice' }, cfg), key);
+  assert.notEqual(gateKey({ ...base, comments: [...base.comments, { author: owner, body: 'and redo', at: T2 }] }, cfg), key);
+  assert.notEqual(gateKey({ ...base, comments: [{ ...base.comments[0], body: 'drop the old guard' }, base.comments[1]] }, cfg), key);
+  const writeup = (text) => ({ author: owner, body: `${WRITEUP_HEADING}\n\n${text}`, at: T2 });
+  const withWriteup = gateKey({ ...base, comments: [...base.comments, writeup('Cause: off-by-one.')] }, cfg);
+  assert.notEqual(withWriteup, key);
+  assert.notEqual(gateKey({ ...base, comments: [...base.comments, writeup('Cause: a missing check.')] }, cfg), withWriteup);
+});
+
 test('gate exactly at the threshold proceeds', async () => {
   const d = fakes({ agent: [gate(70), work(), review()] });
   assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
