@@ -1,6 +1,6 @@
 # 11. A local page shows and steers the factory
 
-Date: 2026-12-03 · Status: accepted · Amends [ADR 0006](0006-development-tools-may-be-dev-dependencies.md)
+Date: 2026-12-03 · Status: accepted, home network added 2026-12-03 · Amends [ADR 0006](0006-development-tools-may-be-dev-dependencies.md)
 
 ## Context
 
@@ -11,6 +11,10 @@ A page that can steer the factory is a way in. "It comes from this machine" does
 ## Decision
 
 - The factory serves the page on `127.0.0.1` only, when `webPort` is set (`null`, the default, means no page). Design: `docs/superpowers/specs/2026-12-02-web-cockpit-design.md`.
+- **Home network, over HTTPS only.** With `webHost` set, the page is also served on the computer's private address in the home network, so the owner can use it from a phone. Guests use that WLAN, and anyone with the WLAN password can read plain HTTP there, so this listener is HTTPS only. Its cookie also gets `Secure`. The listener on `127.0.0.1` stays plain HTTP: that traffic never leaves the machine.
+  - It never listens on `0.0.0.0` or a public address. `webHost` is `'lan'` (the one private IPv4 address of this machine) or an explicit private IPv4 address. Anything else stops the factory at start.
+  - Before it reads anything, it closes every connection whose sender is not a private address (loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, link-local; also when written IPv4-mapped in IPv6). So a router port forwarding set up by mistake still lets nothing in from the internet.
+  - The certificate is self-signed, made by the factory itself with `node:crypto` (no `openssl`, AGENTS.md rule 2), for the LAN address. It is kept in `~/.config/issue-to-pr-factory/cockpit/` with the key readable by the owner only. Agents cannot read the home folder (`denyRead: ['~']`), and setup and checks get an empty one. It is made again when the address changes. The terminal prints its SHA-256 fingerprint, so the owner can compare it on the phone's warning page once.
 - **Token.** 32 random bytes, new at every start, held in memory only: never in a file, a log line, the run folder or the page state. The terminal prints the link `http://127.0.0.1:<port>/?t=<token>`.
 - **Cookie.** The first load with a valid token gets `cockpit=<token>; HttpOnly; SameSite=Strict; Path=/` and a redirect without the token, so it leaves the address bar and the history. Every request needs the cookie, reads included: logs and diffs can hold what the sandbox must not see. Tokens are compared in constant time.
 - **Origin.** Every write (POST, PATCH, DELETE) also needs an `Origin` equal to the server's own address.
@@ -19,7 +23,7 @@ A page that can steer the factory is a way in. "It comes from this machine" does
 - The page is Vue 3, built with Vite in `web/` (ADR 0006 as amended). `lib/` and `factory.mjs` still import only Node's standard library.
 - Its state comes from the same log lines the terminal reads (ADR 0002), not from a second event system.
 
-Considered and not taken: trusting requests from localhost without a token (setup can reach it), keeping the token in the URL (it stays in the history, and the live stream cannot send a header), reaching the page from other machines, editing `targets/` or trust settings from the page, Vue without a build step, and a page with no framework.
+Considered and not taken: trusting requests from localhost without a token (setup can reach it), plain HTTP in the home network (guests on the WLAN could read the cookie), listening on `0.0.0.0` (it would also serve Docker, VPN and any other interface), `openssl` for the certificate (a new tool to run the factory), an SSH tunnel or a mesh VPN from the phone (more setup on the phone for the same result), keeping the token in the URL (it stays in the history, and the live stream cannot send a header), reaching the page from other machines, editing `targets/` or trust settings from the page, Vue without a build step, and a page with no framework.
 
 ## Consequences
 
