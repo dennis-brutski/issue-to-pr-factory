@@ -128,3 +128,8 @@ test('off Live, no row is active', async () => {
   const rail = await mountRailAt('/run/1', [run(1)]);
   expect(active(rail)).toEqual([]);
 });
+
+test("a finished row links to its issue's History", async () => {
+  const rail = await mountRail([run(13, { status: 'done', endedAt: NOW, end: 'merged' })]);
+  expect(rail.find('[data-section=finished] a.rrow').attributes('href')).toBe('/history/13');
+});
