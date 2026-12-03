@@ -1,0 +1,67 @@
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+import { inbox as readInbox, type Result } from '../api';
+import { useToasts } from '../composables/useToasts';
+import { itemsOf } from '../model/inbox';
+import type { Inbox } from '../types';
+
+/** The least time between two loads that follow the live state, in milliseconds. */
+const EVERY = 10_000;
+
+/**
+ * What waits for the owner (`/api/inbox`), and the actions on it. The inbox page loads it, and so does every change of
+ * the live state, at most every 10 s; an action loads it again.
+ */
+export const useInboxStore = defineStore('inbox', () => {
+  const inbox = ref<Inbox | null>(null);
+  const error = ref<string | null>(null);
+  /** The items with an action under way. */
+  const busy = ref<number[]>([]);
+  /** The items whose answer form is open, so a compact card on Live can open it on the inbox page. */
+  const answering = ref<number[]>([]);
+  const items = computed(() => itemsOf(inbox.value));
+  const count = computed(() => items.value.length);
+  const { toast } = useToasts();
+  let lastAt = -Infinity;
+  let later: ReturnType<typeof setTimeout> | undefined;
+
+  /** Reads the inbox now. A failure keeps the last inbox and sets `error`. */
+  async function load() {
+    clearTimeout(later);
+    later = undefined;
+    lastAt = Date.now();
+    const r = await readInbox();
+    if (r.ok) {
+      inbox.value = r.inbox;
+      error.value = null;
+    } else error.value = r.error;
+  }
+
+  /** Reads the inbox at most every 10 s: asked sooner, it reads once when the 10 s are up. */
+  function refresh() {
+    if (later) return;
+    const wait = lastAt + EVERY - Date.now();
+    if (wait <= 0) void load();
+    else later = setTimeout(() => void load(), wait);
+  }
+
+  /**
+   * Runs one action on an item, unless one is under way on it, then shows its outcome as a toast and loads the inbox again.
+   * @param n the item
+   * @param action the API call
+   * @param done the toast's text when it worked
+   * @returns whether the action ran and worked
+   */
+  async function act(n: number, action: () => Promise<Result<unknown>>, done: string): Promise<boolean> {
+    if (busy.value.includes(n)) return false;
+    busy.value = [...busy.value, n];
+    const r = await action();
+    busy.value = busy.value.filter((b) => b !== n);
+    if (r.ok) toast({ text: done, icon: 'check', tone: 'done' });
+    else toast({ text: r.error, icon: 'warn', tone: 'fail' });
+    await load();
+    return r.ok;
+  }
+
+  return { inbox, error, busy, answering, items, count, load, refresh, act };
+});

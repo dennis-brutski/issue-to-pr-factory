@@ -6,6 +6,7 @@ import App from './App.vue';
 import { useToasts } from './composables/useToasts';
 import { createAppRouter } from './router';
 import { useCockpitStore } from './stores/cockpit';
+import { useInboxStore } from './stores/inbox';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -214,4 +215,17 @@ test('offline, the frame is dimmed', async () => {
   useCockpitStore().lost();
   await app.vm.$nextTick();
   expect(app.find('.app').classes()).toContain('is-off');
+});
+
+test('a new live state loads the inbox', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(new Response('{"stopped":[],"ready":[{"number":4,"title":"Dark mode","url":"","priority":null,"effort":null,"body":""}],"setup":[]}'));
+  });
+  const app = mountApp();
+  receive();
+  await vi.waitFor(() => expect(useInboxStore().count).toBe(1));
+  expect(urls).toEqual(['/api/inbox']);
+  app.unmount();
 });
