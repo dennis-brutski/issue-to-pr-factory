@@ -1,0 +1,101 @@
+// The cockpit inbox: stopped items, issues ready to approve, and setup approvals. Pure.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { config } from './fixtures/config.mjs';
+import { inbox } from '../lib/inbox.mjs';
+import { stopped, reasons, approveSetup, rework, gateQuestions } from '../lib/comments.mjs';
+import { list, fence } from '../lib/text.mjs';
+
+const OWNER = config.owner;
+const NEEDS = config.states.needsHuman;
+const cfg = { ...config, target: 'web', repo: 'me/web', runDir: '/f/runs/web' };
+const at = (h) => `2026-11-01T${String(h).padStart(2, '0')}:00:00Z`;
+const says = (body, h, author = OWNER) => ({ author, body, at: at(h) });
+const item = (number, comments = [], o = {}) => ({ number, kind: 'issue', title: `Item ${number}`, body: `Body ${number}`,
+  labels: [NEEDS], comments, headRef: null, ...o });
+const one = (candidates) => inbox({ candidates, openIssues: [], cfg }).stopped[0];
+
+const SHA = 'a'.repeat(40);
+// The text lib/verify.mjs parks with before setup, as the implement stage posts it.
+const beforeSetup = (sha, files) => stopped('implement',
+  `The branch changes protected files, so the factory did not run setup with network on it:\n${list(files)}\nReview them in \`/w\`; to go ahead, merge or revert them, then remove the label.`
+  + `\n\nOr, once you have read them and they are right, approve setup for the branch as it is now, at ${sha}, with this comment, then remove the label:\n\n${fence(approveSetup(sha))}`,
+  NEEDS);
+
+test('a check failed: its label, its stage, no confidence, no draft', () => {
+  const stop = stopped('implement', reasons.checkFailed('npm test', 'boom'), NEEDS);
+  const s = one([item(7, [says(stop, 3)])]);
+  assert.equal(s.number, 7);
+  assert.equal(s.stop, stop);
+  assert.equal(s.label, 'a check failed');
+  assert.equal(s.at, at(3));
+  assert.equal(s.stage, 'implement');
+  assert.equal(s.confidence, null);
+  assert.equal(s.needs, null);
+  assert.equal(s.reworks, 0);
+  assert.equal(s.draft, false);
+  assert.equal(s.worktree, null);
+});
+
+test('not clear enough: its confidence and what it needs', () => {
+  const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?']).text), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.equal(s.label, 'not clear enough');
+  assert.equal(s.stage, 'gate');
+  assert.equal(s.confidence, 55);
+  assert.equal(s.needs, 70);
+});
+
+test('reworks counts the owner\'s rework comments on the item', () => {
+  const stop = stopped('review', reasons.couldNotRework('stuck'), NEEDS);
+  const s = one([item(9, [says(rework('one'), 1), says(rework('two'), 2), says(rework('not mine'), 3, 'someone'), says(stop, 4)])]);
+  assert.equal(s.reworks, 2);
+});
+
+test('a draft stop is a draft', () => {
+  const stop = stopped('implement', reasons.draft('https://github.com/me/web/pull/12', list(['package.json'])), NEEDS);
+  const s = one([item(10, [says(stop, 1)])]);
+  assert.equal(s.label, 'protected files (draft)');
+  assert.equal(s.draft, true);
+});
+
+test('a stop before setup is in stopped and in setup, with its sha and files', () => {
+  const stop = beforeSetup(SHA, ['package.json', 'scripts/setup.sh']);
+  const r = inbox({ candidates: [item(11, [says(stop, 1)])], openIssues: [], cfg });
+  assert.equal(r.stopped.length, 1);
+  assert.equal(r.stopped[0].label, 'protected files (before setup)');
+  assert.equal(r.setup.length, 1);
+  assert.equal(r.setup[0].number, 11);
+  assert.equal(r.setup[0].sha, SHA);
+  assert.deepEqual(r.setup[0].files, ['package.json', 'scripts/setup.sh']);
+});
+
+test('a hand-set label has no label, stage or time', () => {
+  const s = one([item(12, [says('look at this', 1)])]);
+  assert.equal(s.label, null);
+  assert.equal(s.at, null);
+  assert.equal(s.stage, null);
+  assert.equal(s.draft, false);
+  assert.deepEqual(s.answers, ['look at this']);
+});
+
+test('items without agent:needs-human are not stopped', () => {
+  assert.deepEqual(inbox({ candidates: [item(13, [], { labels: [] })], openIssues: [], cfg }).stopped, []);
+});
+
+test('ready: the issues readiness lets through, in sortReady order, body cut to 600 characters', () => {
+  const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
+    body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
+    priority: null, effort: null, ...o });
+  const openIssues = [
+    issue(1, { priority: 'Low' }),
+    issue(2, { priority: 'Urgent', effort: 'High' }),
+    issue(3, { priority: 'Urgent', effort: 'Low', body: 'x'.repeat(700) }),
+    issue(4, { priority: 'Urgent', labels: [config.triggers.implement] }),
+  ];
+  const { ready } = inbox({ candidates: [], openIssues, cfg });
+  assert.deepEqual(ready.map((r) => r.number), [3, 2, 1]);
+  assert.deepEqual(ready[1], { number: 2, title: 'Issue 2', url: 'https://github.com/me/web/issues/2', priority: 'Urgent',
+    effort: 'High', body: 'Body 2' });
+  assert.equal(ready[0].body, 'x'.repeat(600));
+});
