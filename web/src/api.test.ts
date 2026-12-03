@@ -123,6 +123,19 @@ test('a read sends no body', async () => {
   expect(sent).toEqual([{ url: '/api/inbox', method: 'GET' }]);
 });
 
+test('a write without a body still says it is JSON, or the server refuses it', async () => {
+  answers(200, '{"stopped":7}');
+  const r = await call('POST /api/runs/:issue/stop', { issue: 7 });
+  expect(r).toEqual({ ok: true, answer: { stopped: 7 } });
+  expect(sent).toEqual([{ url: '/api/runs/7/stop', method: 'POST', headers: { 'content-type': 'application/json' } }]);
+});
+
+test('a param can be a name, and is encoded', async () => {
+  answers(200, '{"settings":[]}');
+  await call('DELETE /api/settings/:key', { key: 'max runs' });
+  expect(sent).toEqual([{ url: '/api/settings/max%20runs', method: 'DELETE', headers: { 'content-type': 'application/json' } }]);
+});
+
 test.each([409, 502])('a %i answers the server\'s error', async (status) => {
   answers(status, '{"error":"#7 has no session running"}');
   expect(await call('POST /api/runs/:issue/stop', { issue: 7 })).toEqual({ ok: false, status, error: '#7 has no session running' });

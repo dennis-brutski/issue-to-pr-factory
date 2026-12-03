@@ -49,11 +49,11 @@ export type Answer<K extends keyof CockpitApi> =
  * Calls a cockpit route, typed by its key in CockpitApi. Never throws for an HTTP error or a lost network.
  * @param route the key, like `'POST /api/issues/:n/approve'`
  * @param params a value for each `:name` in the path; a missing one throws, and nothing is sent
- * @param body the route's JSON body; a read takes none
+ * @param body the route's JSON body; a read takes none, and every write says it is JSON, with or without one
  */
 export function call<K extends keyof CockpitApi>(
   route: K,
-  params: Record<string, number>,
+  params: Record<string, string | number>,
   ...body: CockpitApi[K]['body'] extends never ? [] : [CockpitApi[K]['body']]
 ): Promise<Answer<K>> {
   const space = route.indexOf(' ');
@@ -62,9 +62,10 @@ export function call<K extends keyof CockpitApi>(
     if (params[name] === undefined) throw new Error(`${route} needs a value for :${name}`);
     return encodeURIComponent(params[name]);
   });
-  const init: RequestInit = body.length
-    ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body[0]) }
-    : { method };
+  // The server refuses a write that is not JSON, even one without a body: it reads an empty body as {}.
+  const init: RequestInit =
+    method === 'GET' ? { method } : { method, headers: { 'content-type': 'application/json' } };
+  if (body.length) init.body = JSON.stringify(body[0]);
   return send<K>(path, init);
 }
 
