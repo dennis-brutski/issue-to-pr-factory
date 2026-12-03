@@ -7,7 +7,8 @@
     "build": "vite build",
     "test": "vitest run",
     "lint": "eslint --max-warnings 0 .",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "shots": "vite build && node scripts/shots.ts"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.0",
@@ -24,6 +25,7 @@
     "eslint": "10.16.0",
     "eslint-plugin-vue": "10.13.0",
     "happy-dom": "21.0.4",
+    "playwright": "1.61.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vite": "8.4.1",
