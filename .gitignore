@@ -5,3 +5,4 @@ local.mjs
 targets/*
 # The resolve-stops skill's own settings (owner, paths, notebook id)
 factory-resolve-stops/config.json
+web/dist/
