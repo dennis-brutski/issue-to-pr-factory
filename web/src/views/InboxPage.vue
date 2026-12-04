@@ -1,9 +1,100 @@
 <!-- prototype: inboxH -->
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import BaseButton from '../components/base/BaseButton.vue';
+import BaseCard from '../components/base/BaseCard.vue';
+import InboxCard from '../components/inbox/InboxCard.vue';
+import InboxEmpty from '../components/inbox/InboxEmpty.vue';
+import { useLayout } from '../composables/useLayout';
+import { type Filter, shown } from '../model/inbox';
+import { useInboxStore } from '../stores/inbox';
+
+const store = useInboxStore();
+const layout = useLayout();
+const filter = ref<Filter>('all');
+const items = computed(() => shown(store.items, filter.value));
+const count = (f: Filter) => shown(store.items, f).length;
+const FILTERS: [Filter, string][] = [['all', 'All'], ['stopped', 'Stopped'], ['setup', 'Setup'], ['ready', 'Ready']];
+/** What an empty filter says (not in the prototype). */
+const NONE: Record<Filter, string> = {
+  all: '', stopped: 'Nothing stopped.', setup: 'No setup waits for approval.', ready: 'No issue is ready to approve.',
+};
+// On a phone the page has no filters, so it always shows all.
+const kept = computed(() => (layout.value === 'phone' ? store.items : items.value));
+
+onMounted(() => void store.load());
 </script>
 
 <template>
-  <h1 class="h1">
-    Inbox
-  </h1>
+  <div class="head">
+    <h1 class="h1">
+      Inbox
+    </h1>
+    <span
+      v-if="store.count"
+      class="dim"
+    >{{ store.count }} wait for you · newest first</span>
+    <span class="grow" />
+    <div
+      v-if="layout !== 'phone'"
+      class="filters"
+      role="group"
+      aria-label="Filter"
+    >
+      <button
+        v-for="[f, label] in FILTERS"
+        :key="f"
+        type="button"
+        :aria-pressed="filter === f"
+        @click="filter = f"
+      >
+        {{ label }} <span class="mono">{{ count(f) }}</span>
+      </button>
+    </div>
+  </div>
+  <BaseCard
+    v-if="store.error && !store.inbox"
+    class="empty"
+    role="alert"
+  >
+    <b>The inbox could not be read.</b>
+    <span class="dim sub">{{ store.error }}</span>
+  </BaseCard>
+  <div
+    v-else-if="kept.length"
+    :class="['icols', { one: layout === 'phone' }]"
+  >
+    <InboxCard
+      v-for="entry in kept"
+      :key="`${entry.kind}-${entry.item.number}`"
+      :entry="entry"
+    />
+  </div>
+  <InboxEmpty v-else-if="!store.count" />
+  <BaseCard
+    v-else
+    class="empty"
+  >
+    <b>{{ NONE[filter] }}</b>
+    <BaseButton
+      variant="ghost"
+      data-all
+      @click="filter = 'all'"
+    >
+      Show all {{ store.count }}
+    </BaseButton>
+  </BaseCard>
 </template>
+
+<style scoped>
+.head{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.h1{margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.grow{flex:1}
+.filters{display:flex;gap:.35rem;flex-wrap:wrap}
+.filters button{font-size:var(--t-sm);padding:.3rem .7rem;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--text-2);cursor:pointer;display:inline-flex;gap:.4rem;align-items:center}
+.filters button[aria-pressed=true]{background:var(--surface-3);color:var(--text);border-color:var(--text-3)}
+.icols{display:grid;grid-template-columns:repeat(auto-fill,minmax(26rem,1fr));gap:1rem;align-items:start}
+.icols.one{grid-template-columns:1fr}
+.empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
+.sub{font-size:var(--t-sm)}
+</style>

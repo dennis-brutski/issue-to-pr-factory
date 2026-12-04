@@ -1,0 +1,111 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { inbox, setupDiff } from '../api';
+import { makeInbox, makeReady, makeSetup, makeStopped } from '../components/inbox/fixtures';
+import InboxCard from '../components/inbox/InboxCard.vue';
+import { createAppRouter } from '../router';
+import type { Inbox } from '../types';
+import InboxPage from './InboxPage.vue';
+
+vi.mock('../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn() }));
+
+// A matchMedia for a window this many pixels wide.
+function width(px: number) {
+  vi.stubGlobal('matchMedia', (media: string) => {
+    const max = /max-width:\s*([\d.]+)px/.exec(media);
+    const min = /min-width:\s*([\d.]+)px/.exec(media);
+    return { media, matches: (!max || px <= Number(max[1])) && (!min || px >= Number(min[1])), addEventListener() {}, removeEventListener() {} };
+  });
+}
+
+const BOX = makeInbox({
+  stopped: [makeStopped({ number: 1 }), makeStopped({ number: 2, at: '2026-12-03T11:00:00Z' })],
+  setup: [makeSetup({ number: 7, at: '2026-12-03T09:00:00Z' })],
+  ready: [makeReady(5)],
+});
+
+async function mountPage(box: Inbox = BOX) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  vi.mocked(inbox).mockResolvedValue({ ok: true, inbox: box });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  return page;
+}
+
+const shown = (page: Awaited<ReturnType<typeof mountPage>>) => page.findAllComponents(InboxCard).map((c) => c.props('entry').item.number);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(Date.parse('2026-12-03T13:00:00Z'));
+  vi.mocked(inbox).mockReset();
+  vi.mocked(setupDiff).mockResolvedValue({ ok: true, sha: 'a1b2c3d', files: [], diff: '' });
+  width(1440);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test('the page loads the inbox and shows every item, newest first', async () => {
+  const page = await mountPage();
+  expect(inbox).toHaveBeenCalledTimes(1);
+  expect(page.find('h1').text()).toBe('Inbox');
+  expect(page.find('.head .dim').text()).toBe('4 wait for you · newest first');
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+});
+
+test('the filters show their counts, and each keeps only its kind', async () => {
+  const page = await mountPage();
+  const filters = () => page.findAll('.filters button');
+  expect(filters().map((b) => b.text().replace(/\s+/g, ' '))).toEqual(['All 4', 'Stopped 2', 'Setup 1', 'Ready 1']);
+  expect(filters().map((b) => b.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+  await filters()[1].trigger('click');
+  expect(shown(page)).toEqual([2, 1]);
+  expect(filters()[1].attributes('aria-pressed')).toBe('true');
+  await filters()[2].trigger('click');
+  expect(shown(page)).toEqual([7]);
+  await filters()[3].trigger('click');
+  expect(shown(page)).toEqual([5]);
+  await filters()[0].trigger('click');
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+});
+
+test('an empty inbox says nothing waits', async () => {
+  const page = await mountPage(makeInbox());
+  expect(page.findAllComponents(InboxCard)).toHaveLength(0);
+  expect(page.find('.empty').text()).toContain('Nothing waits for you.');
+  expect(page.find('.empty').text()).toContain('The inbox fills when a run stops or an issue is ready.');
+  expect(page.find('.head .dim').exists()).toBe(false);
+});
+
+test('a filter that keeps nothing says so and can show all again', async () => {
+  const page = await mountPage(makeInbox({ ready: [makeReady(5)] }));
+  await page.findAll('.filters button')[1].trigger('click');
+  expect(page.find('.empty').text()).toContain('Nothing stopped.');
+  await page.find('.empty [data-all]').trigger('click');
+  expect(shown(page)).toEqual([5]);
+});
+
+test('on a phone, the page has no filters and one column', async () => {
+  width(390);
+  const page = await mountPage();
+  expect(page.find('.filters').exists()).toBe(false);
+  expect(page.find('.icols').classes()).toContain('one');
+});
+
+test('an inbox that cannot be read says why', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  vi.mocked(inbox).mockResolvedValue({ ok: false, error: 'gh failed' });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  expect(page.find('[role=alert]').text()).toContain('gh failed');
+});
