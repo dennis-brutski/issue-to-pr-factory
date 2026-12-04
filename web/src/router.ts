@@ -5,6 +5,7 @@ import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
+import StatsPage from './views/StatsPage.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -21,6 +22,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },
   { path: '/history', name: 'history', component: HistoryPage, meta: { nav: { label: 'History', icon: 'history' } } },
   { path: '/history/:issue', name: 'history-run', component: HistoryRun, meta: { navAs: 'history' } },
+  { path: '/stats', name: 'stats', component: StatsPage, meta: { nav: { label: 'Stats', icon: 'stats' } } },
 ];
 
 /**
