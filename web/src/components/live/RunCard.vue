@@ -11,6 +11,7 @@ import { useCockpitStore } from '../../stores/cockpit';
 import { cachedPercent, clock, money, tokens } from '../../model/format';
 import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
+import IdleReadout from './IdleReadout.vue';
 import RunPipeline from './RunPipeline.vue';
 import StopButton from './StopButton.vue';
 
@@ -60,17 +61,10 @@ const cached = computed(() => cachedPercent(props.run));
           {{ since(run.startedAt) }}
         </div>
       </div>
-      <div>
-        <div class="lbl">
-          Since last step
-        </div>
-        <div
-          class="idle mono"
-          data-idle
-        >
-          {{ since(run.lastStepAt ?? run.startedAt) }}
-        </div>
-      </div>
+      <IdleReadout
+        :run="run"
+        fill
+      />
     </div>
     <RunPipeline
       :run="run"
@@ -131,7 +125,6 @@ const cached = computed(() => cachedPercent(props.run));
 .rc-times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.25rem;align-items:end;padding:.8rem 1.1rem;border-bottom:1px solid var(--line)}
 .grow{flex:1}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
-.idle{font-size:var(--t-lg);font-weight:500;margin-top:.3rem}
 .now{margin:0 1.1rem 1rem;padding:.7rem .85rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .75rem;align-items:center}
 .now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
 .pause{color:var(--wait)}

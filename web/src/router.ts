@@ -6,6 +6,7 @@ import HistoryRun from './views/HistoryRun.vue';
 import InboxPage from './views/InboxPage.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
+import SettingsPage from './views/SettingsPage.vue';
 import StatsPage from './views/StatsPage.vue';
 
 declare module 'vue-router' {
@@ -25,6 +26,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/history', name: 'history', component: HistoryPage, meta: { nav: { label: 'History', icon: 'history' } } },
   { path: '/history/:issue', name: 'history-run', component: HistoryRun, meta: { navAs: 'history' } },
   { path: '/stats', name: 'stats', component: StatsPage, meta: { nav: { label: 'Stats', icon: 'stats' } } },
+  { path: '/settings', name: 'settings', component: SettingsPage, meta: { nav: { label: 'Settings', icon: 'settings' } } },
 ];
 
 /**

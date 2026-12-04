@@ -1799,10 +1799,10 @@ describe('gate model', () => {
     }
   });
 
-  test('the provenance line names the gate model only when it differs', async () => {
-    assert.match((await run({ model: 'opus', gateModel: 'sonnet' })).last, / · model opus \(gate sonnet\) · gate confidence 87 · /);
+  test('the provenance line names the gate model, and model when there is no gateModel', async () => {
+    assert.match((await run({ model: 'opus', gateModel: 'sonnet' })).last, / · gate sonnet · implement opus · review opus · gate confidence 87 · /);
     for (const gateModel of ['opus', undefined, null])
-      assert.match((await run({ model: 'opus', gateModel })).last, / · model opus · gate confidence 87 · /);
+      assert.match((await run({ model: 'opus', gateModel })).last, / · gate opus · implement opus · review opus · gate confidence 87 · /);
   });
 });
 
@@ -1908,13 +1908,13 @@ describe('implement model', () => {
     assert.deepEqual(x.seen.map((s) => s.model), ['sonnet', 'opus', 'opus']);
   });
 
-  test('the provenance line names the implement model only when it differs', async () => {
+  test('the provenance line names the implement model, and the difficulty only when it differs from model', async () => {
     assert.match((await run(simpleGate, { model: 'opus', gateModel: 'sonnet', simpleModel: 'sonnet' })).last,
-      / · model opus \(gate sonnet\) · implement sonnet \(simple\) · gate confidence 90 · /);
+      / · gate sonnet · implement sonnet \(simple\) · review opus · gate confidence 90 · /);
     assert.match((await run({ ...simpleGate, difficulty: 'hard' }, { model: 'opus', gateModel: 'sonnet', simpleModel: 'sonnet' })).last,
-      / · model opus \(gate sonnet\) · gate confidence 90 · /);
+      / · gate sonnet · implement opus · review opus · gate confidence 90 · /);
     assert.match((await run(simpleGate, { model: 'opus', gateModel: 'opus', simpleModel: null })).last,
-      / · model opus · gate confidence 90 · /);
+      / · gate opus · implement opus · review opus · gate confidence 90 · /);
   });
 });
 
@@ -1996,7 +1996,7 @@ describe('provenance', () => {
     assert.equal(r.outcome, 'done', r.detail);
     const body = opened[0].body;
     const last = body.trimEnd().split('\n').at(-1);
-    assert.equal(last, '🏭 Built by issue-to-pr-factory f00ba12 · model opus-test · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
+    assert.equal(last, '🏭 Built by issue-to-pr-factory f00ba12 · gate opus-test · implement opus-test · review opus-test · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
     assert.match(body, /\n---\n🏭 Built by/);
     assert.match(body, /Closes #7/);
   });
@@ -2012,7 +2012,7 @@ describe('provenance', () => {
   test('an unknown factory commit says unknown', async () => {
     const { d, opened } = deps();
     await runItem(issue, 'implement', d, 4201);
-    assert.match(opened[0].body, /🏭 Built by issue-to-pr-factory unknown · model opus-test · gate confidence 87 ·/);
+    assert.match(opened[0].body, /🏭 Built by issue-to-pr-factory unknown · gate opus-test · implement opus-test · review opus-test · gate confidence 87 ·/);
   });
 });
 

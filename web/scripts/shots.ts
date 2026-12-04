@@ -1,14 +1,14 @@
 // `npm run shots`: screenshots of the built page and of Claude Design's prototype, at the sizes and themes the owner
-// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events
-// fixed stats from a fake /api/stats and a fixed inbox from a fake /api/inbox (with its setup diff); Live, Stats and the
-// inbox are shot, each beside the prototype's own screen.
+// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events,
+// the idle limit from a fake /api/settings, fixed stats from a fake /api/stats and a fixed inbox from a fake /api/inbox
+// (with its setup diff); Live, Stats and the inbox are shot, each beside the prototype's own screen.
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import type { CockpitState, Inbox, Run, Stats } from '../src/types';
+import type { CockpitState, Inbox, Run, Settings, Stats } from '../src/types';
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -78,6 +78,12 @@ function stateAt(now: number): CockpitState {
     ],
   };
 }
+
+// The idle limit for "Since last step".
+const SETTINGS: Settings = {
+  settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+  restartNeeded: [],
+};
 
 // `days` days of stats ending today, the same on every run: a quiet day every week, the rest varied by a fixed pattern.
 function statsFor(days: number, now: number): Stats {
@@ -178,6 +184,11 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     res.write(`event: state\ndata: ${JSON.stringify(stateAt(Date.now()))}\n\n`);
     return; // kept open, as the factory does
+  }
+  if (path === '/api/settings') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(SETTINGS));
+    return;
   }
   if (path === '/api/stats') {
     const days = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('days'));
