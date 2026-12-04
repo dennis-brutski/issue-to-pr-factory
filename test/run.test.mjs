@@ -142,6 +142,26 @@ test('transientPush is true for errors on GitHub\'s or the network\'s side, fals
   for (const m of real) assert.equal(transientPush(m), false, m);
 });
 
+test('transientPush does not take an issue number in the branch name for a status code', () => {
+  const real = [
+    ' ! [rejected] abc -> factory/issue-503 (non-fast-forward)',
+    ' ! [rejected] abc -> factory/issue-504 (fetch first)',
+    'remote: error: GH013: Repository rule violations found for refs/heads/factory/issue-502.',
+    ' ! [remote rejected] abc -> factory/issue-500 (protected branch hook declined)',
+  ];
+  for (const m of real) assert.equal(transientPush(m), false, m);
+  const transient = [
+    ' ! [remote rejected] abc -> factory/issue-403 (fatal error in commit_refs_rules)',
+    'error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502',
+  ];
+  for (const m of transient) assert.equal(transientPush(m), true, m);
+});
+
+test('transientPush is false when a permanent kind comes with a transient one', () => {
+  assert.equal(transientPush('fatal: the remote end hung up unexpectedly\n ! [rejected] abc -> factory/issue-1 (non-fast-forward)'), false);
+  assert.equal(transientPush("fatal: Authentication failed for 'https://github.com/o/r/'\nfatal: early EOF"), false);
+});
+
 // verifyAndPush retries a push that GitHub failed on its side: 3 tries, waiting 10 s, then 30 s.
 describe('run.verifyAndPush when the push fails', () => {
   const RULES = 'remote: fatal error in commit_refs_rules\n ! [remote rejected] abc -> factory/issue-1 (fatal error in commit_refs_rules)';
