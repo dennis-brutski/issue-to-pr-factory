@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { call, connect, history, historyRun, stats, stopRun } from './api';
+import { access, call, changeSetting, connect, history, historyRun, resetSetting, settings, stats, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -167,6 +167,38 @@ test('a write without its body is a type error', () => {
   // @ts-expect-error approve takes { stage }
   void call('POST /api/issues/:n/approve', { n: 7 });
   expect(sent).toHaveLength(1);
+});
+
+const SETTINGS = '{"settings":[{"key":"pollSec","value":60,"source":"page","editable":true,"applies":"now","fileValue":120}],"restartNeeded":[]}';
+
+test('settings() reads every setting', async () => {
+  answers(200, SETTINGS);
+  const r = await settings();
+  expect(r).toEqual({ ok: true, answer: JSON.parse(SETTINGS) });
+  expect(sent).toEqual([{ url: '/api/settings', method: 'GET' }]);
+});
+
+test('changeSetting() sends the one key and its value', async () => {
+  answers(200, SETTINGS);
+  await changeSetting('turns', { implement: 90 });
+  expect(sent).toEqual([{ url: '/api/settings', method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"turns":{"implement":90}}' }]);
+});
+
+test('changeSetting() answers the server\'s error', async () => {
+  answers(400, '{"error":"maxParallel must be a whole number of at least 1"}');
+  expect(await changeSetting('maxParallel', 0)).toEqual({ ok: false, status: 400, error: 'maxParallel must be a whole number of at least 1' });
+});
+
+test('resetSetting() deletes the page\'s change of the key', async () => {
+  answers(200, SETTINGS);
+  await resetSetting('pollSec');
+  expect(sent).toEqual([{ url: '/api/settings/pollSec', method: 'DELETE', headers: { 'content-type': 'application/json' } }]);
+});
+
+test('access() reads the addresses', async () => {
+  answers(200, '{"local":"http://127.0.0.1:7777","home":null,"homeLink":null,"fingerprint":null}');
+  expect(await access()).toEqual({ ok: true, answer: { local: 'http://127.0.0.1:7777', home: null, homeLink: null, fingerprint: null } });
+  expect(sent).toEqual([{ url: '/api/access', method: 'GET' }]);
 });
 
 test('history() reads every past run', async () => {

@@ -7,6 +7,7 @@ import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
+import IdleReadout from '../components/live/IdleReadout.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import NowReadout from '../components/live/NowReadout.vue';
 import RunPipeline from '../components/live/RunPipeline.vue';
@@ -16,12 +17,17 @@ import { useNow } from '../composables/useNow';
 import { useShownRun } from '../composables/useShownRun';
 import { clock } from '../model/format';
 import { useCockpitStore } from '../stores/cockpit';
+import { useSettingsStore } from '../stores/settings';
 
 const store = useCockpitStore();
 const now = useNow();
 const run = useShownRun();
 const since = (ms: number) => clock((now.value - ms) / 1000);
 const live = computed(() => store.connection === 'live');
+
+// The idle limit under "Since last step" comes from the settings.
+const settings = useSettingsStore();
+if (!settings.settings) void settings.load();
 </script>
 
 <template>
@@ -69,17 +75,7 @@ const live = computed(() => store.connection === 'live');
             {{ since(run.startedAt) }}
           </div>
         </div>
-        <div>
-          <div class="lbl">
-            Since last step
-          </div>
-          <div
-            class="idle mono"
-            data-idle
-          >
-            {{ since(run.lastStepAt ?? run.startedAt) }}
-          </div>
-        </div>
+        <IdleReadout :run="run" />
       </div>
       <div class="hero-b">
         <RunPipeline :run="run" />
@@ -124,7 +120,6 @@ const live = computed(() => store.connection === 'live');
 .hero-b{display:flex;min-height:0}
 .grow{flex:1}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
-.idle{font-size:var(--t-lg);font-weight:500;margin-top:.3rem}
 .bottom{display:flex;gap:1rem;flex:1;min-height:15rem}
 .activity{flex:1;min-width:0;display:flex;flex-direction:column}
 .card-h{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);flex-wrap:wrap}

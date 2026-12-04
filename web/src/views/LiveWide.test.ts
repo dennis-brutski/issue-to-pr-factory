@@ -18,9 +18,14 @@ function mountWide(runs: Run[]) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
+  // The wide page reads the settings for the idle limit; no factory answers here.
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test('three running runs show as three cards, oldest first', () => {
   const wide = mountWide([
@@ -42,9 +47,29 @@ test('nothing running says Nothing to do.', () => {
   expect(wide.text()).toContain('Nothing to do.');
 });
 
-afterEach(() => vi.unstubAllGlobals());
+test('the wide page reads the settings for the idle limit on every card', async () => {
+  const urls: string[] = [];
+  const answer = {
+    settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+    restartNeeded: [],
+  };
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(new Response(JSON.stringify(answer), { status: 200 }));
+  });
+  const wide = mountWide([makeRun({ issue: 1 }), makeRun({ issue: 2 })]);
+  await flushPromises();
+  expect(urls).toEqual(['/api/settings']);
+  expect(wide.findAll('[data-idle-limit]').map((x) => x.text())).toEqual(['of 25:00 idle limit', 'of 25:00 idle limit']);
+});
 
 let asked: string[];
+
+// The settings the wide page reads for the idle limit, answered apart from the stats.
+const SETTINGS = {
+  settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+  restartNeeded: [],
+};
 
 /** A window this many pixels wide, whose stats read answers 30 days of stats. */
 function widthWithStats(px: number) {
@@ -55,6 +80,7 @@ function widthWithStats(px: number) {
     return { media, matches: !min || px >= Number(min[1]), addEventListener() {}, removeEventListener() {} };
   });
   vi.stubGlobal('fetch', (url: string) => {
+    if (url === '/api/settings') return Promise.resolve(new Response(JSON.stringify(SETTINGS), { status: 200 }));
     asked.push(url);
     return Promise.resolve(new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
   });
@@ -109,6 +135,7 @@ test('a failed stats read is tried again on the next tick', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   let fail = true;
   vi.stubGlobal('fetch', (url: string) => {
+    if (url === '/api/settings') return Promise.resolve(new Response(JSON.stringify(SETTINGS), { status: 200 }));
     asked.push(url);
     return Promise.resolve(fail
       ? new Response('{"error":"gh failed"}', { status: 502 })

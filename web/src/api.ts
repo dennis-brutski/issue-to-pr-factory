@@ -108,6 +108,35 @@ async function send<K extends keyof CockpitApi>(path: string, init: RequestInit)
   return { ok: false, status: res.status, error };
 }
 
+/** Every setting, with its source, when a change applies and, for the ones the page may change, what the files say. */
+export function settings(): Promise<Answer<'GET /api/settings'>> {
+  return call('GET /api/settings', {});
+}
+
+/**
+ * Changes one operating setting. The server checks it and refuses the trust settings.
+ * @param key the setting's name
+ * @param value its new value, as the server's type check takes it
+ * @returns every setting after the change, or the server's reason it refused
+ */
+export function changeSetting(key: string, value: unknown): Promise<Answer<'PATCH /api/settings'>> {
+  return call('PATCH /api/settings', {}, { [key]: value });
+}
+
+/**
+ * Takes the page's change of a setting back, so the files' value is used again.
+ * @param key the setting's name
+ * @returns every setting after the reset, or the server's error (404 when the page did not change it)
+ */
+export function resetSetting(key: string): Promise<Answer<'DELETE /api/settings/:key'>> {
+  return call('DELETE /api/settings/:key', { key });
+}
+
+/** The cockpit's addresses: this computer's link and, with the home network, its link, the link with the token and the fingerprint. */
+export function access(): Promise<Answer<'GET /api/access'>> {
+  return call('GET /api/access', {});
+}
+
 /**
  * Every past run, newest first, with its title, stage and outcome.
  * @returns the runs, or why they could not be read

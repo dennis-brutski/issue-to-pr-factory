@@ -9,10 +9,14 @@ import PrChart from '../components/stats/PrChart.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
 import { useMedia } from '../composables/useMedia';
 import { useCockpitStore } from '../stores/cockpit';
+import { useSettingsStore } from '../stores/settings';
 import type { Stats } from '../types';
 
 const store = useCockpitStore();
 const runs = computed(() => store.runningOldestFirst);
+// The idle limit under each card's "Since last step" comes from the settings.
+const settings = useSettingsStore();
+if (!settings.settings) void settings.load();
 
 // Only a 4K screen has room for the last 30 days. They are read once it is that wide, then again every 5 minutes (the
 // server caches them that long), as the screen stays open for days. Until a read works they are left out; a later
