@@ -8,6 +8,7 @@ import { createAppRouter } from '../router';
 import { useCockpitStore } from '../stores/cockpit';
 import { useSettingsStore } from '../stores/settings';
 import type { Run } from '../types';
+import StopButton from '../components/live/StopButton.vue';
 import LiveDesk from './LiveDesk.vue';
 
 let pinia: Pinia;
@@ -129,4 +130,21 @@ test('without the settings Since last step shows the time only', async () => {
   expect(desk.find('[data-idle]').text()).toBe('1:00');
   expect(desk.find('[data-idle-limit]').exists()).toBe(false);
   expect(desk.find('.gauge').exists()).toBe(false);
+});
+
+test('/run/13 shows run 13', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 12 }), makeRun({ issue: 13, title: 'Thirteen' })], '/run/13');
+  expect(desk.find('.head .tag').text()).toBe('#13');
+});
+
+test('/run/99 for an issue that is not running shows the empty state', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 12 })], '/run/99');
+  expect(desk.find('.empty').text()).toContain('Nothing to do.');
+  expect(desk.find('.head .tag').exists()).toBe(false);
+});
+
+test('the header has the Stop button for the shown run', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13 })]);
+  expect(desk.findComponent(StopButton).props('issue')).toBe(13);
+  expect(desk.find('.top .btn-stop').exists()).toBe(true);
 });

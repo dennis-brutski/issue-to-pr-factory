@@ -22,7 +22,7 @@ const shown = useShownRun();
 const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue : undefined));
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
-const running = computed(() => [...store.running].sort((a, b) => a.startedAt - b.startedAt));
+const running = computed(() => store.runningOldestFirst);
 const finished = computed(() => [...store.ended].sort((a, b) => endTime(b) - endTime(a)).slice(0, 3));
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>
@@ -74,10 +74,11 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
         <div class="rail-h">
           <span class="lbl">Finished</span>
         </div>
-        <div
+        <RouterLink
           v-for="r in finished"
           :key="r.issue"
           class="rrow ended"
+          :to="`/history/${r.issue}`"
         >
           <StatusDot :tone="tones[r.status]" />
           <div class="rr-b">
@@ -91,7 +92,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
             </div>
           </div>
           <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
-        </div>
+        </RouterLink>
       </section>
     </div>
     <NavLinks />
@@ -107,7 +108,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
 .rrow{display:flex;align-items:flex-start;gap:.6rem;padding:.5rem;border-radius:var(--r-md);text-decoration:none;color:inherit;border:1px solid transparent;width:100%;background:transparent;text-align:left;cursor:pointer}
 .rrow:hover{background:var(--surface-2)}
 .rrow.active{background:var(--surface);border-color:var(--line-2);box-shadow:var(--shadow)}
-.rrow.ended{opacity:.85;cursor:default}
+.rrow.ended{opacity:.85}
 .rrow .dot{margin-top:.45rem}
 .rr-b{min-width:0;flex:1}
 .rr-t{display:flex;gap:.4rem;align-items:baseline;min-width:0}

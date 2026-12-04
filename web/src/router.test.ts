@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createAppRouter, hasSettings } from './router';
-import LiveDesk from './views/LiveDesk.vue';
+import HistoryPage from './views/HistoryPage.vue';
+import HistoryRun from './views/HistoryRun.vue';
+import LiveView from './views/LiveView.vue';
+import RunView from './views/RunView.vue';
 import SettingsPage from './views/SettingsPage.vue';
 
 test('/ goes to /live', async () => {
@@ -17,10 +20,10 @@ test('/run/13 is a run page with its issue', async () => {
   expect(router.currentRoute.value.params.issue).toBe('13');
 });
 
-test('Live and Settings are in the navigation, the run page is not', () => {
+test('Live, History and Settings are in the navigation, the run page is not', () => {
   const router = createAppRouter(createMemoryHistory());
   expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav)).toEqual([
-    { label: 'Live', icon: 'live' }, { label: 'Settings', icon: 'settings' },
+    { label: 'Live', icon: 'live' }, { label: 'History', icon: 'history' }, { label: 'Settings', icon: 'settings' },
   ]);
 });
 
@@ -38,8 +41,30 @@ test('hasSettings is true only once the settings route exists', () => {
   expect(hasSettings(withSettings)).toBe(true);
 });
 
-test('/live shows the Live desk', async () => {
+test('/live shows Live, which picks its layout', async () => {
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live?run=13');
-  expect(router.currentRoute.value.matched[0].components?.default).toBe(LiveDesk);
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(LiveView);
+});
+
+test('/run/13 shows the run, which picks its layout', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/run/13');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(RunView);
+});
+
+test('/history shows the History list, with the history icon in the navigation', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/history');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(HistoryPage);
+  expect(router.currentRoute.value.meta.nav).toEqual({ label: 'History', icon: 'history' });
+});
+
+test('/history/409 shows one run of the issue, has no link of its own and marks History', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/history/409?run=2');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(HistoryRun);
+  expect(router.currentRoute.value.params.issue).toBe('409');
+  expect(router.currentRoute.value.meta.nav).toBeUndefined();
+  expect(router.currentRoute.value.meta.navAs).toBe('history');
 });

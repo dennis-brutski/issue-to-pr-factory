@@ -1,0 +1,56 @@
+import { mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createWebHashHistory } from 'vue-router';
+import { createAppRouter } from '../../router';
+import { useCockpitStore } from '../../stores/cockpit';
+import type { Run } from '../../types';
+import { makeRun, NOW } from './fixtures';
+import PhoneRunCard from './PhoneRunCard.vue';
+
+function mountCard(run: Run) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [run] });
+  const router = createAppRouter(createWebHashHistory());
+  return mount(PhoneRunCard, { props: { run }, global: { plugins: [pinia, router] } });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => vi.useRealTimers());
+
+test('links to the run page', () => {
+  const card = mountCard(makeRun({ issue: 12 }));
+  expect(card.find('a').attributes('href')).toBe('#/run/12');
+});
+
+test('a 120-character title has the ellipsis style', () => {
+  const title = 'x'.repeat(120);
+  const card = mountCard(makeRun({ title }));
+  const t = card.find('[data-title]');
+  expect(t.text()).toBe(title);
+  expect(t.classes()).toContain('ell');
+});
+
+test('the strip has one bar per step, the running one running and the ones to come as next', () => {
+  const card = mountCard(makeRun({
+    stage: 'explore',
+    steps: [{ name: 'setup', kind: 'factory', at: NOW - 60_000, failed: false }],
+  }));
+  // explore is setup then explore: setup runs, explore comes next.
+  expect(card.findAll('.ministrip span').map((s) => s.classes().join(' '))).toEqual(['r', 'n']);
+});
+
+test('the step that runs shows with its command', () => {
+  const card = mountCard(makeRun({
+    stage: 'explore', step: 'npm ci',
+    steps: [{ name: 'setup', kind: 'factory', at: NOW - 60_000, failed: false }],
+  }));
+  expect(card.text()).toContain('▶ setup');
+  expect(card.find('[data-step]').text()).toBe('npm ci');
+  expect(card.find('[data-step]').classes()).toContain('ell');
+});

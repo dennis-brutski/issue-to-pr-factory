@@ -69,6 +69,18 @@ export function call<K extends keyof CockpitApi>(
   return send<K>(path, init);
 }
 
+/**
+ * Stops a run's session, as `k` does in the terminal: the run parks and keeps its work. Never throws.
+ * @param issue the run's issue
+ * @returns ok, or the server's error; "The factory did not answer." when it could not be reached
+ */
+export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
+  const r = await send<'POST /api/runs/:issue/stop'>(`/api/runs/${issue}/stop`, init);
+  if (r.ok) return { ok: true };
+  return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+}
+
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
   let res: Response;
   try {
@@ -114,4 +126,21 @@ export function resetSetting(key: string): Promise<Answer<'DELETE /api/settings/
 /** The cockpit's addresses: this computer's link and, with the home network, its link, the link with the token and the fingerprint. */
 export function access(): Promise<Answer<'GET /api/access'>> {
   return call('GET /api/access', {});
+}
+
+/**
+ * Every past run, newest first, with its title, stage and outcome.
+ * @returns the runs, or why they could not be read
+ */
+export function history(): Promise<Answer<'GET /api/history'>> {
+  return call('GET /api/history', {});
+}
+
+/**
+ * One issue's runs in full, oldest first, with the owner's waits.
+ * @param issue the issue's number
+ * @returns the runs, or why they could not be read: a 404 when the issue has no run logs
+ */
+export function historyRun(issue: number): Promise<Answer<'GET /api/history/:issue'>> {
+  return call('GET /api/history/:issue', { issue });
 }

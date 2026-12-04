@@ -50,6 +50,16 @@ export function tokens(n: number): string {
 }
 
 /**
+ * The share of the input tokens read from the cache, in whole percent; 0 with no input.
+ *
+ * @param {{ tokensIn: number, cachedIn: number }} usage
+ * @returns {number}
+ */
+export function cachedPercent({ tokensIn, cachedIn }: { tokensIn: number; cachedIn: number }): number {
+  return tokensIn > 0 ? Math.round((cachedIn / tokensIn) * 100) : 0;
+}
+
+/**
  * An estimated cost, like `≈ $3.52`.
  *
  * @param {number} usd

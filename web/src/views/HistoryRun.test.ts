@@ -1,0 +1,133 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { createAppRouter } from '../router';
+import type { HistoryIssue } from '../types';
+import HistoryRun from './HistoryRun.vue';
+
+type IssueRun = HistoryIssue['runs'][number];
+
+const H = Date.parse('2026-11-01T10:00:00Z');
+const min = (m: number) => H + m * 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, models: [], denials: 0, reason: undefined };
+const session = (name: string, seq: number, at: number, ms: number, confidence: number | null = null) =>
+  ({ name, seq, at, confidence, usage: { ...usage, durationMs: ms, turns: 4, tokensIn: 1000, cachedIn: 500, tokensOut: 100, costUsd: 0.2 } }) as IssueRun['sessions'][number];
+const step = (name: string, at: number, ms: number, ok = true) => ({ step: name, start: iso(at), ms, ok });
+
+const first: IssueRun = {
+  issue: 409, index: 1, startedAt: min(0), endedAt: min(30), nextAt: min(100), stage: 'implement',
+  outcome: { kind: 'pull request', url: 'https://github.com/acme/web/pull/411' },
+  usage: { ...usage, costUsd: 0.4, denials: 1 },
+  steps: [step('setup', min(0), 60_000), step('checks', min(28), 120_000)],
+  sessions: [session('gate', 1, min(1), 60_000, 62), session('implement', 2, min(12), 16 * 60_000)],
+  waits: [{ from: min(2), to: min(12) }],
+};
+const second: IssueRun = {
+  issue: 409, index: 2, startedAt: min(100), endedAt: min(110), nextAt: null, stage: 'review',
+  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, usage: { ...usage, costUsd: 0.1 },
+  steps: [], sessions: [session('rework', 1, min(100), 10 * 60_000)], waits: [],
+};
+const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411' }, runs: [first, second] };
+
+function answer(status: number, body: unknown) {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => { urls.push(url); return Promise.resolve(new Response(JSON.stringify(body), { status })); });
+  return urls;
+}
+
+async function mountRun(path: string) {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  const page = mount(HistoryRun, { global: { plugins: [createPinia(), router] } });
+  await flushPromises();
+  return { page, router };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(min(200));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test('an unknown issue shows Run not found. with a link back', async () => {
+  const urls = answer(404, { error: '#8 has no run logs' });
+  const { page } = await mountRun('/history/8');
+  expect(urls).toEqual(['/api/history/8']);
+  expect(page.find('.empty').text()).toContain('Run not found.');
+  expect(page.find('.empty a').attributes('href')).toBe('/history');
+});
+
+test('without ?run the newest run is shown, with the breadcrumb and title', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409');
+  expect(page.find('.crumb').text()).toBe('History/#409 review');
+  expect(page.find('.crumb a').attributes('href')).toBe('/history');
+  expect(page.find('h1').text()).toBe('Show the history');
+  expect(page.find('.head .oc').text()).toBe('⏸ stopped');
+});
+
+test('?run picks a run, and the page links to the issue\'s other runs', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('.crumb').text()).toBe('History/#409 implement');
+  const links = page.findAll('[data-runs] a');
+  expect(links.map((a) => [a.text(), a.attributes('href'), a.attributes('aria-current')])).toEqual([
+    ['run 1', '/history/409?run=1', 'page'], ['run 2', '/history/409?run=2', undefined],
+  ]);
+});
+
+test('an unknown ?run shows the newest', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=7');
+  expect(page.find('.crumb').text()).toBe('History/#409 review');
+});
+
+test('the summary tiles show machine time, the wait, cost, sessions and denied', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  const tiles = page.findAll('.sum .card').map((c) => [c.find('.lbl').text(), c.find('.v').text()]);
+  expect(tiles).toEqual([['machine time', '30m'], ['waited for you', '10m'], ['cost', '≈ $0.40'], ['sessions', '2'], ['denied', '1']]);
+});
+
+test('without waits there is no waited tile and no lane for you', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=2');
+  expect(page.findAll('.sum .lbl').map((l) => l.text())).not.toContain('waited for you');
+  expect(page.findAll('.lane-l').map((l) => l.text())).toEqual(['agent', 'factory']);
+});
+
+test("a run's lanes have widths that add up to 100%", async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.findAll('.lane-l').map((l) => l.text())).toEqual(['agent', 'you', 'factory']);
+  const widths = page.findAll('.lanes .blk').map((b) => Number.parseFloat((b.element as HTMLElement).style.width));
+  expect(widths.reduce((a, w) => a + w, 0)).toBeCloseTo(100, 4);
+});
+
+test('the timeline lists the steps, sessions and the wait in time order', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  const rows = page.findAll('.tl > .tr');
+  expect(rows).toHaveLength(5);
+  expect(rows[1].find('.tn').text()).toContain('gate');
+  expect(rows[1].find('.tn').text()).toContain('confidence 62');
+  expect(rows[1].find('.tm').text()).toBe('4 turns · 1m · 1.0k in (50% cached) · 100 out · ≈ $0.20');
+  expect(rows[2].find('.ownerwait').text()).toContain('waited for you 10m');
+});
+
+test('the outcome card links to the pull request, a stop shows its label', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome] .oc').text()).toBe('✔ implement · pull request');
+  expect(page.find('[data-outcome] a').attributes('href')).toBe('https://github.com/acme/web/pull/411');
+  answer(200, issue);
+  const two = await mountRun('/history/409?run=2');
+  expect(two.page.find('[data-outcome] .oc').text()).toBe('⏸ review · stopped');
+  expect(two.page.find('[data-outcome]').text()).toContain('agent could not finish');
+});
