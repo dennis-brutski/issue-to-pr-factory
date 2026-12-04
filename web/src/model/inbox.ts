@@ -1,0 +1,49 @@
+// What the inbox shows, in order: one list of the three kinds, and the filters over it.
+import type { Inbox, Ready, Setup, Stopped } from '../types';
+
+export type Item = { kind: 'stopped'; item: Stopped } | { kind: 'setup'; item: Setup } | { kind: 'ready'; item: Ready };
+export type Filter = 'all' | Item['kind'];
+
+// A stop's time, newest first; a hand-set label has none and goes after the stops that do.
+const time = (i: Item): number => (i.kind !== 'ready' && i.item.at !== null ? Date.parse(i.item.at) : -Infinity);
+
+/**
+ * The inbox as one list: stops newest first (a setup stop once, as setup), then the issues ready to approve in the
+ * server's order.
+ * @param inbox the server's inbox; null before it first loaded
+ * @returns the items
+ */
+export function itemsOf(inbox: Inbox | null): Item[] {
+  if (!inbox) return [];
+  const setup = new Set(inbox.setup.map((s) => s.number));
+  const stops: Item[] = [
+    ...inbox.setup.map((item) => ({ kind: 'setup', item }) as const),
+    ...inbox.stopped.filter((s) => !setup.has(s.number)).map((item) => ({ kind: 'stopped', item }) as const),
+  ];
+  // A stable sort: items with the same time keep the server's order.
+  stops.sort((a, b) => time(b) - time(a) || 0);
+  return [...stops, ...inbox.ready.map((item) => ({ kind: 'ready', item }) as const)];
+}
+
+/**
+ * The items a filter keeps.
+ * @param items the inbox's items
+ * @param filter `all`, or one kind
+ * @returns the items of that kind
+ */
+export function shown(items: Item[], filter: Filter): Item[] {
+  return filter === 'all' ? items : items.filter((i) => i.kind === filter);
+}
+
+/**
+ * What a card says about a stop: the reason's first paragraph, and the whole reason when it says more.
+ * @param stop the stop comment; null for a label set by hand
+ * @returns the detail line, and the full text or null
+ */
+export function detailOf(stop: string | null): { detail: string; more: string | null } {
+  if (stop === null) return { detail: 'The label was set by hand.', more: null };
+  // The first paragraph is the heading, "🏭 **Factory stopped (implement).**".
+  const parts = stop.trim().split(/\n\s*\n/).slice(1);
+  if (!parts.length) return { detail: stop.trim(), more: null };
+  return { detail: parts[0], more: parts.length > 1 ? parts.join('\n\n') : null };
+}

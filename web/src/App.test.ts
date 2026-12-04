@@ -6,6 +6,7 @@ import App from './App.vue';
 import { useToasts } from './composables/useToasts';
 import { createAppRouter } from './router';
 import { useCockpitStore } from './stores/cockpit';
+import { useInboxStore } from './stores/inbox';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -214,4 +215,32 @@ test('offline, the frame is dimmed', async () => {
   useCockpitStore().lost();
   await app.vm.$nextTick();
   expect(app.find('.app').classes()).toContain('is-off');
+});
+
+test('a new live state loads the inbox', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(new Response('{"stopped":[],"ready":[{"number":4,"title":"Dark mode","url":"","priority":null,"effort":null,"body":""}],"setup":[]}'));
+  });
+  const app = mountApp();
+  receive();
+  await vi.waitFor(() => expect(useInboxStore().count).toBe(1));
+  // The Live page also reads the settings when it mounts; only the inbox calls matter here.
+  expect(urls.filter((url) => url.startsWith('/api/inbox'))).toEqual(['/api/inbox']);
+  app.unmount();
+});
+
+test('the Inbox link in the rail and the Inbox tab on a phone show how many wait', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"stopped":[],"ready":[{"number":4,"title":"Dark mode","url":"","priority":null,"effort":null,"body":""}],"setup":[]}')));
+  const desk = mountApp();
+  receive();
+  await vi.waitFor(() => expect(desk.find('.nav .badge').exists()).toBe(true));
+  expect(desk.find('.nav .badge').text()).toBe('1');
+  desk.unmount();
+  width(390);
+  const phone = mountApp();
+  await vi.waitFor(() => expect(phone.find('.tabs .tb').exists()).toBe(true));
+  expect(phone.find('.tabs .tb').text()).toBe('1');
+  phone.unmount();
 });

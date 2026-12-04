@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { createAppRouter, hasSettings } from './router';
 import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
+import InboxPage from './views/InboxPage.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
 import SettingsPage from './views/SettingsPage.vue';
@@ -21,11 +22,11 @@ test('/run/13 is a run page with its issue', async () => {
   expect(router.currentRoute.value.params.issue).toBe('13');
 });
 
-test('Live, History, Stats and Settings are in the navigation, the run page is not', () => {
+test('Live, Inbox, History, Stats and Settings are in the navigation, the run page is not', () => {
   const router = createAppRouter(createMemoryHistory());
   expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav)).toEqual([
-    { label: 'Live', icon: 'live' }, { label: 'History', icon: 'history' }, { label: 'Stats', icon: 'stats' },
-    { label: 'Settings', icon: 'settings' },
+    { label: 'Live', icon: 'live' }, { label: 'Inbox', icon: 'inbox' }, { label: 'History', icon: 'history' },
+    { label: 'Stats', icon: 'stats' }, { label: 'Settings', icon: 'settings' },
   ]);
 });
 
@@ -76,4 +77,11 @@ test('/history/409 shows one run of the issue, has no link of its own and marks 
   expect(router.currentRoute.value.params.issue).toBe('409');
   expect(router.currentRoute.value.meta.nav).toBeUndefined();
   expect(router.currentRoute.value.meta.navAs).toBe('history');
+});
+
+test('/inbox shows the inbox, with the inbox icon in the navigation', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(InboxPage);
+  expect(router.currentRoute.value.meta.nav).toEqual({ label: 'Inbox', icon: 'inbox' });
 });

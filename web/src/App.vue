@@ -1,6 +1,6 @@
 <!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
@@ -14,6 +14,7 @@ import { useLayout } from './composables/useLayout';
 import { useTheme } from './composables/useTheme';
 import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
+import { useInboxStore } from './stores/inbox';
 import LoggedOut from './views/LoggedOut.vue';
 
 const store = useCockpitStore();
@@ -21,6 +22,9 @@ const layout = useLayout();
 const route = useRoute();
 const router = useRouter();
 useTheme();
+const inbox = useInboxStore();
+// A run that stops or ends may change what waits for the owner: the store reads the inbox at most every 10 s.
+watch(() => store.state, () => inbox.refresh());
 
 const offline = computed(() => store.connection === 'offline');
 const settings = computed(() => hasSettings(router));
@@ -72,7 +76,7 @@ onUnmounted(() => close?.());
     <div class="scroll">
       <RouterView />
     </div>
-    <PhoneTabs />
+    <PhoneTabs :waiting="inbox.count" />
     <AppToasts />
   </div>
   <div

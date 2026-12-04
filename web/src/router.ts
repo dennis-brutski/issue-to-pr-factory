@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory, type Router, type RouterHistory, ty
 import type { IconName } from './components/base/icons';
 import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
+import InboxPage from './views/InboxPage.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
 import SettingsPage from './views/SettingsPage.vue';
@@ -21,6 +22,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
   { path: '/live', name: 'live', component: LiveView, meta: { nav: { label: 'Live', icon: 'live' } } },
   { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },
+  { path: '/inbox', name: 'inbox', component: InboxPage, meta: { nav: { label: 'Inbox', icon: 'inbox' } } },
   { path: '/history', name: 'history', component: HistoryPage, meta: { nav: { label: 'History', icon: 'history' } } },
   { path: '/history/:issue', name: 'history-run', component: HistoryRun, meta: { navAs: 'history' } },
   { path: '/stats', name: 'stats', component: StatsPage, meta: { nav: { label: 'Stats', icon: 'stats' } } },
