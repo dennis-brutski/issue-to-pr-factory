@@ -165,3 +165,20 @@ test("a finished row links to its issue's History", async () => {
   const rail = await mountRail([run(13, { status: 'done', endedAt: NOW, end: 'merged' })]);
   expect(rail.find('[data-section=finished] a.rrow').attributes('href')).toBe('/history/13');
 });
+
+test('while connecting, the rail draws placeholder rows for Running and Queued and keeps the pages', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live');
+  const rail = mount(RunRail, { global: { plugins: [pinia, router] } });
+  const runs = rail.find('.rail-runs');
+  expect(runs.attributes('aria-hidden')).toBe('true');
+  expect(runs.findAll('.lbl').map((l) => l.text())).toEqual(['Running', 'Queued']);
+  expect(runs.findAll('.rrow')).toHaveLength(3);
+  expect(runs.findAll('.sk').length).toBe(9);
+  expect(rail.find('[data-section=finished]').exists()).toBe(false);
+  expect(rail.find('a[href="/inbox"]').exists()).toBe(true);
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [run(1)] });
+  await rail.vm.$nextTick();
+  expect(rail.find('.sk').exists()).toBe(false);
+  expect(issues(rail, 'running')).toEqual(['#1']);
+});

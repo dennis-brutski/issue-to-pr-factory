@@ -149,3 +149,14 @@ test('while the history loads, the page shows the loading card and no totals or 
   expect(page.find('[data-totals]').exists()).toBe(true);
   expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
 });
+
+test('while the history loads, the table is a busy skeleton and the filters can be used', async () => {
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  const { page } = await mountPage();
+  const busy = page.find('[aria-busy="true"]');
+  expect(busy.find('[role=status]').text()).toBe('Loading…');
+  expect(busy.findAll('tbody tr')).toHaveLength(8);
+  expect(busy.findAll('.sk').length).toBeGreaterThan(8);
+  await page.find('select[data-filter=stage]').setValue('review');
+  expect((page.find('select[data-filter=stage]').element as HTMLSelectElement).value).toBe('review');
+});

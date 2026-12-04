@@ -1,11 +1,12 @@
-<!-- prototype: liveWideH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
+<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
-import LoadingCard from '../components/base/LoadingCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
+import InboxSkeleton from '../components/inbox/InboxSkeleton.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import RunCard from '../components/live/RunCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
@@ -52,7 +53,14 @@ onUnmounted(stop);
 </script>
 
 <template>
-  <div class="cols">
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+  />
+  <div
+    v-else
+    class="cols"
+  >
     <div class="col">
       <section aria-label="Running">
         <div class="sec-h">
@@ -69,9 +77,6 @@ onUnmounted(stop);
             :run="run"
           />
         </div>
-        <LoadingCard v-else-if="!store.state">
-          Connecting to the factory…
-        </LoadingCard>
         <LiveEmpty v-else />
       </section>
       <section
@@ -111,7 +116,10 @@ onUnmounted(stop);
           class="badge"
         >{{ inbox.count }}</span>
       </div>
-      <LoadingCard v-if="inbox.loading" />
+      <InboxSkeleton
+        v-if="inbox.loading"
+        :cards="1"
+      />
       <InboxError
         v-else-if="inbox.unread"
         :error="inbox.error ?? ''"
