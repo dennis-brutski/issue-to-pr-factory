@@ -188,13 +188,19 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       // Output that was there before this call does not count: a test may wait for something after a park.
       // A factory started during the call counts from its first line.
       const seen = outputs.map((o) => o().length);
+      // The factory labels before it prints the park line, so a test that waited for the label can call
+      // until before that line lands. A park line counts only once a park label was added during this call.
+      const parkLabels = () => readGh().items.reduce((k, i) => k + i.labelEvents.filter((e) => e.label === config.states.needsHuman).length, 0);
+      const labelsBefore = parkLabels();
       let park = null, parkAt = 0;
       const findPark = () => {
         if (park) return;
+        // Read before the output: lines already there when no new label was seen are not this call's park.
+        const labelled = parkLabels() !== labelsBefore;
         outputs.forEach((o, i) => {
           const out = o(), end = out.lastIndexOf('\n') + 1, from = seen[i] ?? 0;
           if (park || end <= from) return;
-          park = out.slice(from, end).split('\n').map((l) => l.replace(ANSI, '')).find((l) => PARK_LINE.test(l))?.trim() ?? null;
+          if (labelled) park = out.slice(from, end).split('\n').map((l) => l.replace(ANSI, '')).find((l) => PARK_LINE.test(l))?.trim() ?? null;
           seen[i] = end;
           if (park) parkAt = Date.now();
         });

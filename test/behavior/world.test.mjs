@@ -259,3 +259,16 @@ test('a park from before the call does not stop a later until', async () => {
     await w.until(() => Date.now() > ready, 1000, 'a condition after the park');
   } finally { w.close(); }
 });
+
+test('a park line printed after a wait for its label returned does not stop a later until', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(5, ['What exactly?'])]);
+    w.start();
+    // The factory labels before it prints the park line: the next until may start before that line lands.
+    await w.until(() => w.item(n).labels.includes('agent:needs-human'), 20000, 'the park label');
+    const ready = Date.now() + 3000; // longer than the settle time after a park
+    await w.until(() => Date.now() > ready, 1000, 'a condition after the park');
+  } finally { w.close(); }
+});
