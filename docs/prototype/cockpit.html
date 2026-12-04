@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cockpit · acme/score-pad</title>
+<link rel="icon" id="favicon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 /* ===== tokens (same as tokens.css) ===== */
 :root{color-scheme:dark;--f-sans:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--f-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--t-xs:.6875rem;--t-sm:.8125rem;--t-md:.9375rem;--t-lg:1.125rem;--t-xl:1.5rem;--t-2xl:2.25rem;--r-sm:.375rem;--r-md:.5rem;--r-lg:.75rem;--d-fast:120ms;--d-med:240ms;--d-pulse:2s;
@@ -334,6 +336,31 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}tbody tr:last
 @keyframes flash{from{color:var(--run)}}
 @media (max-width:1100px){.split,.acc{grid-template-columns:1fr}.grid6>*{grid-column:span 6!important}.srow{grid-template-columns:1fr}.err-t{grid-column:1}.lock{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* ===== loading: skeletons, background refresh, connecting ===== */
+.sk{display:block;flex:none;height:.7rem;border-radius:var(--r-sm);background:var(--surface-3);animation:sk var(--d-pulse) ease-in-out infinite}
+.sk.q{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+.sk.r{margin-left:auto}
+.sk-t{height:.85rem}.sk-v{height:1.6rem}.sk-tag{width:2.6rem;height:1.15rem}.sk-chip{width:4.5rem;height:1.15rem}
+.sk-btn{height:2.25rem;border-radius:var(--r-md)}.phone .sk-btn{height:2.95rem}
+.sk-mark{width:1.75rem;height:1.75rem;border:2px solid var(--surface-3);background:var(--surface);position:relative;z-index:1;animation:sk var(--d-pulse) ease-in-out infinite}
+.sk-mark.a{border-radius:50%}.sk-mark.f{border-radius:.35rem}
+.rail .sk{background:var(--line-2)}
+.sk-tbl tbody tr{cursor:default}.sk-tbl tbody tr:hover{background:none}.sk-tbl td{height:2.75rem}
+@keyframes sk{0%,100%{opacity:1}50%{opacity:.45}}
+.fresh{display:inline-flex;align-items:center;gap:.25rem;font-size:var(--t-xs);color:var(--text-3)}
+.fresh.fail{color:var(--fail)}
+.btn-re{width:1.75rem;height:1.75rem;display:inline-grid;place-items:center;padding:0;border:0;border-radius:var(--r-md);background:transparent;color:var(--text-3);cursor:pointer;transition:background var(--d-fast),color var(--d-fast)}
+.btn-re:hover{background:var(--surface-2);color:var(--text)}.phone .btn-re{width:2.75rem;height:2.75rem}
+.fresh.busy .btn-re .ico{animation:turn var(--d-pulse) linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+.conn{padding:3.5rem 1.5rem 1rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
+.beacon{position:relative;width:3.5rem;height:3.5rem;display:grid;place-items:center;border-radius:var(--r-lg);background:var(--run-bg);color:var(--run);font-size:1.5rem;margin-bottom:.6rem}
+.beacon::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1.5px solid var(--run);animation:halo var(--d-pulse) ease-out infinite}
+@keyframes halo{from{transform:scale(1);opacity:.6}to{transform:scale(1.9);opacity:0}}
+.ghosts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;padding:1.5rem}
+.ghost{border:1px dashed var(--line-2);border-radius:var(--r-md);padding:.75rem;display:flex;flex-direction:column;gap:.5rem}
+.ghost span{height:2.5rem;border-radius:var(--r-sm);background:var(--surface-2)}
+@media (prefers-reduced-motion:reduce){.fresh.busy .btn-re{opacity:.5}}
 </style>
 </head>
 <body>
@@ -404,7 +431,9 @@ const done = (name, kind, s, o = {}) => step(name, kind, 'done', Object.assign({
 const next = (name, kind = 'factory', planS = 8, o = {}) => step(name, kind, 'next', Object.assign({ planS }, o));
 
 const S = {
-  mode: 'normal',            // normal | offline | halted | usage | loggedout
+  mode: 'normal',            // normal | connecting | offline | halted | usage | loggedout
+  fetch: 'ok',               // ok | loading | refreshing | failed: History, Stats, Inbox data
+  failRefresh: false, updatedAt: ago(3 * 60),
   frozenAt: 0,
   speed: 1,
   theme: (() => { try { return localStorage.getItem('cockpit-theme') || 'system'; } catch { return 'system'; } })(),
@@ -686,12 +715,13 @@ function statusBarH() {
   let state = '';
   if (m === 'normal') state = `<span class="sb-i" style="color:var(--run)"><span class="dot run"></span>running · ${S.runs.length}</span>`;
   if (m === 'usage') state = `<span class="sb-i" style="color:var(--wait)">${ic('pause')}waiting for the usage limit</span>`;
+  if (m === 'connecting') state = `<span class="sb-i" style="color:var(--run)"><span class="dot run"></span>connecting…</span>`;
   if (m === 'offline') state = `<span class="sb-i"><span class="dot"></span>no contact since ${new Date(S.frozenAt).toLocaleTimeString([], { hour12: false })}</span>`;
   if (m === 'halted') state = `<span class="sb-i" style="font-weight:600">${ic('x')}halted: git push failed — GitHub token expired (401 from api.github.com)</span>`;
   const themeBtn = (v, icon, label) => `<button type="button" data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}" aria-label="${label} theme">${ic(icon)}${v === 'system' ? 'System' : ''}</button>`;
   return `<header class="sb${m === 'halted' ? ' halted' : ''}" aria-label="Factory status">
     <span class="sb-repo">${ic('factory', 'color:' + (m === 'halted' ? '#fff' : 'var(--run)'))}acme/score-pad</span>${state}
-    <span class="sb-i">${ic('time')}next poll in <span class="mono">${m === 'normal' ? `<span data-until="${S.nextPoll}">${clockFmt((S.nextPoll - clock()) / 1000)}</span>` : m === 'offline' ? '—' : 'paused'}</span></span>
+    <span class="sb-i">${ic('time')}next poll in <span class="mono">${m === 'normal' ? `<span data-until="${S.nextPoll}">${clockFmt((S.nextPoll - clock()) / 1000)}</span>` : m === 'offline' || m === 'connecting' ? '—' : 'paused'}</span></span>
     ${m === 'usage' ? `<span class="sb-i" style="color:var(--wait);font-weight:600">usage limit until <span class="mono">03:40</span> · <span class="mono" data-until="${S.usageUntil}">${clockFmt((S.usageUntil - clock()) / 1000)}</span></span>`
       : `<span class="sb-i">plan 5h <span class="meter" aria-hidden="true"><span style="width:42%"></span></span><span class="mono">42%</span> <span class="faint">(resets 03:10)</span> · week <span class="mono">18%</span></span>`}
     <span class="sb-i">checks <span class="mono">${S.runs.some(r => { const s = curStep(r); return s && /checks/.test(s.name); }) ? '1/1</span> busy' : '0/1</span> free'}</span>
@@ -711,6 +741,7 @@ function railH(wide) {
   const r = S.route.split('/')[0];
   const runRow = run => { const s = curStep(run); const sub = S.mode === 'halted' ? 'parked by the factory' : S.mode === 'usage' ? 'waits for the usage limit' : s ? `${s.name}${s.kind === 'factory' && s.detail ? '' : ''}` : '';
     return `<button type="button" class="rrow${S.selected === run.id && r === 'live' ? ' active' : ''}" data-act="select" data-id="${run.id}"><span class="dot ${parked() ? 'wait' : 'run'}" aria-hidden="true"></span><div style="min-width:0;flex:1"><div class="rr-t">${tagH(run.issue, run.tc)}<span class="rr-title">${esc(run.title)}</span></div><div class="rr-meta"><span class="mono dim">${run.stage}</span> · ${esc(sub)}</div></div><span class="mono faint" style="font-size:var(--t-xs);padding-top:.15rem" data-rel="${run.startedAt}">${relFmt(run.startedAt)}</span></button>`; };
+  if (S.mode === 'connecting') return `<nav class="rail" aria-label="Runs and pages"><div class="rail-runs" aria-hidden="true">${['Running', 'Queued'].map((l, k) => `<section><div class="rail-h"><span class="lbl">${l}</span></div>${seq(k ? 1 : 2, i => `<div class="rrow" style="cursor:default"><span class="sk" style="width:.5rem;height:.5rem;border-radius:50%;margin-top:.45rem"></span><div style="flex:1;display:flex;flex-direction:column;gap:.45rem;padding-top:.2rem"><span class="sk sk-t" style="width:${[80, 60, 70][i + k]}%"></span><span class="sk q" style="width:45%"></span></div></div>`).join('')}</section>`).join('')}</div><div class="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}"${r === k ? ' aria-current="page"' : ''}>${ic(i)}${l}</a>`).join('')}</div></nav>`;
   return `<nav class="rail" aria-label="Runs and pages"><div class="rail-runs">
     ${!wide ? `<section><div class="rail-h"><span class="lbl">Running</span><span class="mono faint" style="font-size:var(--t-xs)">${S.runs.length}</span></div>${S.runs.map(runRow).join('') || '<div class="faint" style="font-size:var(--t-xs);padding:0 .5rem">none</div>'}</section>` : ''}
     <section><div class="rail-h"><span class="lbl">Queued</span><span class="mono faint" style="font-size:var(--t-xs)">${S.queue.length}</span></div>${S.queue.map(q => `<div class="rrow" style="cursor:default"><span class="dot" aria-hidden="true"></span><div style="min-width:0;flex:1"><div class="rr-t">${tagH(q.issue, q.tc)}<span class="rr-title">${esc(q.title)}</span></div><div class="rr-meta" style="color:var(--wait)">${qWait(q)}</div></div></div>`).join('') || '<div class="faint" style="font-size:var(--t-xs);padding:0 .5rem">empty</div>'}</section>
@@ -720,6 +751,53 @@ function railH(wide) {
 function tabsH() {
   const r = S.route.split('/')[0];
   return `<nav class="tabs" aria-label="Pages">${NAV.map(([k, l, i]) => `<a href="#/${k}"${r === k || (k === 'live' && r === 'run') ? ' aria-current="page"' : ''}>${ic(i)}${l}${k === 'inbox' && S.inbox.length ? `<span class="tb">${S.inbox.length}</span>` : ''}</a>`).join('')}</nav>`;
+}
+
+// ---------- loading ----------
+// While a page waits for data it shows its own layout as placeholder blocks, never a spinner or an empty message.
+const loadingH = () => '<span class="sr" role="status">Loading…</span>';
+const agoWords = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago'; };
+function freshH() {
+  const busy = S.fetch === 'refreshing', fail = S.fetch === 'failed';
+  return `<span class="fresh${busy ? ' busy' : ''}${fail ? ' fail' : ''}">${fail ? '<span role="alert">could not refresh: gh failed</span>' : `<span>updated ${agoWords(S.updatedAt)}</span>`}${busy ? '<span class="sr" role="status">Refreshing…</span>' : ''}<button type="button" class="btn-re" data-act="reload" aria-label="Reload" title="Reload"${busy ? ' aria-disabled="true"' : ''}>${ic('retry')}</button></span>`;
+}
+function liveConnectingH(phone) {
+  return `<section class="card" aria-label="Live" aria-busy="true"><div class="conn" role="status"><div class="beacon" aria-hidden="true">${ic('factory')}</div><b style="font-size:var(--t-lg)">Connecting to the factory…</b><span class="dim">Live state shows here as soon as the factory answers.</span><span class="mono faint" style="font-size:var(--t-xs)">since ${new Date(S.frozenAt || T0).toLocaleTimeString([], { hour12: false })} · retrying</span></div>
+    <div class="ghosts" aria-hidden="true">${seq(phone ? 2 : 4, i => `<div class="ghost"><span></span>${i % 2 ? '' : '<span style="opacity:.6"></span>'}</div>`).join('')}</div></section>`;
+}
+function historySkelH() {
+  const w = [70, 45, 85, 55, 65, 40, 75, 50];
+  return `<div style="display:flex;align-items:baseline;gap:1rem"><h1 class="h1">History</h1></div>
+    <div class="tools">${histFiltersH()}</div>
+    <div class="card tbl-wrap" aria-busy="true">${loadingH()}<table class="sk-tbl" aria-hidden="true"><thead><tr><th>Issue</th><th>Stage</th><th>Outcome</th><th class="r">Sessions</th><th class="r">Duration</th><th class="r">Cost</th><th class="r">Denied</th><th class="r">When</th></tr></thead><tbody>
+    ${w.map(x => `<tr><td><div class="ti"><span class="sk sk-tag"></span><span class="sk sk-t" style="width:${x / 5}rem"></span></div></td><td><span class="sk sk-chip"></span></td><td><span class="sk" style="width:6rem"></span></td><td><span class="sk q r" style="width:1rem"></span></td><td><span class="sk q r" style="width:3rem"></span></td><td><span class="sk q r" style="width:3.5rem"></span></td><td><span class="sk q r" style="width:1rem"></span></td><td><span class="sk q r" style="width:3.5rem"></span></td></tr>`).join('')}</tbody></table></div>`;
+}
+function historyRunSkelH() {
+  const lane = (l, bs) => `<div class="lane"><span class="lane-l">${l}</span>${bs.map(([x, w]) => `<span class="sk" style="position:absolute;top:.75rem;height:1.25rem;left:${x}%;width:${w}%"></span>`).join('')}</div>`;
+  return `<div style="font-size:var(--t-sm);color:var(--text-3);display:flex;gap:.4rem;align-items:center"><a href="#/history" style="color:var(--text-2);text-decoration:none">History</a><span>/</span><span class="sk q" style="width:5rem"></span></div>
+    <div style="display:flex;align-items:center;gap:.7rem"><span class="sk" style="width:3.4rem;height:1.6rem"></span><span class="sk sk-v" style="width:min(26rem,60%)"></span></div>
+    <div class="sum" aria-busy="true">${loadingH()}${[['machine time', 55], ['waited for you', 40], ['cost', 60], ['sessions', 25], ['denied', 25]].map(([l, x]) => `<div class="card"><div class="lbl">${l}</div><span class="sk sk-v" style="width:${x}%;margin-top:.35rem"></span></div>`).join('')}</div>
+    <div class="split" aria-hidden="true"><section class="card"><div class="card-h"><h2 class="h2">Timeline</h2></div><ol class="tl">${[[1, 30], [0, 45], [1, 60], [0, 35], [0, 50], [0, 40], [0, 55]].map(([a, x]) => `<li class="tr"><span class="sk q" style="width:2.4rem;margin-top:.5rem"></span><span class="sk-mark ${a ? 'a' : 'f'}"></span><div><span class="sk sk-t" style="width:${x}%;margin-top:.45rem"></span></div><span class="sk q" style="width:2rem;margin-top:.5rem"></span></li>`).join('')}</ol></section>
+      <div style="display:flex;flex-direction:column;gap:1rem"><section class="card"><div class="card-h" style="border:0"><h2 class="h2">Who spent the time</h2></div><div class="lanes">${lane('agent', [[0, 18], [30, 36]])}${lane('factory', [[18, 12], [66, 30]])}</div><div style="height:.9rem"></div></section>
+      <section class="card" style="padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.6rem"><span class="lbl">Outcome</span><span class="sk sk-v" style="width:60%"></span><span class="sk q" style="width:80%"></span></section></div></div>`;
+}
+function inboxSkelH(phone) {
+  const card = (t, lines) => `<article class="card ic"><div class="ic-b"><div class="ic-h"><span class="sk sk-tag"></span><span class="sk sk-t" style="width:${t}%"></span><span style="flex:1"></span><span class="sk sk-chip"></span></div><span class="sk" style="height:1.1rem;width:40%"></span>${lines.map(x => `<span class="sk q" style="width:${x}%"></span>`).join('')}</div><div class="ic-a"><span class="sk sk-btn" style="width:9rem"></span><span class="sk sk-btn q" style="width:5rem"></span></div></article>`;
+  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Inbox</h1></div>
+    <div class="icols" aria-busy="true"${phone ? ' style="grid-template-columns:1fr"' : ''}>${loadingH()}${card(45, [100, 85, 35])}${card(35, [90, 55])}${card(55, [100, 70, 30])}</div>`;
+}
+function statsSkelH(phone) {
+  const days = S.statsDays, sp = phone ? 'span 6' : null;
+  const rb = v => `<button type="button" data-act="days" data-v="${v}" aria-pressed="${days === v}">${v} days</button>`;
+  const hs = [40, 55, 35, 60, 70, 45, 30, 50, 65, 80, 55, 40, 60, 75, 50];
+  const card = (title, span, inner) => `<section class="card ch" style="grid-column:${sp || span}"><h2>${title}</h2>${inner}</section>`;
+  const rows = n => `<div style="display:flex;flex-direction:column;gap:.8rem;padding-top:.2rem">${seq(n, i => `<div style="display:flex;gap:.75rem;align-items:center"><span class="sk q" style="width:${[40, 30, 45, 35, 25][i]}%"></span><span class="sk" style="width:${[45, 30, 20, 35, 15][i]}%"></span></div>`).join('')}</div>`;
+  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Stats</h1><span style="flex:1"></span><div class="range" role="group" aria-label="Period">${rb(7)}${rb(30)}${rb(90)}</div></div>
+    <div class="tiles" aria-busy="true">${loadingH()}${[['pull requests', 35], ['merged', 30], ['stops', 25], ['cost', 45], ['median time to PR', 40]].map(([l, x]) => `<div class="card tile"><div class="lbl">${l}</div><span class="sk" style="height:2rem;width:${x}%;margin-top:.45rem"></span></div>`).join('')}</div>
+    <div class="grid6" aria-hidden="true">${card('Pull requests by outcome', 'span 4', `<div class="bars">${seq(Math.min(days, 30), i => `<span class="sk" style="flex:1;height:${hs[i % hs.length]}%;border-radius:2px 2px 0 0"></span>`).join('')}</div>`)}
+      ${card('Rework', 'span 2', `<span class="sk" style="height:2.25rem;width:35%"></span><span class="sk" style="height:.75rem;width:100%"></span>${rows(3)}`)}
+      ${card('Why runs stop', 'span 2', rows(5))}${card('Time per issue', 'span 2', rows(4))}
+      ${card('Cost per day', 'span 2', `<div class="bars" style="height:7rem">${seq(Math.min(days, 30), i => `<span class="sk q" style="flex:1;height:${hs[(i + 5) % hs.length]}%;border-radius:2px 2px 0 0"></span>`).join('')}</div>`)}</div>`;
 }
 
 // ---------- Live ----------
@@ -845,15 +923,18 @@ function inboxH(phone) {
 
 // ---------- History ----------
 const OC = { pr: ['✔', 'pull request', 'oc-done'], merged: ['✔', 'merged', 'oc-done'], draft: ['◐', 'draft', 'oc-draft'], stop: ['⏸', 'stopped', 'oc-wait'], fail: ['✖', 'failed', 'oc-fail'], promo: ['✔', 'promoted', 'oc-done'] };
+function histFiltersH() {
+  const h = S.hist, opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`;
+  return `<label class="search">${ic('Grep')}<span class="sr">Search runs</span><input type="search" id="hist-q" data-input="histq" value="${esc(h.q)}" placeholder="Search by #number or title"></label>
+      <label><span class="sr">Stage</span><select id="hist-stage" data-input="histstage">${opt('all', 'All stages', h.stage)}${['explore', 'implement', 'review', 'merge'].map(s => opt(s, s, h.stage)).join('')}</select></label>
+      <label><span class="sr">Outcome</span><select id="hist-oc" data-input="histoc">${opt('all', 'All outcomes', h.outcome)}${opt('pr', '✔ pull request', h.outcome)}${opt('draft', '◐ draft', h.outcome)}${opt('stop', '⏸ stopped', h.outcome)}${opt('fail', '✖ failed', h.outcome)}</select></label>`;
+}
 function historyH() {
   const h = S.hist, q = h.q.trim().toLowerCase().replace(/^#/, '');
   const rows = S.history.filter(r => (h.stage === 'all' || r.stage === h.stage) && (h.outcome === 'all' || (h.outcome === 'pr' ? ['pr', 'merged', 'promo'].includes(r.oc) : r.oc === h.outcome)) && (!q || r.issue.includes(q) || r.title.toLowerCase().includes(q)));
   const tot = rows.reduce((a, r) => a + r.cost, 0), dur = rows.reduce((a, r) => a + r.durS, 0);
-  const opt = (v, l, cur) => `<option value="${v}"${cur === v ? ' selected' : ''}>${l}</option>`;
-  return `<div style="display:flex;align-items:baseline;gap:1rem"><h1 class="h1">History</h1><span class="dim">${S.history.length} runs · last 30 days</span></div>
-    <div class="tools"><label class="search">${ic('Grep')}<span class="sr">Search runs</span><input type="search" id="hist-q" data-input="histq" value="${esc(h.q)}" placeholder="Search by #number or title"></label>
-      <label><span class="sr">Stage</span><select id="hist-stage" data-input="histstage">${opt('all', 'All stages', h.stage)}${['explore', 'implement', 'review', 'merge'].map(s => opt(s, s, h.stage)).join('')}</select></label>
-      <label><span class="sr">Outcome</span><select id="hist-oc" data-input="histoc">${opt('all', 'All outcomes', h.outcome)}${opt('pr', '✔ pull request', h.outcome)}${opt('draft', '◐ draft', h.outcome)}${opt('stop', '⏸ stopped', h.outcome)}${opt('fail', '✖ failed', h.outcome)}</select></label>
+  return `<div style="display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap"><h1 class="h1">History</h1><span class="dim">${S.history.length} runs · last 30 days</span><span style="flex:1"></span>${freshH()}</div>
+    <div class="tools">${histFiltersH()}
       <span style="flex:1"></span><span class="faint" style="font-size:var(--t-sm)">total <b class="mono" style="color:var(--text)">${money(tot)}</b> · <b class="mono" style="color:var(--text)">${durFmt(dur)}</b> machine</span></div>
     ${rows.length ? `<div class="card tbl-wrap"><table><thead><tr><th scope="col">Issue</th><th scope="col">Stage</th><th scope="col">Outcome</th><th scope="col" class="r">Sessions</th><th scope="col" class="r">Duration</th><th scope="col" class="r">Cost</th><th scope="col" class="r">Denied</th><th scope="col" class="r">When</th></tr></thead><tbody>
       ${rows.map(r => { const o = OC[r.oc]; return `<tr data-act="hrow" data-issue="${r.issue}"><td><div class="ti">${tagH(r.issue, r.tc)}<a href="#/history/${r.issue}">${esc(r.title)}</a></div></td><td><span class="chip">${r.stage}</span></td><td><span class="oc ${o[2]}">${o[0]} ${o[1]} <small>${esc(r.note)}</small></span></td><td class="r mono">${r.sessions}</td><td class="r mono">${durFmt(r.durS)}</td><td class="r mono">${money(r.cost)}</td><td class="r mono"${r.denied ? ' style="color:var(--wait);font-weight:600"' : ' style="color:var(--text-3)"'}>${r.denied}</td><td class="r faint">${relFmt(r.at)} ago</td></tr>`; }).join('')}</tbody></table></div>`
@@ -884,7 +965,7 @@ function historyRunH(id) {
     tl = list.slice(0, cut).map(([n, k], i) => { const lastOne = i === cut - 1; const tt = new Date(t0.getTime() + r.durS * 1000 * i / cut); return `<li class="tr"><span class="tt">${pad(tt.getHours())}:${pad(tt.getMinutes())}</span>${lastOne ? vs(k, end[0], end[1]) : vs(k, '', 'check')}<div><div class="tn">${n} <span class="chip${k === 'f' ? ' chip-fac' : ''}">${k === 'a' ? 'agent' : 'factory'}</span>${lastOne ? `<span style="font-size:var(--t-sm);color:${end[0] === 'wait' ? 'var(--wait)' : end[0] === 'fail' ? 'var(--fail)' : 'var(--text-3)'}">${esc(end[2])}</span>` : ''}</div></div><span class="td">${durFmt(r.durS / cut)}</span></li>`; }).join('');
     lanes = `<div class="lane"><span class="lane-l">agent</span><div class="blk b-done" style="left:0;width:55%">agent</div></div><div class="lane"><span class="lane-l">factory</span><div class="blk ${r.oc === 'fail' ? 'b-fail' : 'b-done'}" style="left:55%;width:45%">factory</div></div>`;
   }
-  return `<div style="font-size:var(--t-sm);color:var(--text-3);display:flex;gap:.4rem"><a href="#/history" style="color:var(--text-2);text-decoration:none">History</a><span>/</span><span>#${r.issue} ${r.stage}</span></div>
+  return `<div style="font-size:var(--t-sm);color:var(--text-3);display:flex;gap:.4rem;align-items:center;flex-wrap:wrap"><a href="#/history" style="color:var(--text-2);text-decoration:none">History</a><span>/</span><span>#${r.issue} ${r.stage}</span><span style="flex:1"></span>${freshH()}</div>
     <div style="display:flex;align-items:center;gap:.7rem;flex-wrap:wrap">${tagH(r.issue, r.tc, true)}<h1 class="h1">${esc(r.title)}</h1><span class="chip">${r.stage}</span><span class="oc ${o[2]}">${o[0]} ${o[1]}</span></div>
     <div class="sum"><div class="card"><div class="lbl">machine time</div><div class="v">${durFmt(r.durS)}</div></div><div class="card"${rich ? ' style="border-color:color-mix(in srgb,var(--wait) 40%,transparent)"' : ''}><div class="lbl">waited for you</div><div class="v" style="color:${rich ? 'var(--wait)' : 'var(--text-3)'}">${sumWait}</div></div><div class="card"><div class="lbl">cost</div><div class="v">${money(r.cost)}</div></div><div class="card"><div class="lbl">sessions</div><div class="v">${r.sessions}</div></div><div class="card"><div class="lbl">denied</div><div class="v" style="color:${r.denied ? 'var(--wait)' : 'var(--text-3)'}">${r.denied}</div></div></div>
     <div class="split"><section class="card" aria-label="Timeline"><div class="card-h"><h2 class="h2">Timeline</h2></div><ol class="tl">${tl}</ol></section>
@@ -914,7 +995,7 @@ function statsH(phone) {
   const stops = [['a check failed', 5], ['not clear enough', 4], ['protected files (draft)', 3], ['conflicts with base', 2], ['setup failed', 1], ['CI failed', 1], ['agent could not finish', 1], ['stopped by you', 1]];
   const wks = [['w45', 38, 310], ['w46', 44, 520], ['w47', 35, 190], ['w48', 41, 402]];
   const sp = phone ? 'span 6' : null;
-  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Stats</h1><span style="flex:1"></span><div class="range" role="group" aria-label="Period">${rb(7)}${rb(30)}${rb(90)}</div></div>${tilesH(days)}
+  return `<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h1 class="h1">Stats</h1><span style="flex:1"></span>${freshH()}<div class="range" role="group" aria-label="Period">${rb(7)}${rb(30)}${rb(90)}</div></div>${tilesH(days)}
     <div class="grid6">${prChartH(days, sp || 'span 4')}
       <section class="card ch" style="grid-column:${sp || 'span 2'}" aria-label="Rework"><h2>Rework</h2><div><span class="mono" style="font-size:var(--t-2xl);font-weight:500">23%</span> <span class="dim" style="font-size:var(--t-sm)">of issues needed more than one round</span></div><div class="stack" role="img" aria-label="36 issues one round, 8 two rounds, 3 three or more"><span style="flex:36;background:var(--done)"></span><span style="flex:8;background:var(--wait)"></span><span style="flex:3;background:var(--fail)"></span></div><div class="lgd" style="flex-direction:column;gap:.3rem"><span><i class="sw" style="background:var(--done)"></i>1 round <b class="mono" style="margin-left:auto">36</b></span><span><i class="sw" style="background:var(--wait)"></i>2 rounds <b class="mono" style="margin-left:auto">8</b></span><span><i class="sw" style="background:var(--fail)"></i>3 or more <b class="mono" style="margin-left:auto">3</b></span></div></section>
       <section class="card ch" style="grid-column:${sp || 'span 2'}" aria-label="Why runs stop"><h2>Why runs stop <span class="faint mono" style="font-weight:400">18</span></h2><div style="display:flex;flex-direction:column;gap:.45rem">${stops.map(([n, c]) => `<div class="hb"><span class="dim" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n}</span><div><div class="hb-t" style="width:${c / 5 * 100}%"></div></div><span class="mono" style="text-align:right">${c}</span></div>`).join('')}</div></section>
@@ -940,7 +1021,8 @@ function settingsH() {
   const modeBtn = (v, l) => `<button class="btn${S.mode === v ? ' btn-primary' : ''}" type="button" data-act="mode" data-v="${v}" aria-pressed="${S.mode === v}">${l}</button>`;
   return `<h1 class="h1">Settings</h1>
   <section class="card" aria-label="Demo controls" style="border-style:dashed"><div class="sec-c-h"><h2>Demo controls</h2><span class="dim" style="font-size:var(--t-sm)">not part of the real page — simulate what the factory reports</span></div>
-    <div style="padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.9rem"><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">State</span>${modeBtn('normal', 'Running')}${modeBtn('offline', 'Offline')}${modeBtn('halted', 'Halted')}${modeBtn('usage', 'Usage-limit wait')}${modeBtn('loggedout', 'Not logged in (401)')}</div>
+    <div style="padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.9rem"><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">State</span>${modeBtn('normal', 'Running')}${modeBtn('connecting', 'Connecting')}${modeBtn('offline', 'Offline')}${modeBtn('halted', 'Halted')}${modeBtn('usage', 'Usage-limit wait')}${modeBtn('loggedout', 'Not logged in (401)')}</div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">Data</span>${[['ok', 'Loaded'], ['loading', 'First load'], ['refresh', 'Refresh'], ['fail', 'Refresh fails']].map(([v, l]) => `<button class="btn${(v === 'ok' && S.fetch === 'ok') || (v === 'loading' && S.fetch === 'loading') ? ' btn-primary' : ''}" type="button" data-act="fetch" data-v="${v}">${l}</button>`).join('')}<span class="faint" style="font-size:var(--t-xs)">History, Stats and Inbox: skeletons on first load, the header line on refresh</span></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">Speed</span>${[1, 4, 12].map(v => `<button class="btn${S.speed === v ? ' btn-primary' : ''}" type="button" data-act="speed" data-v="${v}" aria-pressed="${S.speed === v}">${v}×</button>`).join('')}<span class="faint" style="font-size:var(--t-xs)">steps finish faster, runs complete, the queue starts the next run</span></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center"><span class="lbl" style="width:6rem">Events</span><button class="btn" type="button" data-act="demo-stop">A run stops (conflicts with base)</button><button class="btn" type="button" data-act="demo-label">Label a new issue</button><button class="btn" type="button" data-act="demo-reset">Reset demo</button></div></div></section>
   <section class="card" id="access" aria-label="Access"><div class="sec-c-h"><h2>Access</h2><span class="dim" style="font-size:var(--t-sm)">who can open this page, and how to open it on your phone</span></div>
@@ -975,13 +1057,17 @@ function render() {
   const scrolls = {}; document.querySelectorAll('[data-keep-scroll]').forEach(el => scrolls[el.dataset.keepScroll] = el.scrollTop);
   if (S.mode === 'loggedout') { app.innerHTML = c401H(); return; }
   const L = layout(), [route, arg] = S.route.split('/');
+  const sk = S.fetch === 'loading';
   let body;
-  if (route === 'inbox') body = inboxH(L === 'phone');
-  else if (route === 'history') body = arg ? historyRunH(arg) : historyH();
-  else if (route === 'stats') body = statsH(L === 'phone');
+  if (route === 'inbox') body = sk ? inboxSkelH(L === 'phone') : inboxH(L === 'phone');
+  else if (route === 'history') body = arg ? (sk ? historyRunSkelH() : historyRunH(arg)) : (sk ? historySkelH() : historyH());
+  else if (route === 'stats') body = sk ? statsSkelH(L === 'phone') : statsH(L === 'phone');
   else if (route === 'settings') body = settingsH();
+  else if (S.mode === 'connecting') body = liveConnectingH(L === 'phone');
   else if (route === 'run') body = L === 'phone' ? runPhoneH(runById(arg)) : (S.selected = arg, liveDeskH());
   else body = L === 'phone' ? livePhoneH() : L === 'wide' ? liveWideH() : liveDeskH();
+  const fav = document.getElementById('favicon'), want = S.inbox.length ? 'favicon-wait.svg' : 'favicon.svg';
+  if (fav && fav.getAttribute('href') !== want) fav.setAttribute('href', want);
   const off = S.mode === 'offline' ? ' is-off' : '';
   if (L === 'phone') {
     app.innerHTML = `<div class="app phone${off}"><div class="top">${ic('factory', 'color:var(--run);font-size:1.2rem')}<span class="mono" style="font-weight:600">acme/score-pad</span><span style="flex:1"></span>${S.mode === 'halted' ? `<span class="pill p-fail">${ic('x')}halted</span>` : S.mode === 'usage' ? `<span class="pill p-wait">⏸ <span data-until="${S.usageUntil}">${clockFmt((S.usageUntil - clock()) / 1000)}</span></span>` : ''}<a href="#/settings" class="faint" style="display:inline-flex;gap:.3rem;align-items:center;font-size:var(--t-xs);text-decoration:none;min-height:2.75rem">${ic('lock')}home</a></div>${bannersH()}<div class="scroll" data-keep-scroll="main">${body}</div>${tabsH()}</div>`;
@@ -999,8 +1085,13 @@ function toast(html) { const box = document.getElementById('toasts'); const t = 
 function removeInbox(id) { S.inbox = S.inbox.filter(i => i.id !== id); }
 function queueIssue(it, stage) { S.queue.push({ issue: it.issue, tc: it.tc, title: it.title, wait: 'slot', stage }); startFromQueue(); }
 function setTheme(v) { S.theme = v; try { localStorage.setItem('cockpit-theme', v); } catch {} if (v === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', v); }
+function reload() {
+  if (S.fetch === 'refreshing' || S.fetch === 'loading') return;
+  const fail = S.failRefresh; S.failRefresh = false; S.fetch = 'refreshing'; render();
+  setTimeout(() => { S.fetch = fail ? 'failed' : 'ok'; if (!fail) S.updatedAt = Date.now(); render(); }, 2400);
+}
 function setMode(v) {
-  if (v === 'offline') S.frozenAt = Date.now();
+  if (v === 'offline' || v === 'connecting') S.frozenAt = Date.now();
   if (S.mode === 'offline' && v !== 'offline') { const gap = Date.now() - S.frozenAt; /* runs kept going on the server */ }
   S.mode = v; if (v === 'normal') startFromQueue(); render();
 }
@@ -1033,6 +1124,8 @@ document.addEventListener('click', e => {
   else if (a === 'approve') { const it = S.inbox.find(i => i.id === id); removeInbox(id); toast(`${ic('check', 'color:var(--done)')} Setup approved for ${it.sha} · runs on the next poll`); queueIssue(it); render(); }
   else if (a === 'hrow') { if (!e.target.closest('a')) location.hash = '#/history/' + b.dataset.issue; }
   else if (a === 'days') { S.statsDays = +b.dataset.v; render(); }
+  else if (a === 'reload') { reload(); }
+  else if (a === 'fetch') { const v = b.dataset.v; if (v === 'ok' || v === 'loading') { S.fetch = v; if (v === 'ok') S.updatedAt = Date.now() - 3 * 60000; render(); } else { S.fetch = 'ok'; S.failRefresh = v === 'fail'; toast('Open History or Stats to see the refresh line.'); reload(); } }
   else if (a === 'qr') { S.qrUntil = S.qrUntil > Date.now() ? 0 : Date.now() + 60000; render(); }
   else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.v) : Promise.reject()).then(() => toast('Copied ' + esc(b.dataset.v)), () => toast('Copy: ' + esc(b.dataset.v))); }
   else if (a === 'reset') { const s = S.settings[+b.dataset.i]; s.v = s.file; s.src = s.k === 'maxParallel' ? 'local.mjs' : 'default'; s.err = ''; toast(`${s.k} reset to ${esc(s.file)}`); render(); }
