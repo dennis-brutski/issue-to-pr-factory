@@ -10,7 +10,7 @@ const parts = {
 };
 // What render writes from parts.checks and parts.footer.
 const checksAndFooter = '## Checks\n\n✅ `npm test`\n\nChecks run by the factory before pushing (confined, no network): `npm test` — all passed.\n\n'
-  + '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/';
+  + '---\n🏭 Built by issue-to-pr-factory f00ba12 · gate opus · implement opus · review opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/';
 
 describe('render', () => {
   test('a plain body has its headings in order and the footer last', () => {
@@ -117,11 +117,11 @@ const facts = { factory: 'f00ba12', model: 'opus', confidence: 87, checks: [['np
 describe('footer', () => {
   test('says how the pull request was built, as it always has', () => {
     assert.equal(footer(facts),
-      '---\n🏭 Built by issue-to-pr-factory f00ba12 · model opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
+      '---\n🏭 Built by issue-to-pr-factory f00ba12 · gate opus · implement opus · review opus · gate confidence 87 · session logs: runs/web-app/logs/issue-7/');
   });
 
   test('an unknown factory version', () => {
-    assert.match(footer({ ...facts, factory: '' }), /^---\n🏭 Built by issue-to-pr-factory unknown · model opus · gate confidence 87 · session logs: /);
+    assert.match(footer({ ...facts, factory: '' }), /^---\n🏭 Built by issue-to-pr-factory unknown · gate opus · implement opus · review opus · gate confidence 87 · session logs: /);
   });
 
   test('leaves the checks to the checks section: the footer does not repeat them', () => {
@@ -132,9 +132,22 @@ describe('footer', () => {
     assert.match(body, /## Checks\n\n✅ `npm test`\n✅ `npm run lint`\n/);
   });
 
-  test('names the gate model and the implement model only when they differ', () => {
-    assert.match(footer({ ...facts, gateModel: 'sonnet', implementModel: 'haiku', difficulty: 'simple' }), / · model opus \(gate sonnet\) · implement haiku \(simple\) · gate confidence 87 · /);
-    assert.match(footer({ ...facts, gateModel: 'opus', implementModel: 'opus', difficulty: 'simple' }), / · model opus · gate confidence 87 · /);
+  test('names each session\'s model in run order, even when it is the same as model', () => {
+    assert.match(footer({ ...facts, gateModel: 'sonnet', implementModel: 'haiku', difficulty: 'simple' }), / f00ba12 · gate sonnet · implement haiku \(simple\) · review opus · gate confidence 87 · /);
+    assert.match(footer({ ...facts, gateModel: 'opus', implementModel: 'opus', difficulty: 'simple' }), / f00ba12 · gate opus · implement opus · review opus · gate confidence 87 · /);
+  });
+
+  test('a simple issue drafted on simpleModel', () => {
+    assert.match(footer({ ...facts, gateModel: 'sonnet', implementModel: 'sonnet', difficulty: 'simple' }), / f00ba12 · gate sonnet · implement sonnet \(simple\) · review opus · gate confidence 87 · /);
+  });
+
+  test('a normal issue drafted on model', () => {
+    assert.match(footer({ ...facts, gateModel: 'sonnet', implementModel: 'opus', difficulty: 'normal' }), / f00ba12 · gate sonnet · implement opus · review opus · gate confidence 87 · /);
+  });
+
+  test('facts without gateModel or implementModel name model for every part', () => {
+    assert.match(footer({ ...facts, model: 'sonnet' }), / f00ba12 · gate sonnet · implement sonnet · review sonnet · gate confidence 87 · /);
+    assert.match(footer({ ...facts, gateModel: null, implementModel: undefined }), / f00ba12 · gate opus · implement opus · review opus · gate confidence 87 · /);
   });
 
   test('shows the agent use so far: sessions, turns and cost, or token counts on a local run', () => {
@@ -153,6 +166,15 @@ describe('the gate confidence', () => {
     const body = 'Closes #12\n\n## What changed\n\nx\n\n## Checks\n\nok\n\n---\n🏭 Built by issue-to-pr-factory v0.4-12-gabc1234 · model opus (gate sonnet) · gate confidence 91 · checks: `npm test` · session logs: runs/web-app/logs/issue-12/';
     assert.equal(parse(body).gateConfidence, 91);
     assert.equal(parse(body.replace(/\n/g, '\r\n')).gateConfidence, 91);
+  });
+
+  test('a footer in the wording before each session was named gives the same confidence', () => {
+    const body = 'Closes #12\n\n## What changed\n\nx\n\n---\n🏭 Built by issue-to-pr-factory v0.3.0-30-gf979311 · model opus (gate sonnet) · implement sonnet (simple) · gate confidence 96 · session logs: runs/web-app/logs/issue-12/';
+    assert.equal(parse(body).gateConfidence, 96);
+  });
+
+  test('a footer naming each session gives back its confidence', () => {
+    assert.equal(parse(`Closes #12\n\n${footer({ ...facts, gateModel: 'sonnet', implementModel: 'sonnet', difficulty: 'simple', confidence: 96 })}`).gateConfidence, 96);
   });
 
   test('no footer, no confidence', () => {
