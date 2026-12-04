@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Start: npm start [-- <target>], or npm run start:local [<target>]    Stop: Ctrl-C (finish running work), Ctrl-C again (kill now).
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,7 @@ import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine } from './lib/loop.mjs';
-import { driftWarnings, configuredPaths, pollText, setupNetworkWarning } from './lib/startup.mjs';
+import { driftWarnings, configuredPaths, pollText, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
@@ -30,6 +30,18 @@ import { homeNetwork } from './lib/cert.mjs';
 const cannotRun = (why) => { const msg = `factory cannot run: ${why}`; const { icon, tone } = look(msg); console.error(paint(`${icon} ${msg}`, tone, process.stderr)); };
 
 const factoryRoot = dirname(fileURLToPath(import.meta.url));
+// FACTORY_WEB_DIR: the cockpit page's folder instead of web/. Only the behaviour tests set it.
+const webDir = process.env.FACTORY_WEB_DIR || join(factoryRoot, 'web');
+
+// When a file was last changed, or null when it is missing.
+const changedAt = (file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
+// The newest change among the page's source files: everything under src/, and index.html.
+const sourceChangedAt = () => {
+  const src = join(webDir, 'src');
+  const names = statSync(src, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(src, { recursive: true, encoding: 'utf8' }) : [];
+  const files = [join(webDir, 'index.html'), ...names.map((f) => join(src, f))];
+  return Math.max(0, ...files.map((f) => statSync(f, { throwIfNoEntry: false })).filter((s) => s?.isFile()).map((s) => s.mtimeMs));
+};
 /** @type {Config} */
 let cfg;
 let args, settings;
@@ -114,11 +126,13 @@ try {
   log(`factory started for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`);
   if (cfg.webPort !== null) {
     try {
+      const stale = staleBuildWarning(changedAt(join(webDir, 'dist', 'index.html')), sourceChangedAt());
+      if (stale) log(`warning: ${stale}`);
       // With webHost set, the page also goes over HTTPS in the home network; without an address or certificate
       // there, a warning, and it stays on 127.0.0.1.
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
       if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
-      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(factoryRoot, 'web', 'dist'), token: newToken(), lan: home?.lan ?? undefined,
+      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(webDir, 'dist'), token: newToken(), lan: home?.lan ?? undefined,
         routes: cockpitRoutes({ cfg, gh, board, log, ws, settings,
           access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } }), log });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
