@@ -13,7 +13,7 @@ test('uncommitted work a stopped run left ends in the pull request as its own co
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the first stop');
 
-    w.script(n, [gate(90), implement({ 'src/b.js': 'export const b = 1;\n' }, 'Finish a and add b'), clean]);
+    w.script(n, [implement({ 'src/b.js': 'export const b = 1;\n' }, 'Finish a and add b'), clean]);
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
     assert.match(f.output(), new RegExp(`#${n} +│ kept uncommitted work from a stopped run as [0-9a-f]{7}`));

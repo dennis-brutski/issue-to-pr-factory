@@ -436,16 +436,37 @@ function historySetup({ fail = null } = {}) {
     { issue: 12, event: 'labeled', at: iso(min(66)) }, { issue: 9, event: 'labeled', at: iso(min(35)) },
   ];
   const calls = { comments: 0, events: 0 };
+  const titleReads = { count: 0 };
   let time = 1_000_000;
   const gh = {
     listAllIssueComments: async () => { calls.comments++; if (fail) throw new Error(fail); return comments; },
     listLabelEvents: async () => { calls.events++; return events; },
+    listIssueTitles: async () => { titleReads.count++; return [{ number: 7, title: 'Add a' }, { number: 8, title: 'No runs' }]; },
   };
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
   const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
   const one = async (n) => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams() }));
-  return { list, one, calls, min, pr, later: (ms) => { time += ms; } };
+  return { list, one, calls, titleReads, min, pr, later: (ms) => { time += ms; } };
 }
+
+test("the history routes give each run its issue's title, null for an issue gh does not list", async () => {
+  const { list, one } = historySetup();
+  assert.deepEqual((await list()).body.runs.map((x) => [x.issue, x.title]), [[7, 'Add a'], [9, null], [7, 'Add a']]);
+  assert.equal((await one(7)).body.title, 'Add a');
+  assert.equal((await one(9)).body.title, null);
+});
+
+test('the history routes share one read of the issue titles for 60 s', async () => {
+  const { list, one, titleReads, later } = historySetup();
+  await list();
+  await one(7);
+  later(59_000);
+  await list();
+  assert.equal(titleReads.count, 1);
+  later(2_000);
+  await one(7);
+  assert.equal(titleReads.count, 2);
+});
 
 test('the history route lists every run, newest first, with its stage and outcome, from one read of the comments', async () => {
   const { list, calls, pr } = historySetup();

@@ -168,6 +168,10 @@ try {
     delete item(pos[2]).autoMerge;
   } else if (pos[0] === 'pr' && pos[1] === 'ready') {
     item(pos[2]).isDraft = !!opt.undo;
+  } else if (pos[0] === 'issue' && pos[1] === 'list' && opt.state === 'all' && opt.json === 'number,title' && Number(argv[argv.indexOf('--limit') + 1]) > 0) {
+    // Every issue's title, open or closed, newest first, as `--limit n` asks; gh lists no pull requests here.
+    const limit = Number(argv[argv.indexOf('--limit') + 1]);
+    out = JSON.stringify(s.items.filter((i) => i.kind === 'issue').sort((a, b) => b.number - a.number).slice(0, limit).map((i) => ({ number: i.number, title: i.title })));
   } else unsupported();
 
   writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 1));

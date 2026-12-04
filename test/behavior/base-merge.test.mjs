@@ -23,7 +23,7 @@ test('a retried run brings the latest base branch into its pushed branch', async
     git('add', '-A'); git('commit', '-q', '-m', 'Add b on master'); git('push', '-q', 'origin', 'master');
     const landed = git('rev-parse', 'HEAD');
 
-    w.script(n, [gate(90), { session: 'implement', output: ok('Change a') }, clean]);
+    w.script(n, [{ session: 'implement', output: ok('Change a') }, clean]);
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
     const branch = `factory/issue-${n}`;
@@ -51,7 +51,7 @@ test('an issue whose branch conflicts with the base gets a merge session and a p
 
     w.script(n, [
       { session: 'merge', write: { 'src/a.js': 'export const a = 2;\n' }, commit: 'Merge master', output: ok('Kept the branch') },
-      gate(90), { session: 'implement', output: ok('Change a') }, clean,
+      { session: 'implement', output: ok('Change a') }, clean,
     ]);
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');

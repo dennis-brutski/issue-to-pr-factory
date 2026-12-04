@@ -135,6 +135,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
     },
     label(n, label, by = OWNER) { change((s) => { const i = s.items.find((x) => x.number === n); i.labels.push(label); i.labelEvents.push({ label, actor: by, at: now() }); }); },
     rename(n, title, by = OWNER) { change((s) => { const i = s.items.find((x) => x.number === n); i.title = title; i.renames ??= []; i.renames.push({ actor: by, at: now() }); }); },
+    edit(n, body) { change((s) => { const i = s.items.find((x) => x.number === n); i.body = body; i.lastEditedAt = now(); }); },
     unlabel(n, label) { change((s) => { const i = s.items.find((x) => x.number === n); i.labels = i.labels.filter((l) => l !== label); }); },
     /** @param {number} n @param {string} body @param {{ by?: string, path?: string }} [opts] */
     comment(n, body, { by = OWNER, path } = {}) { change((s) => { s.items.find((x) => x.number === n).comments.push({ author: by, body, at: now(), ...(path ? { path } : {}) }); }); },

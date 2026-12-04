@@ -458,3 +458,28 @@ describe('label events', () => {
     assert.deepEqual(s.calls.map((c) => c.slice(0, 3)), [['api', '--paginate', 'repos/dennis-brutski/demo/issues/events?per_page=100']]);
   });
 });
+
+// The history's titles: every issue's number and title, open or closed; checked against the real adapter.
+describe('issue titles', () => {
+  beforeEach(() => {
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    const it = (number, kind, state, title) => ({ number, kind, title, body: '', author: 'dennis-brutski', state, labels: [], labelEvents: [], comments: [] });
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 5, calls: [],
+      items: [it(1, 'issue', 'OPEN', 'Fix a'), it(2, 'issue', 'CLOSED', 'Old one'), it(3, 'pr', 'OPEN', 'A pull request'), it(4, 'issue', 'OPEN', 'Fix b')] }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test('listIssueTitles returns every issue, open or closed, with its title, and no pull requests', async () => {
+    const titles = await gh.listIssueTitles(cfg);
+    assert.deepEqual(titles.sort((a, b) => a.number - b.number), [{ number: 1, title: 'Fix a' }, { number: 2, title: 'Old one' }, { number: 4, title: 'Fix b' }]);
+  });
+
+  test('listIssueTitles only reads, in one gh call', async () => {
+    const before = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).items;
+    await gh.listIssueTitles(cfg);
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(s.items, before);
+    assert.deepEqual(s.calls, [['issue', 'list', '--repo', 'dennis-brutski/demo', '--state', 'all', '--json', 'number,title', '--limit', '1000']]);
+  });
+});

@@ -1,0 +1,147 @@
+import { expect, test } from 'vitest';
+import type { HistoryIssue, HistoryItem } from '../types';
+import { filterRuns, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
+
+type IssueRun = HistoryIssue['runs'][number];
+
+const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, models: [], denials: 0, reason: undefined };
+
+function item(issue: number, over: Partial<HistoryItem> = {}): HistoryItem {
+  return {
+    issue, index: 1, title: `Issue ${issue}`, startedAt: 0, endedAt: 60_000, nextAt: null, stage: 'implement',
+    outcome: { kind: 'pull request', url: `https://github.com/acme/web/pull/${issue + 1}` }, usage, sessionCount: 1, stepCount: 1, ...over,
+  };
+}
+
+const items = [
+  item(409, { title: 'Show the history on the cockpit page' }),
+  item(410, { title: 'Stats for the owner', stage: 'review', outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' } }),
+  item(4091, { title: 'Something else', stage: 'explore', outcome: { kind: 'write-up' } }),
+  item(12, { title: 'Fix the History link', stage: 'review', outcome: { kind: 'pushed' } }),
+];
+const all = { q: '', stage: 'all', outcome: 'all' };
+const issues = (list: HistoryItem[]) => list.map((r) => r.issue);
+
+test('the search finds #409 by its number, with or without #', () => {
+  expect(issues(filterRuns(items, { ...all, q: '#409' }))).toEqual([409, 4091]);
+  expect(issues(filterRuns(items, { ...all, q: ' 410 ' }))).toEqual([410]);
+});
+
+test('the search finds part of a title, in any case', () => {
+  expect(issues(filterRuns(items, { ...all, q: 'HISTORY' }))).toEqual([409, 12]);
+  expect(issues(filterRuns(items, { ...all, q: 'cockpit pa' }))).toEqual([409]);
+});
+
+test('a run without a title is found by its number only', () => {
+  expect(issues(filterRuns([item(5, { title: null })], { ...all, q: 'null' }))).toEqual([]);
+  expect(issues(filterRuns([item(5, { title: null })], { ...all, q: '5' }))).toEqual([5]);
+});
+
+test('the stage filter, the outcome filter and the search combine', () => {
+  expect(issues(filterRuns(items, { ...all, stage: 'review' }))).toEqual([410, 12]);
+  expect(issues(filterRuns(items, { ...all, outcome: 'pushed' }))).toEqual([12]);
+  expect(issues(filterRuns(items, { ...all, stage: 'review', outcome: 'stopped' }))).toEqual([410]);
+  expect(issues(filterRuns(items, { q: 'history', stage: 'review', outcome: 'all' }))).toEqual([12]);
+  expect(issues(filterRuns(items, { q: 'history', stage: 'review', outcome: 'stopped' }))).toEqual([]);
+});
+
+test('the totals add up the cost and the machine time of the runs shown', () => {
+  const list = [item(1, { usage: { ...usage, costUsd: 1.5 } }), item(2, { startedAt: 0, endedAt: 120_000, usage: { ...usage, costUsd: 0.25 } })];
+  expect(totals(list)).toEqual({ costUsd: 1.75, seconds: 180 });
+});
+
+test('an outcome shows as the prototype draws it, a stop with its label as the note', () => {
+  expect(outcomeShown({ kind: 'pull request', url: 'https://github.com/acme/web/pull/12' })).toEqual({ mark: '✔', label: 'pull request', tone: 'oc-done', note: '#12' });
+  expect(outcomeShown({ kind: 'stopped', label: 'not clear enough', stage: 'implement' })).toEqual({ mark: '⏸', label: 'stopped', tone: 'oc-wait', note: 'not clear enough' });
+  expect(outcomeShown({ kind: 'write-up' })).toMatchObject({ label: 'write-up', tone: 'oc-done', note: '' });
+  expect(outcomeShown({ kind: 'pushed' })).toMatchObject({ label: 'pushed', tone: 'oc-done', note: '' });
+  expect(outcomeShown({ kind: 'unknown' })).toMatchObject({ label: 'unknown', tone: 'oc-unknown', note: '' });
+});
+
+const H = Date.parse('2026-11-01T10:00:00Z');
+const min = (m: number) => H + m * 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function issueRun(over: Partial<IssueRun> = {}): IssueRun {
+  return {
+    issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, usage,
+    sessions: [], steps: [], waits: [], ...over,
+  };
+}
+
+const session = (name: string, seq: number, at: number, ms: number) =>
+  ({ name, seq, at, confidence: null, usage: { ...usage, durationMs: ms, turns: 3 } }) as IssueRun['sessions'][number];
+const step = (name: string, at: number, ms: number, ok = true) => ({ step: name, start: iso(at), ms, ok });
+
+const sum = (lanes: ReturnType<typeof lanesOf>) => lanes.flatMap((l) => l.blocks).reduce((a, b) => a + b.width, 0);
+
+test("a run's lanes have widths that add up to 100%", () => {
+  const run = issueRun({
+    endedAt: min(30),
+    steps: [step('setup', min(0), 60_000), step('checks', min(28), 120_000)],
+    sessions: [session('gate', 1, min(1), 60_000), session('implement', 2, min(12), 16 * 60_000)],
+    waits: [{ from: min(2), to: min(12) }],
+  });
+  const lanes = lanesOf(run, min(40));
+  expect(lanes.map((l) => l.name)).toEqual(['agent', 'you', 'factory']);
+  expect(sum(lanes)).toBeCloseTo(100, 6);
+  const you = lanes[1].blocks[0];
+  expect([you.left, you.width]).toEqual([(2 / 30) * 100, (10 / 30) * 100]);
+});
+
+test('the lanes run to the end of a wait still open: now', () => {
+  const run = issueRun({
+    endedAt: min(10),
+    sessions: [session('implement', 1, min(0), 10 * 60_000)],
+    waits: [{ from: min(10), to: null }],
+  });
+  const lanes = lanesOf(run, min(40));
+  expect(sum(lanes)).toBeCloseTo(100, 6);
+  expect(lanes[0].blocks[0].width).toBeCloseTo(25, 6);
+  expect(lanes[1].blocks[0]).toMatchObject({ left: 25, width: 75 });
+});
+
+test('a gap between blocks is drawn to scale', () => {
+  const run = issueRun({ endedAt: min(10), sessions: [session('gate', 1, min(0), 60_000), session('implement', 2, min(9), 60_000)] });
+  const [agent] = lanesOf(run, min(40));
+  expect(agent.blocks.map((b) => [b.left, b.width])).toEqual([[0, 10], [90, 10]]);
+});
+
+test('without waits there is no lane for you', () => {
+  const lanes = lanesOf(issueRun({ sessions: [session('gate', 1, min(0), 10 * 60_000)] }), min(40));
+  expect(lanes.map((l) => l.name)).toEqual(['agent', 'factory']);
+});
+
+test('a failed step is a failed block', () => {
+  const [, factory] = lanesOf(issueRun({ steps: [step('checks', min(0), 10 * 60_000, false)] }), min(40));
+  expect(factory.blocks[0].tone).toBe('b-fail');
+});
+
+test('the time waited adds the waits, an open one up to now', () => {
+  expect(waitedMs(issueRun({ waits: [{ from: min(0), to: min(5) }, { from: min(10), to: null }] }), min(40))).toBe(35 * 60_000);
+});
+
+test('the timeline lists sessions, steps and waits in time order', () => {
+  const run = issueRun({
+    steps: [step('setup', min(0), 60_000), step('checks', min(28), 120_000, false)],
+    sessions: [session('gate', 1, min(1), 60_000), session('implement', 2, min(12), 16 * 60_000)],
+    waits: [{ from: min(2), to: min(12) }],
+  });
+  expect(timelineOf(run).map((r) => [r.kind, r.name, r.failed])).toEqual([
+    ['factory', 'setup', false], ['agent', 'gate', false], ['wait', 'waited for you', false], ['agent', 'implement', false], ['factory', 'checks', true],
+  ]);
+});
+
+test('the run shown is the one in ?run, else the newest', () => {
+  const runs = [issueRun({ index: 1 }), issueRun({ index: 2 })];
+  expect(shownRun(runs, '1')?.index).toBe(1);
+  expect(shownRun(runs, undefined)?.index).toBe(2);
+  expect(shownRun(runs, '9')?.index).toBe(2);
+  expect(shownRun([], '1')).toBeUndefined();
+});
+
+test('every outcome kind has one mark, and outcomeShown draws it', () => {
+  expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' });
+  for (const kind of ['write-up', 'pushed', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
+  expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
+});
