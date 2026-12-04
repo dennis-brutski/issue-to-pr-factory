@@ -27,3 +27,34 @@ export function makeSetup(over: Partial<Setup> = {}): Setup {
 export function makeInbox(over: Partial<Inbox> = {}): Inbox {
   return { stopped: [], ready: [], setup: [], ...over };
 }
+
+/** A setup diff of two protected files, package.json then .npmrc. */
+export const DIFF = `diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -6,3 +6,4 @@ scripts
+   "scripts": {
+-    "test": "node --test",
++    "test": "node --test --coverage",
++    "e2e": "playwright test",
+   },
+diff --git a/.npmrc b/.npmrc
+--- /dev/null
++++ b/.npmrc
+@@ -0,0 +1 @@
++registry=https://example.org
+`;
+
+/**
+ * Scrolls a diff's body as far as `top`, in a box of 100 px showing 300 px of lines, and tells the page.
+ * @param el the diff's body
+ * @param top how far it is scrolled; 200 is the end
+ */
+export async function scrollDiff(el: { element: Element; trigger(e: string): Promise<void> }, top: number) {
+  Object.defineProperties(el.element, {
+    scrollHeight: { configurable: true, value: 300 },
+    clientHeight: { configurable: true, value: 100 },
+    scrollTop: { configurable: true, value: top },
+  });
+  await el.trigger('scroll');
+}
