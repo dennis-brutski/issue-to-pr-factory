@@ -1,11 +1,11 @@
-<!-- prototype: statsH -->
+<!-- prototype: statsH, statsSkelH -->
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
 import BaseCard from '../components/base/BaseCard.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
 import PrChart from '../components/stats/PrChart.vue';
+import StatsSkeleton from '../components/stats/StatsSkeleton.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
 import { duration } from '../model/format';
 import { percentOfMost, weekLabel } from '../model/stats';
@@ -101,7 +101,10 @@ const weeks = computed(() => {
   >
     {{ error }}
   </p>
-  <LoadingCard v-if="!stats && !error" />
+  <StatsSkeleton
+    v-if="!stats && !error"
+    :days="days"
+  />
   <div
     v-if="stats"
     class="body"

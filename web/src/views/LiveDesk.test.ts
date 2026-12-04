@@ -157,8 +157,8 @@ test('while connecting, the desk says so in the loading card, not Nothing to do.
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live');
   const desk = mount(LiveDesk, { global: { plugins: [pinia, router] } });
-  expect(desk.find('[role=status]').text()).toBe('Connecting to the factory…');
-  expect(desk.find('[role=status]').attributes('aria-busy')).toBe('true');
+  expect(desk.find('[role=status] b').text()).toBe('Connecting to the factory…');
+  expect(desk.find('[aria-busy="true"]').find('[role=status]').exists()).toBe(true);
   expect(desk.text()).not.toContain('Nothing to do.');
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
   await desk.vm.$nextTick();
@@ -170,7 +170,7 @@ test('/run/99 while connecting shows the loading card, not that #99 is not runni
   const router = createAppRouter(createMemoryHistory());
   await router.push('/run/99');
   const desk = mount(LiveDesk, { global: { plugins: [pinia, router] } });
-  expect(desk.find('[role=status]').text()).toBe('Connecting to the factory…');
+  expect(desk.find('[role=status] b').text()).toBe('Connecting to the factory…');
   expect(desk.text()).not.toContain('is not running');
 });
 

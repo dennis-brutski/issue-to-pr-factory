@@ -1,4 +1,4 @@
-<!-- prototype: historyH -->
+<!-- prototype: historyH, historySkelH -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -7,7 +7,7 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
+import HistorySkeleton from '../components/history/HistorySkeleton.vue';
 import { useNow } from '../composables/useNow';
 import { ago, duration, money } from '../model/format';
 import { filterRuns, OUTCOME_MARKS, OUTCOMES, outcomeShown, STAGES, totals, type HistoryFilter } from '../model/history';
@@ -83,7 +83,7 @@ onMounted(async () => {
     <b>Could not load the history.</b>
     <span class="dim small">{{ error }}</span>
   </BaseCard>
-  <LoadingCard v-else-if="!runs" />
+  <HistorySkeleton v-else-if="!runs" />
   <BaseCard
     v-else-if="rows.length"
     class="tbl-wrap"

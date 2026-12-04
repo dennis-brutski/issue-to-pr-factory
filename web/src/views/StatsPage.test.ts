@@ -146,3 +146,14 @@ test('while another period loads, the old numbers stay, marked busy', async () =
   expect(page.find('.tile .v').text()).toBe('7');
   expect(page.find('[aria-busy="true"]').exists()).toBe(false);
 });
+
+test('before the first answer, the tiles and charts are a busy skeleton and the period switch works', async () => {
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('[aria-busy="true"]').find('[role=status]').text()).toBe('Loading…');
+  expect(page.findAll('[data-bars] .sk')).toHaveLength(30 * 2);
+  await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
+  expect(page.find('[aria-pressed="true"]').text()).toBe('7 days');
+  expect(page.findAll('[data-bars] .sk')).toHaveLength(7 * 2);
+});

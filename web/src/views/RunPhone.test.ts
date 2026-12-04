@@ -105,7 +105,7 @@ test('while connecting, the page says so in the loading card', async () => {
   const router = createAppRouter(createMemoryHistory());
   await router.push('/run/13');
   const run = mount(RunPhone, { global: { plugins: [pinia, router] } });
-  expect(run.find('[role=status]').text()).toBe('Connecting to the factory…');
+  expect(run.find('[role=status] b').text()).toBe('Connecting to the factory…');
   expect(run.text()).not.toContain('Nothing to do.');
   expect(run.text()).not.toContain('is not running');
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [twoRounds] });
