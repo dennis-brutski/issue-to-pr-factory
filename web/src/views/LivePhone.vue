@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BaseCard from '../components/base/BaseCard.vue';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
@@ -17,12 +18,14 @@ const runs = computed(() => store.runningOldestFirst);
 const inbox = useInboxStore();
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
+/** An inbox was read, so the page knows what waits (not while it loads or could never be read). */
+const known = computed(() => inbox.inbox !== null);
 
 /** The state card's heading, its tone and the line under it. */
 const head = computed(() => {
   if (store.connection === 'offline') return { text: 'Factory offline', tone: 'idle', sub: 'reconnecting…' } as const;
   if (store.halted) return { text: 'Halted', tone: 'fail', sub: `factory ${store.state?.phase}` } as const;
-  return { text: 'All fine', tone: 'run', sub: inbox.count || inbox.unread ? '' : 'nothing waits for you' } as const;
+  return { text: 'All fine', tone: 'run', sub: inbox.count || !known.value ? '' : 'nothing waits for you' } as const;
 });
 </script>
 
@@ -51,7 +54,7 @@ const head = computed(() => {
       </div>
       <div data-count="waiting">
         <div class="mono n wait">
-          {{ inbox.unread ? '—' : inbox.count }}
+          {{ known ? inbox.count : '—' }}
         </div>
         <div class="faint n-l">
           wait for you
@@ -88,7 +91,7 @@ const head = computed(() => {
         to="/inbox"
         class="dim all"
       >
-        all{{ inbox.unread ? '' : ` ${inbox.count}` }}
+        all{{ known ? ` ${inbox.count}` : '' }}
       </RouterLink>
     </div>
     <InboxCard
@@ -97,8 +100,9 @@ const head = computed(() => {
       :entry="entry"
       compact
     />
+    <LoadingCard v-if="inbox.loading" />
     <InboxError
-      v-if="inbox.unread"
+      v-else-if="inbox.unread"
       :error="inbox.error ?? ''"
     />
     <InboxEmpty v-else-if="!inbox.count" />
@@ -116,7 +120,10 @@ const head = computed(() => {
       :key="run.issue"
       :run="run"
     />
-    <LiveEmpty v-if="!runs.length" />
+    <LoadingCard v-if="!store.state">
+      Connecting to the factory…
+    </LoadingCard>
+    <LiveEmpty v-else-if="!runs.length" />
   </section>
 </template>
 
