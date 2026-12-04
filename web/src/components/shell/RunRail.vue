@@ -104,6 +104,12 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           </div>
           <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
         </RouterLink>
+        <div
+          v-if="!s.runs.length"
+          class="faint none"
+        >
+          none
+        </div>
       </section>
     </div>
     <NavLinks :waiting="inbox.count" />

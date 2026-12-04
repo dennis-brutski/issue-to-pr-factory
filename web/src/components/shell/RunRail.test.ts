@@ -111,6 +111,19 @@ test('nothing running says none', async () => {
   expect(rail.find('[data-section=running]').text()).toContain('none');
 });
 
+test('no parked or failed run says none under Stopped', async () => {
+  const rail = await mountRail([run(1, { status: 'done', endedAt: NOW, end: 'merged' })]);
+  expect(issues(rail, 'stopped')).toEqual([]);
+  expect(rail.find('[data-section=stopped] .none').text()).toBe('none');
+  expect(rail.find('[data-section=finished] .none').exists()).toBe(false);
+});
+
+test('no ended run says none under Finished', async () => {
+  const rail = await mountRail([run(1, { status: 'parked', endedAt: NOW })]);
+  expect(rail.find('[data-section=finished] .none').text()).toBe('none');
+  expect(rail.find('[data-section=stopped] .none').exists()).toBe(false);
+});
+
 test('the wide rail leaves out Running', async () => {
   const rail = await mountRail([run(1)], { wide: true });
   expect(rail.find('[data-section=running]').exists()).toBe(false);
