@@ -52,6 +52,21 @@ test('ended runs are listed newest first, at most three', async () => {
   expect(issues(rail, 'running')).toEqual(['#5']);
 });
 
+test('stopped runs are listed newest first, at most three, and take no Finished row', async () => {
+  const ended = (issue: number, status: Run['status'], endedAt: number) => run(issue, { status, endedAt });
+  const rail = await mountRail([
+    ended(1, 'parked', NOW - 5000), ended(2, 'failed', NOW - 2000), ended(3, 'parked', NOW - 4000), ended(4, 'parked', NOW - 3000),
+    ended(5, 'done', NOW - 9000),
+  ]);
+  expect(issues(rail, 'stopped')).toEqual(['#2', '#4', '#3']);
+  expect(issues(rail, 'finished')).toEqual(['#5']);
+});
+
+test("a stopped row links to its issue's History", async () => {
+  const rail = await mountRail([run(13, { status: 'parked', endedAt: NOW, end: 'stopped by you' })]);
+  expect(rail.find('[data-section=stopped] a.rrow').attributes('href')).toBe('/history/13');
+});
+
 test('a 120-character title has the ellipsis class', async () => {
   const title = 'x'.repeat(120);
   const rail = await mountRail([run(1, { title })]);
@@ -77,15 +92,18 @@ test('a finished row shows stage · end, and its dot by status', async () => {
     run(2, { status: 'parked', endedAt: NOW - 2000, end: 'needs a human' }),
     run(3, { status: 'failed', endedAt: NOW - 3000, end: 'checks failed', stage: 'review' }),
   ]);
-  const rows = rail.findAll('[data-section=finished] .rrow');
+  const rows = [...rail.findAll('[data-section=finished] .rrow'), ...rail.findAll('[data-section=stopped] .rrow')];
   expect(rows.map((r) => r.find('.rr-meta').text())).toEqual(['implement · merged', 'implement · needs a human', 'review · checks failed']);
   expect(rows[0].find('.dot').classes()).toContain('done');
   expect(rows[2].find('.dot').classes()).toContain('fail');
+  expect(issues(rail, 'finished')).toEqual(['#1']);
+  expect(issues(rail, 'stopped')).toEqual(['#2', '#3']);
 });
 
 test("a parked run's dot has tone wait", async () => {
   const rail = await mountRail([run(1, { status: 'parked', endedAt: NOW, end: 'needs a human' })]);
-  expect(rail.find('[data-section=finished] .dot').classes()).toContain('wait');
+  expect(rail.find('[data-section=stopped] .dot').classes()).toContain('wait');
+  expect(issues(rail, 'finished')).toEqual([]);
 });
 
 test('nothing running says none', async () => {
@@ -97,6 +115,7 @@ test('the wide rail leaves out Running', async () => {
   const rail = await mountRail([run(1)], { wide: true });
   expect(rail.find('[data-section=running]').exists()).toBe(false);
   expect(rail.find('[data-section=finished]').exists()).toBe(true);
+  expect(rail.find('[data-section=stopped]').exists()).toBe(true);
 });
 
 test('the rail ends with the page links', async () => {
