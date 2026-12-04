@@ -1,10 +1,11 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeInbox, makeReady, makeStopped } from '../components/inbox/fixtures';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import { makeRun, NOW } from '../components/live/fixtures';
 import RunCard from '../components/live/RunCard.vue';
+import { makeStats } from '../components/stats/fixtures';
 import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 import type { Run } from '../types';
@@ -59,4 +60,86 @@ test('Waits for you shows every inbox item as a compact card, with the count', a
 test('Waits for you with nothing in the inbox says nothing waits', () => {
   const wide = mountWide([]);
   expect(wide.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+let asked: string[];
+
+/** A window this many pixels wide, whose stats read answers 30 days of stats. */
+function widthWithStats(px: number) {
+  vi.useRealTimers();
+  asked = [];
+  vi.stubGlobal('matchMedia', (media: string) => {
+    const min = /min-width:\s*([\d.]+)px/.exec(media);
+    return { media, matches: !min || px >= Number(min[1]), addEventListener() {}, removeEventListener() {} };
+  });
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return Promise.resolve(new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  });
+}
+
+function mountBig() {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  return mount(LiveWide, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } });
+}
+
+test('at 3200 pixels and up, Live shows the last 30 days: tiles and two charts', async () => {
+  widthWithStats(3840);
+  const wide = mountBig();
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30']);
+  const last = wide.find('[aria-label="Last 30 days"]');
+  expect(last.find('h2').text()).toBe('Last 30 days');
+  expect(last.findComponent(RouterLinkStub).props('to')).toBe('/stats');
+  expect(last.findAll('.tile')).toHaveLength(5);
+  expect(last.findAll('[role="img"]').map((c) => c.attributes('aria-label'))).toEqual([
+    'Pull requests per day over 30 days: 3 merged, 1 open, 1 draft, 1 closed unmerged',
+    'Cost per day over 30 days, up to ≈ $8.00 a day',
+  ]);
+});
+
+test('under 3200 pixels, Live reads no stats', async () => {
+  widthWithStats(2560);
+  const wide = mountBig();
+  await flushPromises();
+  expect(asked).toEqual([]);
+  expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(false);
+});
+
+test('at 3200 pixels and up, the stats are read again every 5 minutes until Live closes', async () => {
+  widthWithStats(3840);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const wide = mountBig();
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30']);
+  vi.advanceTimersByTime(5 * 60_000);
+  await flushPromises();
+  expect(asked).toHaveLength(2);
+  wide.unmount();
+  vi.advanceTimersByTime(15 * 60_000);
+  expect(asked).toHaveLength(2);
+});
+
+test('a failed stats read is tried again on the next tick', async () => {
+  widthWithStats(3840);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  let fail = true;
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return Promise.resolve(fail
+      ? new Response('{"error":"gh failed"}', { status: 502 })
+      : new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  });
+  const wide = mountBig();
+  await flushPromises();
+  expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(false);
+  fail = false;
+  vi.advanceTimersByTime(5 * 60_000);
+  await flushPromises();
+  expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(true);
+  wide.unmount();
 });

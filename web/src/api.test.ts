@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { approveIssue, approveSetup, call, connect, history, historyRun, inbox, retry, setupDiff, stopRun } from './api';
+import { approveIssue, approveSetup, call, connect, history, historyRun, inbox, retry, setupDiff, stats, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -241,4 +241,15 @@ test('an inbox call says the factory did not answer when fetch fails', async () 
 test('an inbox call does not throw on an answer that is not JSON', async () => {
   answers(200, '<html></html>');
   expect(await inbox()).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
+});
+
+test('stats(7) reads the last 7 days', async () => {
+  answers(200, '{"days":7}');
+  expect(await stats(7)).toEqual({ ok: true, answer: { days: 7 } });
+  expect(sent).toEqual([{ url: '/api/stats?days=7', method: 'GET' }]);
+});
+
+test('stats answers the server\'s error', async () => {
+  answers(502, '{"error":"gh failed"}');
+  expect(await stats(90)).toEqual({ ok: false, status: 502, error: 'gh failed' });
 });
