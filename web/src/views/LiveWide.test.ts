@@ -62,6 +62,17 @@ test('Waits for you with nothing in the inbox says nothing waits', () => {
   expect(wide.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
 });
 
+test('Waits for you says the inbox could not be read when it never loaded, not that nothing waits', async () => {
+  const wide = mountWide([]);
+  useInboxStore().error = 'GitHub did not answer';
+  await wide.vm.$nextTick();
+  const waits = wide.find('[aria-label="Waits for you"]');
+  expect(waits.find('[role=alert]').text()).toContain('The inbox could not be read.');
+  expect(waits.find('[role=alert]').text()).toContain('GitHub did not answer');
+  expect(waits.text()).not.toContain('Nothing waits for you.');
+  expect(waits.find('.badge').exists()).toBe(false);
+});
+
 afterEach(() => vi.unstubAllGlobals());
 
 let asked: string[];

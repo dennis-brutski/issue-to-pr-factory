@@ -5,6 +5,7 @@ import BaseButton from '../components/base/BaseButton.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
+import InboxError from '../components/inbox/InboxError.vue';
 import { useLayout } from '../composables/useLayout';
 import { type Filter, shown } from '../model/inbox';
 import { useInboxStore } from '../stores/inbox';
@@ -52,14 +53,10 @@ onMounted(() => void store.load());
       </button>
     </div>
   </div>
-  <BaseCard
-    v-if="store.error && !store.inbox"
-    class="empty"
-    role="alert"
-  >
-    <b>The inbox could not be read.</b>
-    <span class="dim sub">{{ store.error }}</span>
-  </BaseCard>
+  <InboxError
+    v-if="store.unread"
+    :error="store.error ?? ''"
+  />
   <div
     v-else-if="kept.length"
     :class="['icols', { one: layout === 'phone' }]"
@@ -96,5 +93,4 @@ onMounted(() => void store.load());
 .icols{display:grid;grid-template-columns:repeat(auto-fill,minmax(26rem,1fr));gap:1rem;align-items:start}
 .icols.one{grid-template-columns:1fr}
 .empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
-.sub{font-size:var(--t-sm)}
 </style>

@@ -82,3 +82,18 @@ test('with nothing waiting, the state card says so and Waits for you says nothin
   expect(phone.find('[aria-label="Factory state"]').text()).toContain('nothing waits for you');
   expect(phone.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
 });
+
+test('when the inbox never loaded, Live says it could not be read and never that nothing waits', async () => {
+  const phone = await mountPhone();
+  useInboxStore().error = 'GitHub did not answer';
+  await phone.vm.$nextTick();
+  const state = phone.find('[aria-label="Factory state"]');
+  expect(state.text()).toContain('All fine');
+  expect(state.text()).not.toContain('nothing waits for you');
+  expect(state.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['—', 'wait for you']);
+  const waits = phone.find('[aria-label="Waits for you"]');
+  expect(waits.find('[role=alert]').text()).toContain('The inbox could not be read.');
+  expect(waits.find('[role=alert]').text()).toContain('GitHub did not answer');
+  expect(waits.text()).not.toContain('Nothing waits for you.');
+  expect(waits.find('a[href="/inbox"]').text()).toBe('all');
+});

@@ -4,6 +4,7 @@ import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
+import InboxError from '../components/inbox/InboxError.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import RunCard from '../components/live/RunCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
@@ -97,10 +98,17 @@ onUnmounted(stop);
     >
       <div class="sec-h">
         <h2>Waits for you</h2>
-        <span class="badge">{{ inbox.count }}</span>
+        <span
+          v-if="!inbox.unread"
+          class="badge"
+        >{{ inbox.count }}</span>
       </div>
+      <InboxError
+        v-if="inbox.unread"
+        :error="inbox.error ?? ''"
+      />
       <div
-        v-if="inbox.count"
+        v-else-if="inbox.count"
         class="icols"
       >
         <InboxCard

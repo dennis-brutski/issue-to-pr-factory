@@ -21,6 +21,8 @@ export const useInboxStore = defineStore('inbox', () => {
   const answering = ref<number[]>([]);
   const items = computed(() => itemsOf(inbox.value));
   const count = computed(() => items.value.length);
+  /** The inbox could not be read and none was read before, so nobody knows what waits. */
+  const unread = computed(() => error.value !== null && inbox.value === null);
   const { toast } = useToasts();
   let lastAt = -Infinity;
   let later: ReturnType<typeof setTimeout> | undefined;
@@ -63,5 +65,5 @@ export const useInboxStore = defineStore('inbox', () => {
     return r.ok;
   }
 
-  return { inbox, error, busy, answering, items, count, load, refresh, act };
+  return { inbox, error, unread, busy, answering, items, count, load, refresh, act };
 });
