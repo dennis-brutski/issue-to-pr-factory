@@ -19,10 +19,18 @@ function tell() {
   emit('progress', { sha: sha.value, read: read.value, total: files.value.length });
 }
 
-/** A file counts as read once its diff was scrolled to the end; one too short to scroll, as soon as it shows. */
+/**
+ * A file counts as read once its diff was scrolled to the end; one too short to scroll, as soon as it shows; one with
+ * no lines (a binary file, a mode change, a rename), once it is opened.
+ */
 function check(i: number) {
   const el = bodies.value[i];
   const file = files.value[i];
+  if (file && !file.read && file.open && file.lines.length === 0) {
+    file.read = true;
+    tell();
+    return;
+  }
   // An element with no height is not laid out yet, so nobody saw it.
   if (!el || !file || file.read || el.scrollHeight === 0) return;
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) {

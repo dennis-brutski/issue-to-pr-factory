@@ -57,3 +57,23 @@ test('a diff that cannot be read says why', async () => {
   expect(diff.find('[role=alert]').text()).toBe('#407 is not waiting for setup approval');
   expect(diff.find('.diff').exists()).toBe(false);
 });
+
+test('a file whose diff has no lines counts as read once it is opened', async () => {
+  const binary = `diff --git a/x.png b/x.png
+index 1111111..2222222 100644
+Binary files a/x.png and b/x.png differ
+`;
+  read.mockResolvedValue({ ok: true, sha: SHA, files: ['package.json', 'x.png'], diff: DIFF.split('diff --git a/.npmrc')[0] + binary });
+  const diff = await mountDiff();
+  await scrollDiff(diff.find('.df-b'), 200);
+  expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 1, total: 2 }]);
+  await diff.findAll('.df-h')[1].trigger('click');
+  expect(diff.findAll('.df-h')[1].find('.readmark').text()).toBe('✔ read');
+  expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 2, total: 2 }]);
+});
+
+test('a first file whose diff has no lines counts as read as soon as it shows', async () => {
+  read.mockResolvedValue({ ok: true, sha: SHA, files: ['x.png'], diff: 'diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n' });
+  const diff = await mountDiff();
+  expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 1, total: 1 }]);
+});
