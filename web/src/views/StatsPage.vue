@@ -3,6 +3,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
 import BaseCard from '../components/base/BaseCard.vue';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
 import PrChart from '../components/stats/PrChart.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
@@ -16,11 +17,15 @@ const PERIODS: Days[] = [7, 30, 90];
 const days = ref<Days>(30);
 const stats = shallowRef<Stats | null>(null);
 const error = ref('');
+/** The answer for the period chosen last has not come yet. */
+const loading = ref(false);
 
 // Only the answer for the period chosen last is shown: a slow answer for an earlier choice is dropped.
 watch(days, async (chosen) => {
+  loading.value = true;
   const r = await readStats(chosen);
   if (chosen !== days.value) return;
+  loading.value = false;
   if (r.ok) {
     stats.value = r.answer;
     error.value = '';
@@ -96,7 +101,12 @@ const weeks = computed(() => {
   >
     {{ error }}
   </p>
-  <template v-if="stats">
+  <LoadingCard v-if="!stats && !error" />
+  <div
+    v-if="stats"
+    class="body"
+    :aria-busy="loading"
+  >
     <StatsTiles :stats="stats" />
     <div class="grid6">
       <PrChart
@@ -203,7 +213,7 @@ const weeks = computed(() => {
         :stats="stats"
       />
     </div>
-  </template>
+  </div>
 </template>
 
 <style scoped>
@@ -214,6 +224,8 @@ const weeks = computed(() => {
 .range button{font-size:var(--t-sm);padding:.25rem .7rem;border:0;border-radius:.3rem;background:transparent;color:var(--text-2);cursor:pointer}
 .range button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
 .err{margin:0;color:var(--fail);font-size:var(--t-sm)}
+/* As the page column around it, so the tiles and charts sit as before. */
+.body{display:flex;flex-direction:column;gap:1rem;min-width:0}
 .grid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem}
 .s4{grid-column:span 4}
 .s2{grid-column:span 2}
