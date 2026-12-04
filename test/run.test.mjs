@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { openRun, Park, UsageLimit } from '../lib/run.mjs';
+import { openRun, Park, UsageLimit, transientPush } from '../lib/run.mjs';
 import { schemas } from '../lib/prompts.mjs';
 import { stopped, reasons, gateQuestions } from '../lib/comments.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
@@ -115,6 +115,74 @@ describe('run.verifyAndPush after a failed check', () => {
     assert.deepEqual(o.calls.map((c) => c.session), ['fix']);
     assert.equal(fixed.review, null);
     assert.equal(o.checkRuns(), 2);
+  });
+});
+
+test('transientPush is true for errors on GitHub\'s or the network\'s side, false for the rest', () => {
+  const transient = [
+    'remote: fatal error in commit_refs_rules\n ! [remote rejected] 866ad00 -> factory/issue-409 (fatal error in commit_refs_rules)',
+    'remote: Internal Server Error', 'error: RPC failed; HTTP 500 curl 22', 'The requested URL returned error: 502',
+    'The requested URL returned error: 503', 'The requested URL returned error: 504',
+    'fatal: the remote end hung up unexpectedly', 'fatal: early EOF',
+    "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com",
+    'ssh: connect to host github.com port 22: Connection timed out', 'Connection reset by peer',
+    "fatal: unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443",
+  ];
+  for (const m of transient) assert.equal(transientPush(m), true, m);
+  assert.equal(transientPush('REMOTE: FATAL ERROR IN commit_refs_rules'), true);
+  const real = [
+    ' ! [rejected] abc -> factory/issue-1 (non-fast-forward)',
+    ' ! [rejected] abc -> factory/issue-1 (fetch first)',
+    'remote: error: GH013: Repository rule violations found for refs/heads/factory/issue-1.\n ! [remote rejected] (push declined due to repository rule violations)',
+    'remote: error: GH006: Protected branch update failed',
+    "fatal: Authentication failed for 'https://github.com/o/r/'",
+    'git@github.com: Permission denied (publickey).',
+    'The requested URL returned error: 403',
+  ];
+  for (const m of real) assert.equal(transientPush(m), false, m);
+});
+
+// verifyAndPush retries a push that GitHub failed on its side: 3 tries, waiting 10 s, then 30 s.
+describe('run.verifyAndPush when the push fails', () => {
+  const RULES = 'remote: fatal error in commit_refs_rules\n ! [remote rejected] abc -> factory/issue-1 (fatal error in commit_refs_rules)';
+  // A run whose pushes throw the given errors in turn, then succeed; its waits are recorded, never slept.
+  function pushing(errors) {
+    let tries = 0;
+    const waits = [];
+    const o = opened(issue, [], {
+      preparePush: async () => ({ sha: 'abc', reattached: false }),
+      push: async () => { tries++; const e = errors.shift(); if (e) throw new Error(e); },
+    });
+    o.run.deps.sleep = async (ms) => { waits.push(ms); };
+    return { ...o, waits, tries: () => tries };
+  }
+  const retryLines = (logs) => logs.filter((l) => /push failed/.test(l));
+
+  test('a push that fails once on GitHub\'s side waits 10 s and pushes again', async () => {
+    const o = pushing([RULES]);
+    await o.run.verifyAndPush();
+    assert.equal(o.tries(), 2);
+    assert.deepEqual(o.waits, [10_000]);
+    assert.deepEqual(retryLines(o.logs), ["#1 push failed on GitHub's side; trying again in 10 s"]);
+  });
+
+  test('a push that fails 3 times on GitHub\'s side throws, saying it tried 3 times', async () => {
+    const o = pushing([RULES, RULES, RULES]);
+    await assert.rejects(o.run.verifyAndPush(), (e) => e instanceof Error && e.message === `${RULES} (tried 3 times)`);
+    assert.equal(o.tries(), 3);
+    assert.deepEqual(o.waits, [10_000, 30_000]);
+    assert.deepEqual(retryLines(o.logs), [
+      "#1 push failed on GitHub's side; trying again in 10 s", "#1 push failed on GitHub's side; trying again in 30 s",
+    ]);
+  });
+
+  test('a push rejected as non-fast-forward throws at once, unchanged', async () => {
+    const msg = ' ! [rejected] abc -> factory/issue-1 (non-fast-forward)';
+    const o = pushing([msg]);
+    await assert.rejects(o.run.verifyAndPush(), (e) => e instanceof Error && e.message === msg);
+    assert.equal(o.tries(), 1);
+    assert.deepEqual(o.waits, []);
+    assert.deepEqual(retryLines(o.logs), []);
   });
 });
 
