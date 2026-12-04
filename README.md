@@ -97,6 +97,25 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 - **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement, rework or merge run keeps their uncommitted changes as a commit, an explore run stops on them.
 - If the factory itself hits an error it cannot go on from, it first parks every running issue (`agent:needs-human` and a comment with the error), then stops their sessions and exits.
 
+## Cockpit page
+A web page to watch runs live, act on what waits in the inbox, look at history and stats, and see and change settings. It is off by default.
+
+1. Build the page once, and again after `web/` changes. Run this in the factory folder:
+   ```sh
+   npm --prefix web ci
+   npm --prefix web run build
+   ```
+   Without a build, the page only says to build it.
+2. Set `webPort` in `local.mjs`: a port, or `0` for any free port.
+   ```js
+   export default { owner: 'your-github-login', ownerName: 'Alex', webPort: 7777 };
+   ```
+3. Start the factory. After `factory started` it prints `cockpit: http://127.0.0.1:<port>/?t=<token>`. Open that link. The token is new at every start, so open the new link after a restart.
+
+**On a phone:** also set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link and the certificate's fingerprint. The certificate is self-signed, so the browser warns once: compare the fingerprint then. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
+
+Only some settings can be changed on the page. For where they are saved, see step 1 of [Getting started](#getting-started).
+
 ## Labels
 You set one of these. Only labels **you** applied count.
 
