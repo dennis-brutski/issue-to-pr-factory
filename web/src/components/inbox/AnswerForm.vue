@@ -44,13 +44,17 @@ function post() {
         variant="ghost"
         data-cancel
         @click="emit('cancel')"
-      >Cancel</BaseButton>
+      >
+        Cancel
+      </BaseButton>
       <BaseButton
         variant="primary"
         data-post
         :disabled="busy"
         @click="post"
-      >Post and retry</BaseButton>
+      >
+        Post and retry
+      </BaseButton>
     </div>
   </div>
 </template>
