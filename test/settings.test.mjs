@@ -30,8 +30,9 @@ test('one check run at a time by default; a target or local.mjs may allow more',
   const local = "export default { owner: 'alex', maxParallelChecks: 2 };\n";
   assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }, local) })).maxParallelChecks, 2);
 });
-test('no cockpit page unless a setting asks for one: webPort is null by default', async () => {
-  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webPort, null);
+test('the cockpit page starts by default: webPort is 4711 unless a setting says otherwise', async () => {
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webPort, 4711);
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target({ webPort: null }) }) })).webPort, null);
 });
 test('the cockpit stays on this machine unless a setting asks for more: webHost is null by default', async () => {
   assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }) })).webHost, null);
@@ -50,7 +51,7 @@ test('webHost that is not lan or a private IPv4 address is refused, naming the a
   }
 });
 test('webHost without webPort is refused', async () => {
-  const r = root({ one: target({ webHost: 'lan' }) });
+  const r = root({ one: target({ webPort: null, webHost: 'lan' }) });
   await assert.rejects(loadSettings('one', { factoryRoot: r }), /webHost needs webPort: set webPort too, or webHost to null/);
 });
 test('maxParallelChecks that is not a whole number of at least 1 is refused', async () => {

@@ -1,4 +1,4 @@
-// The cockpit page starts with the factory when webPort is set: a link in the terminal, the live state behind it.
+// The cockpit page starts with the factory unless webPort is null: a link in the terminal, the live state behind it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
@@ -78,7 +78,7 @@ test('without webPort no cockpit line is printed', async () => {
   } finally { w.close(); }
 });
 
-test('a port in use gives a warning and the factory runs on without the page', async () => {
+test('a port in use gives a warning and the page starts on a free port instead', async () => {
   const taken = createServer();
   await new Promise((ok) => taken.listen(0, '127.0.0.1', () => ok(undefined)));
   const port = /** @type {import('node:net').AddressInfo} */ (taken.address()).port;
@@ -87,14 +87,28 @@ test('a port in use gives a warning and the factory runs on without the page', a
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
     const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    assert.match(f.output(), new RegExp(`warning: cockpit port ${port} is in use: it runs on a free port instead`));
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    assert.notEqual(Number(new URL(link).port), port);
+    assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);
     await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
-    assert.match(f.output(), /warning: cockpit could not start/);
-    assert.doesNotMatch(f.output(), /cockpit: http/);
     f.signal('SIGINT'); await f.exited;
   } finally {
     w.close();
     taken.close();
   }
+});
+
+test('without a webPort setting the cockpit starts all the same', async () => {
+  const w = await world({ settings: { webPort: undefined } }); // dropped from the settings file: the default applies
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
 });
 
 test('a webHost no interface has gives a warning and the page runs on 127.0.0.1 only', async () => {

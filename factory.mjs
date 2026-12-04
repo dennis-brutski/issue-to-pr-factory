@@ -64,7 +64,7 @@ const board = runBoard({ cfg, gh, log: (m) => log(m) });
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stop: board.stop, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
-// The cockpit page's state, fed every log line; the page itself starts after `factory started`, when webPort is set.
+// The cockpit page's state, fed every log line; the page itself starts after `factory started`, unless webPort is null.
 const view = cockpit({ repo: cfg.repo });
 /** @type {Awaited<ReturnType<typeof startWeb>> | null} */
 let web = null;
@@ -132,9 +132,16 @@ try {
       // there, a warning, and it stays on 127.0.0.1.
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
       if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
-      web = await startWeb({ port: cfg.webPort, state: view.state, dist: join(webDir, 'dist'), token: newToken(), lan: home?.lan ?? undefined,
-        routes: cockpitRoutes({ cfg, gh, board, log, ws, settings,
-          access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } }), log });
+      const token = newToken();
+      const routes = cockpitRoutes({ cfg, gh, board, log, ws, settings,
+        access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } });
+      const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
+      // One factory runs per target, so a second one finds the port taken: it takes a free port instead.
+      web = await start(cfg.webPort).catch((e) => {
+        if (e.code !== 'EADDRINUSE' || cfg.webPort === 0) throw e;
+        log(`warning: cockpit port ${cfg.webPort} is in use: it runs on a free port instead`);
+        return start(0);
+      });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);
