@@ -25,7 +25,12 @@ const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue :
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
 const running = computed(() => store.runningOldestFirst);
-const finished = computed(() => [...store.ended].sort((a, b) => endTime(b) - endTime(a)).slice(0, 3));
+const newest = (keep: (r: Run) => boolean) => store.ended.filter(keep).sort((a, b) => endTime(b) - endTime(a)).slice(0, 3);
+// A parked or failed run is not finished, so it gets its own list.
+const endedSections = computed(() => [
+  { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
+  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done') },
+]);
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>
 
@@ -72,12 +77,16 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           none
         </div>
       </section>
-      <section data-section="finished">
+      <section
+        v-for="s in endedSections"
+        :key="s.key"
+        :data-section="s.key"
+      >
         <div class="rail-h">
-          <span class="lbl">Finished</span>
+          <span class="lbl">{{ s.label }}</span>
         </div>
         <RouterLink
-          v-for="r in finished"
+          v-for="r in s.runs"
           :key="r.issue"
           class="rrow ended"
           :to="`/history/${r.issue}`"
@@ -95,6 +104,12 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           </div>
           <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
         </RouterLink>
+        <div
+          v-if="!s.runs.length"
+          class="faint none"
+        >
+          none
+        </div>
       </section>
     </div>
     <NavLinks :waiting="inbox.count" />
