@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeRun, NOW } from '../components/live/fixtures';
@@ -17,9 +17,14 @@ function mountWide(runs: Run[]) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
+  // The wide page reads the settings for the idle limit; no factory answers here.
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test('three running runs show as three cards, oldest first', () => {
   const wide = mountWide([
@@ -39,4 +44,20 @@ test('nothing running says Nothing to do.', () => {
   const wide = mountWide([]);
   expect(wide.findAllComponents(RunCard)).toHaveLength(0);
   expect(wide.text()).toContain('Nothing to do.');
+});
+
+test('the wide page reads the settings for the idle limit on every card', async () => {
+  const urls: string[] = [];
+  const answer = {
+    settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+    restartNeeded: [],
+  };
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(new Response(JSON.stringify(answer), { status: 200 }));
+  });
+  const wide = mountWide([makeRun({ issue: 1 }), makeRun({ issue: 2 })]);
+  await flushPromises();
+  expect(urls).toEqual(['/api/settings']);
+  expect(wide.findAll('[data-idle-limit]').map((x) => x.text())).toEqual(['of 25:00 idle limit', 'of 25:00 idle limit']);
 });

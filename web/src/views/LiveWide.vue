@@ -4,9 +4,13 @@ import { computed } from 'vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import RunCard from '../components/live/RunCard.vue';
 import { useCockpitStore } from '../stores/cockpit';
+import { useSettingsStore } from '../stores/settings';
 
 const store = useCockpitStore();
 const runs = computed(() => store.runningOldestFirst);
+// The idle limit under each card's "Since last step" comes from the settings.
+const settings = useSettingsStore();
+if (!settings.settings) void settings.load();
 </script>
 
 <template>

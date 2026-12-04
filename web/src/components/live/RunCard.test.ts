@@ -5,6 +5,8 @@ import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import { makeRun, NOW } from './fixtures';
 import { useCockpitStore } from '../../stores/cockpit';
+import { useSettingsStore } from '../../stores/settings';
+import IdleReadout from './IdleReadout.vue';
 import RunCard from './RunCard.vue';
 import RunPipeline from './RunPipeline.vue';
 import StopButton from './StopButton.vue';
@@ -38,6 +40,17 @@ test('shows Elapsed and Since last step', () => {
   const card = mountCard(running);
   expect(card.find('[data-elapsed]').text()).toBe('2:05');
   expect(card.find('[data-idle]').text()).toBe('0:07');
+});
+
+test('Since last step shows the idle limit and its gauge across the card', () => {
+  useSettingsStore().settings = {
+    settings: [{ key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 }],
+    restartNeeded: [],
+  };
+  const card = mountCard(running);
+  expect(card.findComponent(IdleReadout).props()).toMatchObject({ run: running, fill: true });
+  expect(card.find('[data-idle-limit]').text()).toBe('of 25:00 idle limit');
+  expect(card.find('.gauge').attributes('role')).toBe('meter');
 });
 
 test('the pipeline is compact', () => {
