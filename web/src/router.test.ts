@@ -6,6 +6,7 @@ import HistoryRun from './views/HistoryRun.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
 import SettingsPage from './views/SettingsPage.vue';
+import StatsPage from './views/StatsPage.vue';
 
 test('/ goes to /live', async () => {
   const router = createAppRouter(createMemoryHistory());
@@ -20,11 +21,19 @@ test('/run/13 is a run page with its issue', async () => {
   expect(router.currentRoute.value.params.issue).toBe('13');
 });
 
-test('Live, History and Settings are in the navigation, the run page is not', () => {
+test('Live, History, Stats and Settings are in the navigation, the run page is not', () => {
   const router = createAppRouter(createMemoryHistory());
   expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav)).toEqual([
-    { label: 'Live', icon: 'live' }, { label: 'History', icon: 'history' }, { label: 'Settings', icon: 'settings' },
+    { label: 'Live', icon: 'live' }, { label: 'History', icon: 'history' }, { label: 'Stats', icon: 'stats' },
+    { label: 'Settings', icon: 'settings' },
   ]);
+});
+
+test('/stats shows the stats, with the stats icon in the navigation', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/stats');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(StatsPage);
+  expect(router.currentRoute.value.meta.nav).toEqual({ label: 'Stats', icon: 'stats' });
 });
 
 test('/settings shows the Settings page', async () => {

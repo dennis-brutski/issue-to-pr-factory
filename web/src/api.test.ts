@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { access, call, changeSetting, connect, history, historyRun, resetSetting, settings, stopRun } from './api';
+import { access, call, changeSetting, connect, history, historyRun, resetSetting, settings, stats, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -227,4 +227,15 @@ test('stopRun answers the server\'s error', async () => {
 test('stopRun says the factory did not answer when fetch fails', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
   expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
+});
+
+test('stats(7) reads the last 7 days', async () => {
+  answers(200, '{"days":7}');
+  expect(await stats(7)).toEqual({ ok: true, answer: { days: 7 } });
+  expect(sent).toEqual([{ url: '/api/stats?days=7', method: 'GET' }]);
+});
+
+test('stats answers the server\'s error', async () => {
+  answers(502, '{"error":"gh failed"}');
+  expect(await stats(90)).toEqual({ ok: false, status: 502, error: 'gh failed' });
 });
