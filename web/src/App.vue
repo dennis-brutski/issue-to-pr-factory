@@ -76,7 +76,7 @@ onUnmounted(() => close?.());
     <div class="scroll">
       <RouterView />
     </div>
-    <PhoneTabs />
+    <PhoneTabs :waiting="inbox.count" />
     <AppToasts />
   </div>
   <div

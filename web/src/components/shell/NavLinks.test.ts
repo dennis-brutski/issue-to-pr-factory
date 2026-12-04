@@ -39,3 +39,20 @@ test('a link shows its icon', async () => {
   const links = mount(NavLinks, { global: { plugins: [await at('/live')] } });
   expect(links.find('a svg.ico').exists()).toBe(true);
 });
+
+test('NavLinks shows how many wait on the Inbox link, and no badge when none', async () => {
+  const router = await at('/live');
+  const links = mount(NavLinks, { props: { waiting: 3 }, global: { plugins: [router] } });
+  const badge = links.findAll('a')[1].find('.badge');
+  expect(badge.text()).toBe('3');
+  expect(badge.attributes('aria-label')).toBe('3 waiting');
+  expect(links.findAll('a')[0].find('.badge').exists()).toBe(false);
+  expect(mount(NavLinks, { props: { waiting: 0 }, global: { plugins: [router] } }).find('.badge').exists()).toBe(false);
+});
+
+test('PhoneTabs shows how many wait on the Inbox tab', async () => {
+  const router = await at('/live');
+  const tabs = mount(PhoneTabs, { props: { waiting: 2 }, global: { plugins: [router] } });
+  expect(tabs.findAll('a')[1].find('.tb').text()).toBe('2');
+  expect(tabs.findAll('.tb')).toHaveLength(1);
+});

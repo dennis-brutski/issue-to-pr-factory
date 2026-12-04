@@ -229,3 +229,17 @@ test('a new live state loads the inbox', async () => {
   expect(urls).toEqual(['/api/inbox']);
   app.unmount();
 });
+
+test('the Inbox link in the rail and the Inbox tab on a phone show how many wait', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"stopped":[],"ready":[{"number":4,"title":"Dark mode","url":"","priority":null,"effort":null,"body":""}],"setup":[]}')));
+  const desk = mountApp();
+  receive();
+  await vi.waitFor(() => expect(desk.find('.nav .badge').exists()).toBe(true));
+  expect(desk.find('.nav .badge').text()).toBe('1');
+  desk.unmount();
+  width(390);
+  const phone = mountApp();
+  await vi.waitFor(() => expect(phone.find('.tabs .tb').exists()).toBe(true));
+  expect(phone.find('.tabs .tb').text()).toBe('1');
+  phone.unmount();
+});

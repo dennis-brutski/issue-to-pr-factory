@@ -8,6 +8,7 @@ import { useNow } from '../../composables/useNow';
 import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
 import { useCockpitStore } from '../../stores/cockpit';
+import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
 import NavLinks from './NavLinks.vue';
 
@@ -15,6 +16,7 @@ import NavLinks from './NavLinks.vue';
 withDefaults(defineProps<{ wide?: boolean }>(), { wide: false });
 
 const store = useCockpitStore();
+const inbox = useInboxStore();
 const now = useNow();
 const route = useRoute();
 const shown = useShownRun();
@@ -95,7 +97,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
         </RouterLink>
       </section>
     </div>
-    <NavLinks />
+    <NavLinks :waiting="inbox.count" />
   </nav>
 </template>
 

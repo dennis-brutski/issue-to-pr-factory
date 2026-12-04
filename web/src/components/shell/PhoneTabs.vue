@@ -3,6 +3,7 @@
 import AppIcon from '../base/AppIcon.vue';
 import { useNav } from '../../composables/useNav';
 
+withDefaults(defineProps<{ waiting?: number }>(), { waiting: 0 });
 const links = useNav();
 </script>
 
@@ -17,7 +18,10 @@ const links = useNav();
       :to="link.to"
       :aria-current="link.current ? 'page' : undefined"
     >
-      <AppIcon :name="link.icon" />{{ link.label }}
+      <AppIcon :name="link.icon" />{{ link.label }}<span
+        v-if="link.to === '/inbox' && waiting"
+        class="tb"
+      >{{ waiting }}</span>
     </RouterLink>
   </nav>
 </template>
@@ -27,4 +31,5 @@ const links = useNav();
 .tabs{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-top:1px solid var(--line);background:var(--bg-2);padding:.3rem .25rem calc(.4rem + env(safe-area-inset-bottom))}
 .tabs a{display:flex;flex-direction:column;align-items:center;gap:.2rem;min-height:2.95rem;justify-content:center;font-size:.6875rem;color:var(--text-3);text-decoration:none;font-weight:500;position:relative}
 .tabs a .ico{font-size:1.3rem}.tabs a[aria-current=page]{color:var(--run)}
+.tb{position:absolute;top:.1rem;left:calc(50% + .35rem);min-width:1.1rem;height:1.1rem;border-radius:999px;background:var(--wait);color:var(--on-wait);font-size:.6875rem;font-weight:700;display:grid;place-items:center;padding:0 .25rem}
 </style>

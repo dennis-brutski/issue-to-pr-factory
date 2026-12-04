@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { createAppRouter, hasSettings } from './router';
 import HistoryPage from './views/HistoryPage.vue';
 import HistoryRun from './views/HistoryRun.vue';
+import InboxPage from './views/InboxPage.vue';
 import LiveView from './views/LiveView.vue';
 import RunView from './views/RunView.vue';
 
@@ -19,9 +20,9 @@ test('/run/13 is a run page with its issue', async () => {
   expect(router.currentRoute.value.params.issue).toBe('13');
 });
 
-test('Live and History are in the navigation, the run page is not', () => {
+test('Live, Inbox and History are in the navigation, the run page is not', () => {
   const router = createAppRouter(createMemoryHistory());
-  expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav?.label)).toEqual(['Live', 'History']);
+  expect(router.options.routes.filter((r) => r.meta?.nav).map((r) => r.meta?.nav?.label)).toEqual(['Live', 'Inbox', 'History']);
 });
 
 test('hasSettings is true only once the settings route exists', () => {
@@ -57,4 +58,11 @@ test('/history/409 shows one run of the issue, has no link of its own and marks 
   expect(router.currentRoute.value.params.issue).toBe('409');
   expect(router.currentRoute.value.meta.nav).toBeUndefined();
   expect(router.currentRoute.value.meta.navAs).toBe('history');
+});
+
+test('/inbox shows the inbox, with the inbox icon in the navigation', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  expect(router.currentRoute.value.matched[0].components?.default).toBe(InboxPage);
+  expect(router.currentRoute.value.meta.nav).toEqual({ label: 'Inbox', icon: 'inbox' });
 });
