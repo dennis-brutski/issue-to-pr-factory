@@ -1,13 +1,14 @@
 // `npm run shots`: screenshots of the built page and of Claude Design's prototype, at the sizes and themes the owner
 // checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events
-// and fixed stats from a fake /api/stats; Live and Stats are shot, each beside the prototype's own screen.
+// fixed stats from a fake /api/stats and a fixed inbox from a fake /api/inbox (with its setup diff); Live, Stats and the
+// inbox are shot, each beside the prototype's own screen.
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import type { CockpitState, Run, Stats } from '../src/types';
+import type { CockpitState, Inbox, Run, Stats } from '../src/types';
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -16,10 +17,16 @@ const PROTOTYPE = pathToFileURL(resolve(WEB, '../docs/prototype/cockpit.html')).
 const SIZES = [[390, 844], [1440, 900], [2560, 1440], [3840, 2160]] as const;
 const THEMES = ['light', 'dark'] as const;
 // Each screen shot of the page and of the prototype, and what shows once the page has its data. Live keeps its old
-// file names; at 3200 px and up it waits for the last 30 days too, so the look check can compare them.
+// file names and waits for the inbox's cards (on a desk, where Live has no inbox, for the nav's badge); at 3200 px and
+// up it waits for the last 30 days too, so the look check can compare them. The inbox waits for its setup diff.
+const liveReady = (width: number) => [
+  width < 640 || width >= 2000 ? '[aria-label="Waits for you"] .ic' : '.badge',
+  ...(width >= 3200 ? ['[aria-label="Last 30 days"] .tile'] : []),
+];
 const SCREENS = [
-  { path: '/', hash: '', suffix: '', ready: (width: number) => (width >= 3200 ? '[aria-label="Last 30 days"] .tile' : null) },
-  { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => '.tile' },
+  { path: '/', hash: '', suffix: '', ready: liveReady },
+  { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
+  { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
 ] as const;
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -109,7 +116,62 @@ function statsFor(days: number, now: number): Stats {
   };
 }
 
-// The built page, any other path its index (the router's history mode), and the live stream.
+// What waits, as in the prototype: a not-clear stop, a failed check reworked twice, a setup approval and a ready issue.
+function inboxAt(now: number): Inbox {
+  const ago = (s: number) => new Date(now - s * 1000).toISOString();
+  const url = (n: number) => `https://github.com/dennis-brutski/score-pad/issues/${n}`;
+  const stopped = (n: number, title: string, over: Partial<Inbox['stopped'][number]>): Inbox['stopped'][number] => ({
+    number: n, kind: 'issue', title, url: url(n), body: '', stop: null, answers: [], worktree: null, label: null, at: null,
+    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, ...over,
+  });
+  return {
+    stopped: [
+      stopped(401, 'Support three players', {
+        label: 'not clear enough', at: ago(5 * 3600), confidence: 55, needs: 70,
+        stop: '🏭 **Factory stopped (gate).** The issue is not clear enough.\n\nDoes the third player get their own column, or do rounds rotate the dealer across three? And what happens to games saved with two players?',
+      }),
+      stopped(398, 'Keep scores after reload', {
+        label: 'a check failed', at: ago(3 * 3600), reworks: 2,
+        stop: '🏭 **Factory stopped (implement).** `npm run e2e` failed when the factory ran the checks:\n\n✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present',
+      }),
+    ],
+    setup: [{
+      ...stopped(407, 'Bump Playwright', {
+        label: 'protected files (before setup)', at: ago(6 * 3600), stage: 'implement',
+        stop: '🏭 **Factory stopped (implement).** The change touches protected files before setup: package.json, package-lock.json.',
+      }),
+      sha: SETUP_SHA, files: ['package.json', 'package-lock.json'],
+    }],
+    ready: [{
+      number: 430, title: 'Dark mode', url: url(430), priority: 'high', effort: 'small',
+      body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.',
+    }],
+  };
+}
+
+const SETUP_SHA = 'a1b2c3d'.padEnd(40, '0');
+// The setup diff of #407: the scripts and the Playwright version in package.json, the lock file's versions.
+const SETUP_DIFF = [
+  'diff --git a/package.json b/package.json', '--- a/package.json', '+++ b/package.json',
+  '@@ -6,7 +6,8 @@ scripts', '   "scripts": {', '     "test": "node --test",', '     "e2e": "playwright test",',
+  '+    "postinstall": "playwright install chromium",', '     "lint": "eslint ."', '   },',
+  '@@ -18,7 +19,7 @@ devDependencies', '   "devDependencies": {', '-    "@playwright/test": "^1.47.2",', '+    "@playwright/test": "^1.49.1",',
+  '     "eslint": "^9.12.0"',
+  'diff --git a/package-lock.json b/package-lock.json', '--- a/package-lock.json', '+++ b/package-lock.json',
+  '@@ -1204,9 +1204,9 @@ node_modules/@playwright/test',
+  ...Array.from({ length: 14 }, (_, i) => (i % 3 === 1
+    ? [`-      "version": "1.47.${i}",`, `+      "version": "1.49.${i}",`]
+    : ['       "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.49.1.tgz",'])).flat(),
+  '',
+].join('\n');
+
+/** Sends `body` as JSON. */
+function json(res: ServerResponse, body: unknown) {
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+// The built page, any other path its index (the router's history mode), the live stream, the stats and the inbox.
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
   if (path === '/api/events') {
@@ -119,8 +181,15 @@ const server = createServer((req, res) => {
   }
   if (path === '/api/stats') {
     const days = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('days'));
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(statsFor([7, 30, 90].includes(days) ? days : 30, Date.now())));
+    json(res, statsFor([7, 30, 90].includes(days) ? days : 30, Date.now()));
+    return;
+  }
+  if (path === '/api/inbox') {
+    json(res, inboxAt(Date.now()));
+    return;
+  }
+  if (path === '/api/items/407/setup-diff') {
+    json(res, { sha: SETUP_SHA, files: ['package.json', 'package-lock.json'], diff: SETUP_DIFF });
     return;
   }
   const file = join(DIST, path);
@@ -143,8 +212,7 @@ try {
         await page.goto(base + screen.path, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
         // A build or connect error leaves #app empty: stop instead of saving a blank page.
         await page.waitForFunction(() => (document.querySelector('#app')?.children.length ?? 0) > 0, null, { timeout: 10_000 });
-        const ready = screen.ready(width);
-        if (ready) await page.waitForSelector(ready, { timeout: 10_000 });
+        for (const ready of screen.ready(width)) await page.waitForSelector(ready, { timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: join(OUT, `page${screen.suffix}-${width}-${theme}.png`) });
         await page.goto(PROTOTYPE + screen.hash, { waitUntil: 'load' });
