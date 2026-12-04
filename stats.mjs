@@ -9,7 +9,8 @@ import { addUp, count } from './lib/usage.mjs';
 import { readSessions } from './lib/sessions.mjs';
 import { forEachTarget } from './lib/settings.mjs';
 import { run } from './lib/exec.mjs';
-import { autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/comments.mjs';
+import { thread, autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/thread.mjs';
+import { after, countPullRequests, groupStops } from './lib/counts.mjs';
 import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
 import { paint } from './lib/look.mjs';
@@ -18,22 +19,9 @@ import { paint } from './lib/look.mjs';
 const heading = (name) => name.padEnd(16);
 const under = heading('');
 
-const after = (at, since) => !since || Date.parse(at) >= Date.parse(since);
-
-// Pull requests from factory branches of the target repo itself (no forks), by outcome. Pure.
-export function countPullRequests(prs, cfg, since = null) {
-  const ours = prs.filter((p) => issueOfBranch(p.ref) !== null && same(p.repo, cfg.repo) && after(p.at, since));
-  return {
-    opened: ours.length,
-    merged: ours.filter((p) => p.merged).length,
-    closedUnmerged: ours.filter((p) => p.state === 'closed' && !p.merged).length,
-    open: ours.filter((p) => p.state === 'open').length,
-  };
-}
-
 // The owner's Auto-merge comments, and how many of those pull requests a merged revert undid.
 // `prs` carry titles: GitHub's revert button opens a pull request titled Revert "<title>". Pure.
-const handedOver = (comments, cfg, since) => comments.filter((c) => same(c.author, cfg.owner) && after(c.at, since)).map((c) => autoMergedPull(c.body)).filter((n) => n !== null);
+const handedOver = (comments, cfg, since) => thread(comments, cfg.owner).factory.filter((c) => after(c.at, since)).map((c) => autoMergedPull(c.body)).filter((n) => n !== null);
 export function countAutoMerges(comments, prs, cfg, since = null) {
   const handed = handedOver(comments, cfg, since);
   const reverts = new Set(prs.filter((p) => p.merged && same(p.repo, cfg.repo)).map((p) => p.title));
@@ -53,7 +41,7 @@ export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · r
 export function countReviewLoad(merged, comments, cfg, since = null) {
   const ours = merged.filter((p) => issueOfBranch(p.ref) !== null && same(p.repo, cfg.repo) && after(p.at, since));
   // Each comment counts once, even when two merged pull requests come from the same issue.
-  const steps = comments.filter((c) => same(c.author, cfg.owner) && (isRework(c.body) || isCountedStop(c.body))
+  const steps = thread(comments, cfg.owner).factory.filter((c) => (isRework(c.body) || isCountedStop(c.body))
     && ours.some((p) => c.on === p.number || c.on === issueOfBranch(p.ref))).length;
   const waits = ours.map((p) => Date.parse(p.mergedAt) - Date.parse(p.at)).sort((a, b) => a - b);
   const mid = Math.floor(waits.length / 2);
@@ -77,13 +65,14 @@ const gateGroup = (body) => {
 };
 export function countGate(prs, bodies, commentsOn, comments, cfg, since = null) {
   const groups = new Map(GATE_GROUPS.map((g) => [g, [0, 0, 0]]));
-  const reworked = (p) => commentsOn.some((c) => same(c.author, cfg.owner) && isRework(c.body) && (c.on === p.number || c.on === issueOfBranch(p.ref)));
+  const reworks = thread(commentsOn, cfg.owner).factory.filter((c) => isRework(c.body));
+  const reworked = (p) => reworks.some((c) => c.on === p.number || c.on === issueOfBranch(p.ref));
   for (const p of prs) {
     if (issueOfBranch(p.ref) === null || !same(p.repo, cfg.repo) || !after(p.at, since) || p.state === 'open') continue;
     const row = groups.get(gateGroup(bodies.find((b) => b.number === p.number)?.body));
     row[!p.merged ? 2 : reworked(p) ? 1 : 0] += 1;
   }
-  const stops = comments.filter((c) => same(c.author, cfg.owner) && isCountedStop(c.body) && after(c.at, since)
+  const stops = thread(comments, cfg.owner).factory.filter((c) => isCountedStop(c.body) && after(c.at, since)
     && stopLabel(c.body) === 'not clear enough').length;
   return { groups: [...groups], stops };
 }
@@ -99,19 +88,8 @@ export const formatGate = (g) => [
   '  (clean: merged without rework · reworked: merged after rework · unmerged: closed unmerged)',
 ].join('\n');
 
-// The stop labels and reasons live in lib/comments.mjs, next to the text they label.
-export { stopLabel };
-
-// The owner's stop comments → [label, count], most first. Pure.
-export function groupStops(comments, cfg, since = null) {
-  const counts = new Map();
-  for (const c of comments) {
-    if (!same(c.author, cfg.owner) || !isCountedStop(c.body) || !after(c.at, since)) continue;
-    const label = stopLabel(c.body);
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-}
+// The stop labels live in lib/thread.mjs, which reads them; older callers import stopLabel from here.
+export { stopLabel } from './lib/thread.mjs';
 
 /**
  * The first line of the pull requests section: factory pull requests by outcome.
