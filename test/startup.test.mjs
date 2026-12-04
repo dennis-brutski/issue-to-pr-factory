@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { driftWarnings, pollText, setupNetworkWarning } from '../lib/startup.mjs';
+import { driftWarnings, pollText, setupNetworkWarning, staleBuildWarning } from '../lib/startup.mjs';
 
 const cfg = { target: 'demo', baseBranch: 'main', testDirs: ['test/', 'spec/'], protectedFiles: ['package.json', 'Makefile'], protectedDirs: ['gradle/'] };
 
@@ -40,4 +40,14 @@ test('setupNetworkWarning says nothing with setupHosts or without setup', () => 
   assert.equal(setupNetworkWarning({ target: 'demo', setup: [['npm', ['ci']]], setupHosts: [] }), null);
   assert.equal(setupNetworkWarning({ target: 'demo', setup: [], setupHosts: null }), null);
   assert.equal(setupNetworkWarning({ target: 'demo' }), null);
+});
+test('staleBuildWarning warns when the cockpit page build is older than its newest source file', () => {
+  assert.equal(staleBuildWarning(1000, 2000), 'the cockpit page is older than web/src: run npm --prefix web run build');
+});
+test('staleBuildWarning says nothing when the build is newer than its sources', () => {
+  assert.equal(staleBuildWarning(2000, 1000), null);
+  assert.equal(staleBuildWarning(2000, 2000), null);
+});
+test('staleBuildWarning says nothing when dist/index.html is missing: the page says to build it', () => {
+  assert.equal(staleBuildWarning(null, 2000), null);
 });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
 import { gate, clean, implement, settled, ok, factoryComments } from './steps.mjs';
@@ -257,4 +257,41 @@ test('GET /api/settings and /api/access answer from the running factory: its set
     assert.deepEqual(await access.json(), { local: new URL(link).origin, home: null, homeLink: null, fingerprint: null });
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
+});
+
+/** A web/ folder in `dir` whose dist/index.html is older than a file in src/. */
+function staleWeb(dir) {
+  const web = join(dir, 'web');
+  mkdirSync(join(web, 'dist'), { recursive: true }); mkdirSync(join(web, 'src', 'parts'), { recursive: true });
+  writeFileSync(join(web, 'index.html'), '<div id="root"></div>\n');
+  writeFileSync(join(web, 'src', 'parts', 'a.tsx'), 'export const a = 1;\n');
+  writeFileSync(join(web, 'dist', 'index.html'), '<p>old</p>\n');
+  const old = new Date(Date.now() - 3_600_000);
+  utimesSync(join(web, 'dist', 'index.html'), old, old);
+  utimesSync(join(web, 'index.html'), old, old);
+  return web;
+}
+
+const STALE = /warning: the cockpit page is older than web\/src: run npm --prefix web run build/;
+
+test('with webPort set, a cockpit page built before its source is a warning at start', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  process.env.FACTORY_WEB_DIR = staleWeb(w.dir);
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    assert.match(f.output(), STALE);
+    f.signal('SIGINT'); await f.exited;
+  } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
+});
+
+test('without webPort an old cockpit page build is no warning', async () => {
+  const w = await world();
+  process.env.FACTORY_WEB_DIR = staleWeb(w.dir);
+  try {
+    const f = w.start();
+    await w.until(() => /factory started/.test(f.output()) && /eligible/.test(f.output()), 20000, 'the first poll');
+    assert.doesNotMatch(f.output(), STALE);
+    f.signal('SIGINT'); await f.exited;
+  } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
 });
