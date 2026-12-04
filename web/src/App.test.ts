@@ -226,7 +226,8 @@ test('a new live state loads the inbox', async () => {
   const app = mountApp();
   receive();
   await vi.waitFor(() => expect(useInboxStore().count).toBe(1));
-  expect(urls).toEqual(['/api/inbox']);
+  // The Live page also reads the settings when it mounts; only the inbox calls matter here.
+  expect(urls.filter((url) => url.startsWith('/api/inbox'))).toEqual(['/api/inbox']);
   app.unmount();
 });
 
