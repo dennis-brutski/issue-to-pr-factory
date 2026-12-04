@@ -8,7 +8,7 @@ import { config } from '../../config.mjs';
 import { execFileSync } from 'node:child_process';
 import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
-import { gate, settled } from './steps.mjs';
+import { gate, settled, implement } from './steps.mjs';
 
 const ok = (summary) => ({ status: 'complete', summary, detail: '' });
 const schema = { type: 'object' };
@@ -231,6 +231,20 @@ test('until still resolves when the condition is the park itself', async () => {
     w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
     assert.ok(w.item(n).comments.some((c) => c.body.includes('What exactly?')), 'the comment that follows the park line has landed');
+  } finally { w.close(); }
+});
+
+test('agent text in a done line that quotes "parked: " does not stop until', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const review = { session: 'review', output: { verdict: 'clean', findings: [] }, testConcerns: ['test/a.test.js: a test that was parked: here'] };
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), review]);
+    const f = w.start();
+    let seenAt = 0; // the done line lands during this until, and the condition holds well after the settle time
+    const later = () => { if (!seenAt && / was parked: /.test(f.output())) seenAt = Date.now(); return seenAt > 0 && Date.now() - seenAt > 3000; };
+    await w.until(later, 20000, 'a while after the done line');
+    f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
 

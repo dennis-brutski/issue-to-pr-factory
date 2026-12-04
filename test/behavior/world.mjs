@@ -21,8 +21,10 @@ const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 // A passing test is just as fast: until returns as soon as its condition holds.
 export const UNTIL_FLOOR_MS = 120_000;
 export const EXIT_SETTLE_MS = 1000; // until fails this long after the last factory exited, or after a run parked, not at once
-// A run's park line in the factory output ("#1 │ ⏸ implement parked: …"), not "could not be parked: …".
-const PARK_LINE = /(?<!be) parked: /;
+// A run's park line in the factory output ("05:34:33  #1  │ ⏸ implement parked: …"), anchored at its start as in
+// lib/look.mjs: not a detail line under another outcome that quotes the agent, nor "could not be parked: …".
+const PARK_LINE = /^(?:\d\d:\d\d:\d\d +)?#\d+ +(?:│ \S+ )?(?:\S+ )?parked: /;
+const ANSI = /\x1b\[[0-9;]*m/g;
 // How long a write waits for the fake GitHub state's lock, here and in fakes/gh.mjs.
 export const LOCK_WAIT_MS = 120_000;
 
@@ -192,7 +194,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
         outputs.forEach((o, i) => {
           const out = o(), end = out.lastIndexOf('\n') + 1, from = seen[i] ?? 0;
           if (park || end <= from) return;
-          park = out.slice(from, end).split('\n').find((l) => PARK_LINE.test(l))?.trim() ?? null;
+          park = out.slice(from, end).split('\n').map((l) => l.replace(ANSI, '')).find((l) => PARK_LINE.test(l))?.trim() ?? null;
           seen[i] = end;
           if (park) parkAt = Date.now();
         });
