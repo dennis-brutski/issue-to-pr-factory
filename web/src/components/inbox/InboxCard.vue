@@ -1,0 +1,312 @@
+<!-- prototype: inboxCardH -->
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { approveIssue, approveSetup, retry } from '../../api';
+import AppIcon from '../base/AppIcon.vue';
+import BaseButton from '../base/BaseButton.vue';
+import BaseCard from '../base/BaseCard.vue';
+import BaseChip from '../base/BaseChip.vue';
+import BasePill from '../base/BasePill.vue';
+import IssueTag from '../base/IssueTag.vue';
+import { useNow } from '../../composables/useNow';
+import { ago } from '../../model/format';
+import { detailOf, type Item } from '../../model/inbox';
+import { useInboxStore } from '../../stores/inbox';
+import AnswerForm from './AnswerForm.vue';
+import ConfidenceBar from './ConfidenceBar.vue';
+import SetupDiff from './SetupDiff.vue';
+
+const props = withDefaults(defineProps<{ entry: Item; compact?: boolean }>(), { compact: false });
+
+const store = useInboxStore();
+const router = useRouter();
+const now = useNow();
+const n = computed(() => props.entry.item.number);
+const busy = computed(() => store.busy.includes(n.value));
+const at = computed(() => (props.entry.kind === 'ready' ? null : props.entry.item.at));
+const when = computed(() => {
+  if (at.value === null) return '';
+  const a = ago(Date.parse(at.value), now.value);
+  return a === 'now' ? a : `${a} ago`;
+});
+const stop = computed(() => (props.entry.kind === 'ready' ? null : props.entry.item));
+const detail = computed(() => detailOf(stop.value?.stop ?? null));
+const notClear = computed(() => stop.value?.confidence != null && stop.value?.needs != null);
+const open = computed(() => store.answering.includes(n.value));
+const progress = ref({ sha: '', read: 0, total: 0 });
+const allRead = computed(() => progress.value.total > 0 && progress.value.read === progress.value.total);
+const short = computed(() => (progress.value.sha || (props.entry.kind === 'setup' ? props.entry.item.sha : null) || '').slice(0, 7));
+const files = computed(() => (props.entry.kind === 'setup' ? props.entry.item.files : []));
+
+function setAnswering(on: boolean) {
+  store.answering = on ? [...store.answering.filter((a) => a !== n.value), n.value] : store.answering.filter((a) => a !== n.value);
+}
+
+/** Opens or closes the answer form; a compact card opens it on the inbox page. */
+async function answer() {
+  if (props.compact) {
+    setAnswering(true);
+    await router.push('/inbox');
+  } else setAnswering(!open.value);
+}
+
+function retryNow() {
+  void store.act(n.value, () => retry(n.value), `#${n.value} retry queued`);
+}
+
+async function post(text: string) {
+  if (await store.act(n.value, () => retry(n.value, text), `Answer posted on #${n.value} · retry queued`)) setAnswering(false);
+}
+
+function approve(stage: 'implement' | 'explore') {
+  void store.act(n.value, () => approveIssue(n.value, stage), `#${n.value} labelled agent:${stage}`);
+}
+
+function approveCommit() {
+  const { sha } = progress.value;
+  void store.act(n.value, () => approveSetup(n.value, sha), `Setup approved for ${sha.slice(0, 7)} · runs on the next poll`);
+}
+</script>
+
+<template>
+  <RouterLink
+    v-if="entry.kind === 'setup' && compact"
+    v-slot="{ href, navigate }"
+    to="/inbox"
+    custom
+  >
+    <BaseCard
+      as="a"
+      class="ic link"
+      :href="href"
+      @click="navigate"
+    >
+      <div class="ic-b">
+        <div class="ic-h">
+          <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip v-if="entry.item.stage">
+            {{ entry.item.stage }}
+          </BaseChip><span class="grow" /><BasePill tone="draft">
+            <AppIcon name="lock" />setup approval
+          </BasePill><span
+            v-if="when"
+            class="faint when"
+          >{{ when }}</span>
+        </div>
+        <div class="ic-reason sm">
+          protected files changed
+        </div>
+        <div class="mono dim small files">
+          {{ [...files, short].filter(Boolean).join(' · ') }}
+        </div>
+      </div>
+    </BaseCard>
+  </RouterLink>
+  <BaseCard
+    v-else
+    as="article"
+    class="ic"
+    :aria-label="`#${n} ${entry.kind === 'setup' ? 'setup approval' : entry.kind}`"
+  >
+    <div class="ic-b">
+      <div class="ic-h">
+        <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip v-if="stop?.stage">
+          {{ stop.stage }}
+        </BaseChip><span class="grow" /><BasePill
+          v-if="entry.kind === 'stopped'"
+          tone="wait"
+        >
+          ⏸ stopped
+        </BasePill><BasePill
+          v-else-if="entry.kind === 'ready'"
+          tone="run"
+        >
+          ○ ready to approve
+        </BasePill><BasePill
+          v-else
+          tone="draft"
+        >
+          <AppIcon name="lock" />setup approval
+        </BasePill><span
+          v-if="when"
+          class="faint when"
+        >{{ when }}</span>
+      </div>
+      <template v-if="entry.kind === 'stopped'">
+        <div class="ic-reason">
+          {{ entry.item.label ?? 'waits for you' }}<BaseChip
+            v-if="entry.item.reworks"
+            :title="`the issue has been round ${entry.item.reworks} times`"
+          >
+            ×{{ entry.item.reworks }}
+          </BaseChip>
+        </div>
+        <ConfidenceBar
+          v-if="entry.item.confidence != null && entry.item.needs != null"
+          :confidence="entry.item.confidence"
+          :needs="entry.item.needs"
+        />
+        <div class="dim small detail">
+          {{ detail.detail }}
+        </div>
+        <details
+          v-if="detail.more && !compact"
+          class="more"
+        >
+          <summary><AppIcon name="chevR" />Details</summary>
+          <div class="log">
+            {{ detail.more }}
+          </div>
+        </details>
+      </template>
+      <template v-else-if="entry.kind === 'ready'">
+        <div class="dim small detail">
+          {{ entry.item.body }}
+        </div>
+        <div
+          v-if="entry.item.priority || entry.item.effort"
+          class="chips"
+        >
+          <BaseChip v-if="entry.item.priority">
+            {{ entry.item.priority }}
+          </BaseChip><BaseChip v-if="entry.item.effort">
+            {{ entry.item.effort }}
+          </BaseChip>
+        </div>
+      </template>
+      <template v-else>
+        <div class="ic-reason">
+          protected files changed
+        </div>
+        <div class="dim small">
+          Setup will not run on this branch until you have read the change. Only protected files are shown.<template v-if="short">
+            Commit <span class="mono">{{ short }}</span>.
+          </template>
+        </div>
+        <SetupDiff
+          :issue="n"
+          @progress="progress = $event"
+        />
+      </template>
+    </div>
+    <div
+      v-if="entry.kind === 'stopped'"
+      class="ic-a"
+    >
+      <template v-if="notClear">
+        <BaseButton
+          variant="primary"
+          data-answer
+          @click="answer"
+        >
+          <AppIcon name="answer" />Answer and retry
+        </BaseButton>
+        <BaseButton
+          data-retry
+          :disabled="busy"
+          @click="retryNow"
+        >
+          Retry
+        </BaseButton>
+      </template>
+      <template v-else>
+        <BaseButton
+          variant="primary"
+          data-retry
+          :disabled="busy"
+          @click="retryNow"
+        >
+          <AppIcon name="retry" />Retry
+        </BaseButton>
+        <BaseButton
+          data-answer
+          @click="answer"
+        >
+          <AppIcon name="answer" />Answer and retry
+        </BaseButton>
+      </template>
+      <span class="grow" />
+      <a
+        v-if="!compact"
+        class="gh"
+        :href="entry.item.url"
+        target="_blank"
+        rel="noopener"
+      >Open on GitHub<AppIcon name="open" /></a>
+    </div>
+    <div
+      v-else-if="entry.kind === 'ready'"
+      class="ic-a"
+    >
+      <BaseButton
+        variant="primary"
+        data-implement
+        :disabled="busy"
+        @click="approve('implement')"
+      >
+        Implement
+      </BaseButton>
+      <BaseButton
+        data-explore
+        :disabled="busy"
+        @click="approve('explore')"
+      >
+        Explore
+      </BaseButton>
+      <span class="grow" />
+      <a
+        v-if="!compact"
+        class="gh"
+        :href="entry.item.url"
+        target="_blank"
+        rel="noopener"
+      >Open on GitHub<AppIcon name="open" /></a>
+    </div>
+    <div
+      v-else
+      class="ic-a"
+    >
+      <BaseButton
+        variant="primary"
+        data-approve
+        :disabled="!allRead || busy"
+        @click="approveCommit"
+      >
+        <AppIcon name="check" />Approve setup for <span class="mono">{{ short }}</span>
+      </BaseButton>
+      <span
+        class="faint hint"
+        data-approvehint
+      >{{ allRead ? 'Setup runs on the next poll.' : `Read every file to the end first (${progress.read} of ${progress.total || files.length}).` }}</span>
+    </div>
+    <AnswerForm
+      v-if="entry.kind === 'stopped' && open && !compact"
+      :issue="n"
+      :busy="busy"
+      @post="post"
+      @cancel="setAnswering(false)"
+    />
+  </BaseCard>
+</template>
+
+<style scoped>
+.ic{display:flex;flex-direction:column}
+.link{text-decoration:none;color:inherit}
+.ic-b{padding:1rem 1.15rem;display:flex;flex-direction:column;gap:.6rem}
+.ic-h{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.ic-title{font-weight:600}
+.ic-reason{font-size:var(--t-lg);font-weight:600;display:flex;align-items:center;gap:.5rem}
+.ic-reason.sm{font-size:var(--t-md)}
+.ic-a{display:flex;gap:.5rem;flex-wrap:wrap;padding:.8rem 1.15rem;border-top:1px solid var(--line);align-items:center}
+.grow{flex:1}
+.when,.hint{font-size:var(--t-xs)}
+.small{font-size:var(--t-sm)}
+.chips{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+details.more[open] summary .ico{transform:rotate(90deg)}
+.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);white-space:pre-wrap;line-height:1.6}
+.gh{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid transparent;color:var(--text-2);text-decoration:none;white-space:nowrap}
+.gh:hover{background:var(--surface-2);color:var(--text)}
+:global(.phone) .gh{min-height:2.95rem;font-size:var(--t-md)}
+</style>
