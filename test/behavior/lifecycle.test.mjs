@@ -23,7 +23,7 @@ test('Ctrl-C twice kills the agent; a restart resumes in the same worktree', asy
     await w.until(() => !alive(hung.pid), 5000, 'the agent to die');
     assert.ok(w.item(n).labels.includes('agent:in-progress'));
 
-    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 9;\n' }, 'Change a'), clean]);
+    w.script(n, [implement({ 'src/a.js': 'export const a = 9;\n' }, 'Change a'), clean]);
     f = w.start();
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request after restart');
     assert.match(f.output(), /re-queued after an interrupted run/);

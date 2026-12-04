@@ -16,6 +16,7 @@ test('after a red check park and a retry, the implement prompt carries the check
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
     w.script(n, [gate(90), implement({ 'test/b.test.js': "import { test } from 'node:test';\ntest('b', () => {});\n" }, 'Fix b'), clean]);
+    w.comment(n, 'Try again.'); // a changed issue: the retry runs a gate again, whose prompt is checked below
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
     const runs = w.claudeCalls().filter((c) => c.session === 'implement');
@@ -39,7 +40,7 @@ test('a session that dates its commit in the future does not hide the last stop'
     w.script(n, [gate(90), { ...implement({ 'test/b.test.js': FAILING }, 'Add b'), committerDate: '2099-01-01T00:00:00Z' }, clean, noFix]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
-    w.script(n, [gate(90), implement({ 'test/b.test.js': PASSING }, 'Fix b'), clean]);
+    w.script(n, [implement({ 'test/b.test.js': PASSING }, 'Fix b'), clean]);
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
     const runs = w.claudeCalls().filter((c) => c.session === 'implement');
@@ -56,10 +57,10 @@ test('a session that dates its commit in the past does not bring an older stop b
     w.script(n, [gate(90), implement({ 'test/b.test.js': FAILING }, 'Add b'), clean, noFix]);
     const f = w.start();
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
-    w.script(n, [gate(90), { ...implement({ 'test/b.test.js': PASSING }, 'Fix b'), committerDate: '2000-01-01T00:00:00Z' }, clean]);
+    w.script(n, [{ ...implement({ 'test/b.test.js': PASSING }, 'Fix b'), committerDate: '2000-01-01T00:00:00Z' }, clean]);
     w.unlabel(n, 'agent:needs-human');
     await w.until(settled(w, n, 'agent:done'), 20000, 'a pull request');
-    w.script(n, [gate(90), { session: 'implement', output: { status: 'complete', summary: 'Nothing more', detail: '' } }, clean]);
+    w.script(n, [{ session: 'implement', output: { status: 'complete', summary: 'Nothing more', detail: '' } }, clean]);
     w.unlabel(n, 'agent:done');
     w.label(n, 'agent:implement');
     await w.until(() => w.claudeCalls().filter((c) => c.session === 'implement').length === 3 && settled(w, n, 'agent:done')(), 20000, 'the third implement');
