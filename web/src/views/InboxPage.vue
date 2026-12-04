@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from 'vue';
 import BaseButton from '../components/base/BaseButton.vue';
 import BaseCard from '../components/base/BaseCard.vue';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
@@ -53,8 +54,9 @@ onMounted(() => void store.load());
       </button>
     </div>
   </div>
+  <LoadingCard v-if="store.loading" />
   <InboxError
-    v-if="store.unread"
+    v-else-if="store.unread"
     :error="store.error ?? ''"
   />
   <div

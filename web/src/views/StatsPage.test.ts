@@ -115,3 +115,34 @@ test('a failed switch after a good read shows no numbers of the period before', 
   expect(page.find('.tile').exists()).toBe(false);
   expect(page.find('[role="img"]').exists()).toBe(false);
 });
+
+test('before the first answer, the page shows the loading card', async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => waiting.push(resolve)));
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('[role=status]').text()).toBe('Loading…');
+  expect(page.find('.tile').exists()).toBe(false);
+  waiting[0](new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.find('.tile').exists()).toBe(true);
+});
+
+test('while another period loads, the old numbers stay, marked busy', async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => waiting.push(resolve)));
+  const page = mount(StatsPage);
+  waiting[0](new Response(JSON.stringify(makeStats({ days: 30, totals: { ...makeStats().totals, pullRequests: 30 } })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[aria-busy="true"]').exists()).toBe(false);
+  await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
+  await flushPromises();
+  expect(page.find('.tile .v').text()).toBe('30');
+  expect(page.find('[aria-busy="true"]').find('.tile').exists()).toBe(true);
+  expect(page.find('[role=status]').exists()).toBe(false);
+  waiting[1](new Response(JSON.stringify(makeStats({ days: 7, totals: { ...makeStats().totals, pullRequests: 7 } })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('.tile .v').text()).toBe('7');
+  expect(page.find('[aria-busy="true"]').exists()).toBe(false);
+});

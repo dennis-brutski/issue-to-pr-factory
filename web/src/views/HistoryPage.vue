@@ -7,6 +7,7 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import { useNow } from '../composables/useNow';
 import { ago, duration, money } from '../model/format';
 import { filterRuns, OUTCOME_MARKS, OUTCOMES, outcomeShown, STAGES, totals, type HistoryFilter } from '../model/history';
@@ -69,6 +70,7 @@ onMounted(async () => {
     </select></label>
     <span class="grow" />
     <span
+      v-if="runs"
       class="faint total"
       data-totals
     >total <b class="mono">{{ money(sum.costUsd) }}</b> · <b class="mono">{{ duration(sum.seconds) }}</b> machine</span>
@@ -81,8 +83,9 @@ onMounted(async () => {
     <b>Could not load the history.</b>
     <span class="dim small">{{ error }}</span>
   </BaseCard>
+  <LoadingCard v-else-if="!runs" />
   <BaseCard
-    v-else-if="runs && rows.length"
+    v-else-if="rows.length"
     class="tbl-wrap"
   >
     <table>

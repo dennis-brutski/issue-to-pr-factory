@@ -109,3 +109,22 @@ test('an inbox that cannot be read says why', async () => {
   await flushPromises();
   expect(page.find('[role=alert]').text()).toContain('gh failed');
 });
+
+test('before the inbox is read, the page shows the loading card and not that nothing waits', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  let answer: (r: { ok: true; inbox: Inbox }) => void = () => {};
+  vi.mocked(inbox).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  const loading = page.find('[role=status]');
+  expect(loading.text()).toBe('Loading…');
+  expect(loading.attributes('aria-busy')).toBe('true');
+  expect(page.text()).not.toContain('Nothing waits for you.');
+  answer({ ok: true, inbox: makeInbox() });
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.find('.empty').text()).toContain('Nothing waits for you.');
+});

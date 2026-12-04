@@ -7,6 +7,7 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import { useNow } from '../composables/useNow';
 import { duration, money } from '../model/format';
 import { lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
@@ -67,7 +68,8 @@ const FITS = 12;
       Back to History
     </RouterLink>
   </BaseCard>
-  <template v-else-if="told && run && outcome">
+  <LoadingCard v-else-if="!told" />
+  <template v-else-if="run && outcome">
     <div class="crumb">
       <RouterLink to="/history">History</RouterLink><span>/</span><span>#{{ told.issue }} {{ run.stage }}</span>
     </div>

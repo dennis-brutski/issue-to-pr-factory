@@ -133,3 +133,19 @@ test('the outcome filter shows each outcome with its mark', async () => {
   const { page } = await mountPage();
   expect(page.findAll('select[data-filter=outcome] option').map((o) => o.text())).toEqual(['All outcomes', '✔ pull request', '⏸ stopped', '✔ write-up', '✔ pushed', '? unknown']);
 });
+
+test('while the history loads, the page shows the loading card and no totals or run count', async () => {
+  let reply: (r: Response) => void = () => {};
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { reply = resolve; }));
+  const { page } = await mountPage();
+  expect(page.find('[role=status]').text()).toBe('Loading…');
+  expect(page.find('[data-totals]').exists()).toBe(false);
+  expect(page.find('.head .dim').exists()).toBe(false);
+  expect(page.text()).not.toContain('No runs match.');
+  reply(new Response(JSON.stringify({ runs }), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.text()).toContain('4 runs');
+  expect(page.find('[data-totals]').exists()).toBe(true);
+  expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
+});

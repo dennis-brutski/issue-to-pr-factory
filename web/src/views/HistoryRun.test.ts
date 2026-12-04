@@ -131,3 +131,15 @@ test('the outcome card links to the pull request, a stop shows its label', async
   expect(two.page.find('[data-outcome] .oc').text()).toBe('⏸ review · stopped');
   expect(two.page.find('[data-outcome]').text()).toContain('agent could not finish');
 });
+
+test('while the run loads, the page shows the loading card', async () => {
+  let reply: (r: Response) => void = () => {};
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { reply = resolve; }));
+  const { page } = await mountRun('/history/409');
+  expect(page.find('[role=status]').text()).toBe('Loading…');
+  expect(page.find('[role=status]').attributes('aria-busy')).toBe('true');
+  reply(new Response(JSON.stringify(issue), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.find('h1').text()).toBe('Show the history');
+});
