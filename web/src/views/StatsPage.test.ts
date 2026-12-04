@@ -97,3 +97,21 @@ test('a failed read says so', async () => {
   await flushPromises();
   expect(page.find('[role="alert"]').text()).toBe('Could not load the stats: gh failed');
 });
+
+test('a failed switch after a good read shows no numbers of the period before', async () => {
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return Promise.resolve(url.endsWith('days=7')
+      ? new Response('{"error":"gh failed"}', { status: 502 })
+      : new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  });
+  const page = mount(StatsPage);
+  await flushPromises();
+  expect(page.find('.tile').exists()).toBe(true);
+  await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
+  await flushPromises();
+  expect(page.find('[aria-pressed="true"]').text()).toBe('7 days');
+  expect(page.find('[role="alert"]').text()).toBe('Could not load the stats: gh failed');
+  expect(page.find('.tile').exists()).toBe(false);
+  expect(page.find('[role="img"]').exists()).toBe(false);
+});

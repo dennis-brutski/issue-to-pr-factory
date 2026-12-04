@@ -25,6 +25,7 @@ watch(days, async (chosen) => {
     stats.value = r.answer;
     error.value = '';
   } else {
+    stats.value = null; // never the numbers of the period before under the period now chosen
     error.value = `Could not load the stats: ${r.error}`;
   }
 }, { immediate: true });
