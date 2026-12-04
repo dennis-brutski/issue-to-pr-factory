@@ -1,6 +1,6 @@
 <!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
@@ -25,6 +25,16 @@ useTheme();
 const inbox = useInboxStore();
 // A run that stops or ends may change what waits for the owner: the store reads the inbox at most every 10 s.
 watch(() => store.state, () => inbox.refresh());
+// The tab names the target and how many wait, so another tab can tell.
+watchEffect(() => {
+  const repo = store.state?.repo;
+  const count = inbox.count;
+  document.title = !repo ? 'Cockpit' : `${count > 0 ? `(${count}) ` : ''}${repo} · Cockpit`;
+});
+// The icon gets an amber dot while something waits, as in the prototype.
+watchEffect(() => {
+  document.getElementById('favicon')?.setAttribute('href', inbox.count > 0 ? 'icons/favicon-wait.svg' : 'icons/favicon.svg');
+});
 
 const offline = computed(() => store.connection === 'offline');
 const settings = computed(() => hasSettings(router));
