@@ -89,3 +89,37 @@ test('under 3200 pixels, Live reads no stats', async () => {
   expect(asked).toEqual([]);
   expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(false);
 });
+
+test('at 3200 pixels and up, the stats are read again every 5 minutes until Live closes', async () => {
+  widthWithStats(3840);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const wide = mountBig();
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30']);
+  vi.advanceTimersByTime(5 * 60_000);
+  await flushPromises();
+  expect(asked).toHaveLength(2);
+  wide.unmount();
+  vi.advanceTimersByTime(15 * 60_000);
+  expect(asked).toHaveLength(2);
+});
+
+test('a failed stats read is tried again on the next tick', async () => {
+  widthWithStats(3840);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  let fail = true;
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return Promise.resolve(fail
+      ? new Response('{"error":"gh failed"}', { status: 502 })
+      : new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  });
+  const wide = mountBig();
+  await flushPromises();
+  expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(false);
+  fail = false;
+  vi.advanceTimersByTime(5 * 60_000);
+  await flushPromises();
+  expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(true);
+  wide.unmount();
+});

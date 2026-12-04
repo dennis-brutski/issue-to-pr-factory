@@ -1,6 +1,6 @@
 <!-- prototype: liveWideH (Running, and at 3200 px the last 30 days; the inbox column comes with its page) -->
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue';
+import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import RunCard from '../components/live/RunCard.vue';
@@ -14,14 +14,31 @@ import type { Stats } from '../types';
 const store = useCockpitStore();
 const runs = computed(() => store.runningOldestFirst);
 
-// Only a 4K screen has room for the last 30 days. They are read once it is that wide; a failed read leaves them out.
+// Only a 4K screen has room for the last 30 days. They are read once it is that wide, then again every 5 minutes (the
+// server caches them that long), as the screen stays open for days. Until a read works they are left out; a later
+// failed read keeps the last ones.
+const REREAD_MS = 5 * 60_000;
 const big = useMedia('(min-width: 3200px)');
 const stats = shallowRef<Stats | null>(null);
-watch(big, async (isBig) => {
-  if (!isBig || stats.value) return;
+let timer: ReturnType<typeof setInterval> | undefined;
+
+async function read() {
   const r = await readStats(30);
-  if (r.ok) stats.value = r.answer;
+  if (r.ok && big.value) stats.value = r.answer;
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = undefined;
+}
+
+watch(big, (isBig) => {
+  stop();
+  if (!isBig) return;
+  void read();
+  timer = setInterval(() => void read(), REREAD_MS);
 }, { immediate: true });
+onUnmounted(stop);
 </script>
 
 <template>
