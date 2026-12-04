@@ -129,6 +129,48 @@ test('without a build the bare page is served', async (t) => {
   assert.match(html, /the full page is not built: run <code>npm run build<\/code> in <code>web\/<\/code>/);
 });
 
+test('a built file under assets/ is kept for good', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  mkdirSync(join(dist, 'assets'));
+  writeFileSync(join(dist, 'assets', 'app-1a2b.js'), 'console.log(1)');
+  const res = await fetch(`${web.url}/assets/app-1a2b.js`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+});
+
+test('index.html and other built files outside assets/ are checked again on every load', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  writeFileSync(join(dist, 'icon.svg'), '<svg/>');
+  for (const path of ['/', '/index.html', '/icon.svg']) {
+    const res = await fetch(`${web.url}${path}`, { headers: { cookie } });
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('cache-control'), 'no-cache', path);
+  }
+});
+
+test('the bare page is checked again on every load', async (t) => {
+  const { web } = await serve(t);
+  const res = await fetch(`${web.url}/`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+});
+
+test('icons, fonts and the manifest are served with their type', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  const files = {
+    'icon.png': 'image/png',
+    'favicon.ico': 'image/x-icon',
+    'font.woff': 'font/woff',
+    'site.webmanifest': 'application/manifest+json',
+  };
+  for (const [name, type] of Object.entries(files)) {
+    writeFileSync(join(dist, name), 'x');
+    const res = await fetch(`${web.url}/${name}`, { headers: { cookie } });
+    assert.equal(res.status, 200, name);
+    assert.equal(res.headers.get('content-type'), type, name);
+  }
+});
+
 test('anything else is 404 JSON', async (t) => {
   const { web } = await serve(t);
   for (const path of ['/nope.js', '/api/nope', '/assets']) {
