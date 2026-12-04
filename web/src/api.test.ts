@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { call, connect, stats, stopRun } from './api';
+import { call, connect, history, historyRun, stats, stopRun } from './api';
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -167,6 +167,18 @@ test('a write without its body is a type error', () => {
   // @ts-expect-error approve takes { stage }
   void call('POST /api/issues/:n/approve', { n: 7 });
   expect(sent).toHaveLength(1);
+});
+
+test('history() reads every past run', async () => {
+  answers(200, '{"runs":[]}');
+  expect(await history()).toEqual({ ok: true, answer: { runs: [] } });
+  expect(sent).toEqual([{ url: '/api/history', method: 'GET' }]);
+});
+
+test("historyRun(issue) reads one issue's runs, and an unknown issue answers 404", async () => {
+  answers(404, '{"error":"#8 has no run logs"}');
+  expect(await historyRun(8)).toEqual({ ok: false, status: 404, error: '#8 has no run logs' });
+  expect(sent).toEqual([{ url: '/api/history/8', method: 'GET' }]);
 });
 
 test('stopRun(12) posts {} to the run\'s stop route as JSON', async () => {

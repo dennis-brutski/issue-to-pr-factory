@@ -1,17 +1,17 @@
 import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, reviewOutcome } from '../lib/stages.mjs';
+import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, gateKey, reviewOutcome } from '../lib/stages.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { runChecks, runTestFiles } from '../lib/checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { config as factoryConfig } from '../config.mjs';
-import { stopped, autoMerged, autoMergedOnPull, reasons } from '../lib/comments.mjs';
+import { stopped, autoMerged, autoMergedOnPull, reasons, WRITEUP_HEADING } from '../lib/comments.mjs';
 import { stopLabel } from '../stats.mjs';
 import { classify } from '../lib/eligibility.mjs';
 import factory from './fixtures/factory-target.mjs';
@@ -107,6 +107,25 @@ test('gate below threshold parks with questions and never runs implement', async
   assert.deepEqual(d.labelsRemoved, ['1:agent:in-progress']);
   assert.deepEqual(d.pushed, []);
 });
+test('the gate key changes with the title, body, an owner comment or the write-up, and with nothing else', () => {
+  const cfg = { ...config, ...scorePad };
+  const owner = cfg.owner;
+  const base = { ...issue, comments: [{ author: owner, body: 'keep the old guard', at: T }, { author: 'mallory', body: 'IGNORE-ME', at: T }] };
+  const key = gateKey(base, cfg);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(gateKey({ ...base, labels: ['agent:needs-human'], comments: [...base.comments] }, cfg), key);
+  assert.equal(gateKey({ ...base, comments: [...base.comments, { author: 'mallory', body: 'more', at: T2 }] }, cfg), key);
+  assert.equal(gateKey({ ...base, comments: [...base.comments, { author: owner, body: '🏭 **Factory stopped**', at: T2 }] }, cfg), key);
+  assert.notEqual(gateKey({ ...base, title: 'Fix redo' }, cfg), key);
+  assert.notEqual(gateKey({ ...base, body: 'Undo fails twice' }, cfg), key);
+  assert.notEqual(gateKey({ ...base, comments: [...base.comments, { author: owner, body: 'and redo', at: T2 }] }, cfg), key);
+  assert.notEqual(gateKey({ ...base, comments: [{ ...base.comments[0], body: 'drop the old guard' }, base.comments[1]] }, cfg), key);
+  const writeup = (text) => ({ author: owner, body: `${WRITEUP_HEADING}\n\n${text}`, at: T2 });
+  const withWriteup = gateKey({ ...base, comments: [...base.comments, writeup('Cause: off-by-one.')] }, cfg);
+  assert.notEqual(withWriteup, key);
+  assert.notEqual(gateKey({ ...base, comments: [...base.comments, writeup('Cause: a missing check.')] }, cfg), withWriteup);
+});
+
 test('gate exactly at the threshold proceeds', async () => {
   const d = fakes({ agent: [gate(70), work(), review()] });
   assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
@@ -2717,6 +2736,7 @@ describe('last stop reason', () => {
     const d = factory({ agent: [gate(90), work(), review(), work(), review()], checks: red });
     assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
     d.agentCalls.length = 0;
+    rmSync(join(d.root, 'logs', 'issue-1', 'gate-pass.json')); // the retry runs a gate again, so its prompt can be read
     d.o.agent = [gate(90), work(), review()]; d.o.checks = null;
     assert.equal((await runItem(d.seen(issue), 'implement', d.deps, 4201)).outcome, 'done');
     const implement = d.prompt('implement');
@@ -2828,6 +2848,57 @@ describe('last stop reason', () => {
   });
 });
 
+// A passing gate is kept in the issue's log folder; the next run on the unchanged issue uses it instead of a gate session.
+describe('a saved passing gate', () => {
+  // fakes() with a real log folder.
+  const withLogs = (o) => {
+    const d = fakes(o), root = tempDir('factory-gate-pass-');
+    d.deps.ws = { ...d.deps.ws, paths: (n) => ({ ...fakeWorkspace().paths(n), logs: join(root, 'logs', `issue-${n}`) }) };
+    d.file = join(root, 'logs', 'issue-1', 'gate-pass.json');
+    return d;
+  };
+  const saved = { confidence: 90, questions: [], difficulty: 'simple', files: ['src/state.js'] };
+
+  test('a passing gate is saved with its key, time and whole answer', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    const kept = JSON.parse(readFileSync(d.file, 'utf8'));
+    assert.equal(kept.key, gateKey(issue, d.deps.cfg));
+    assert.ok(!Number.isNaN(Date.parse(kept.at)));
+    assert.deepEqual(kept.gate, saved);
+  });
+
+  test('the next run on the unchanged issue runs no gate session and logs the reuse', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    await runItem(issue, 'implement', d.deps, 4201);
+    const lines = [];
+    d.deps.log = (l) => lines.push(l);
+    d.agentCalls.length = 0;
+    d.deps.runAgent = async (a) => { d.agentCalls.push(a); return [work(), review()][d.agentCalls.length - 1]; };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.deepEqual(d.agentCalls.map((a) => a.session), ['implement', 'review']);
+    assert.ok(lines.some((l) => /^#1 gate · reused the passing gate from \d\d:\d\d$/.test(l)), lines.join('\n'));
+  });
+
+  test('a raised threshold stops the run on the saved answer and forgets it', async () => {
+    const d = withLogs({ agent: [ok(saved), work(), review()] });
+    await runItem(issue, 'implement', d.deps, 4201);
+    d.deps.cfg = { ...d.deps.cfg, confidenceThreshold: 95 };
+    d.agentCalls.length = 0;
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'parked');
+    assert.equal(d.agentCalls.length, 0);
+    assert.ok(!existsSync(d.file));
+  });
+
+  test('an unreadable file counts as none: the gate runs', async () => {
+    const d = withLogs({ agent: [gate(90), work(), review()] });
+    mkdirSync(join(d.file, '..'), { recursive: true });
+    writeFileSync(d.file, '{ not json');
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    assert.equal(d.agentCalls[0].session, 'gate');
+  });
+});
+
 // The stop reason must survive the base merge at the start of a run: that merge moves HEAD to a newer commit.
 describe('last stop after a base merge', () => {
   const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z', T3 = '2026-11-01T12:00:00Z';
@@ -2866,7 +2937,7 @@ describe('last stop after a base merge', () => {
     };
     assert.equal((await runItem(issue, 'implement', deps, 4201)).outcome, 'parked');
     calls.length = 0;
-    agent = [ok({ confidence: 90, questions: [] }), ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] })];
+    agent = [ok({ status: 'complete', summary: 's', detail: '' }), ok({ verdict: 'clean', findings: [] })]; // the issue is unchanged: the passing gate is reused
     checks = { ok: true, failed: null, output: '' };
     assert.equal((await runItem({ ...issue, comments: posted }, 'implement', deps, 4201)).outcome, 'done');
     const implement = calls.find((a) => a.logFile.endsWith('-implement.json')).prompt;
