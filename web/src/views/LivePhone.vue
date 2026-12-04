@@ -1,15 +1,19 @@
-<!-- prototype: livePhoneH (the state card and Running: the inbox and queue counts, and Waits for you, come with their data) -->
+<!-- prototype: livePhoneH (the queue count comes with its data) -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import StatusDot from '../components/base/StatusDot.vue';
+import InboxCard from '../components/inbox/InboxCard.vue';
+import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
 import WarningsPopover from '../components/shell/WarningsPopover.vue';
 import { useCockpitStore } from '../stores/cockpit';
+import { useInboxStore } from '../stores/inbox';
 
 const store = useCockpitStore();
 const runs = computed(() => store.runningOldestFirst);
+const inbox = useInboxStore();
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 
@@ -17,7 +21,7 @@ const warnOpen = ref(false);
 const head = computed(() => {
   if (store.connection === 'offline') return { text: 'Factory offline', tone: 'idle', sub: 'reconnecting…' } as const;
   if (store.halted) return { text: 'Halted', tone: 'fail', sub: `factory ${store.state?.phase}` } as const;
-  return { text: 'All fine', tone: 'run', sub: '' } as const;
+  return { text: 'All fine', tone: 'run', sub: inbox.count ? '' : 'nothing waits for you' } as const;
 });
 </script>
 
@@ -44,6 +48,14 @@ const head = computed(() => {
           running
         </div>
       </div>
+      <div data-count="waiting">
+        <div class="mono n wait">
+          {{ inbox.count }}
+        </div>
+        <div class="faint n-l">
+          wait for you
+        </div>
+      </div>
     </div>
     <div class="faint foot">
       <span>poll <span class="mono dim">{{ store.state?.poll ?? '—' }}</span></span>
@@ -66,7 +78,28 @@ const head = computed(() => {
     :warnings="warnings"
   />
   <section
-    class="running"
+    class="list"
+    aria-label="Waits for you"
+  >
+    <div class="sec-h">
+      <h2>Waits for you</h2>
+      <RouterLink
+        to="/inbox"
+        class="dim all"
+      >
+        all {{ inbox.count }}
+      </RouterLink>
+    </div>
+    <InboxCard
+      v-for="entry in inbox.items.slice(0, 2)"
+      :key="`${entry.kind}-${entry.item.number}`"
+      :entry="entry"
+      compact
+    />
+    <InboxEmpty v-if="!inbox.count" />
+  </section>
+  <section
+    class="list"
     aria-label="Running"
   >
     <div class="sec-h">
@@ -89,11 +122,12 @@ const head = computed(() => {
 .head-t.fail{color:var(--fail)}.head-t.idle{color:var(--text-2)}
 .head-sub{font-size:var(--t-sm);margin-top:-.4rem}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
-.n{font-size:2rem;font-weight:500;line-height:1}.n.run{color:var(--run)}
+.n{font-size:2rem;font-weight:500;line-height:1}.n.run{color:var(--run)}.n.wait{color:var(--wait)}
 .n-l{font-size:var(--t-xs);margin-top:.25rem}
 .foot{font-size:var(--t-xs);display:flex;gap:.5rem;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:.6rem}
 .linkbtn{background:none;border:0;padding:0;font:inherit;font-weight:600;cursor:pointer;color:var(--wait);text-decoration:none}
-.running{display:flex;flex-direction:column;gap:.6rem}
+.list{display:flex;flex-direction:column;gap:.6rem}
+.all{font-size:var(--t-sm)}
 .sec-h{display:flex;justify-content:space-between;align-items:baseline}
 .sec-h h2{margin:0;font-size:var(--t-lg)}
 </style>

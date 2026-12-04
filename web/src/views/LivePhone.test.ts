@@ -2,10 +2,13 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
+import { makeInbox, makeReady, makeStopped } from '../components/inbox/fixtures';
+import InboxCard from '../components/inbox/InboxCard.vue';
 import { makeRun, NOW } from '../components/live/fixtures';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
 import { createAppRouter } from '../router';
 import { useCockpitStore } from '../stores/cockpit';
+import { useInboxStore } from '../stores/inbox';
 import type { CockpitState } from '../types';
 import LivePhone from './LivePhone.vue';
 
@@ -62,4 +65,20 @@ test('the poll line and the warnings show in the state card', async () => {
 test('nothing running says Nothing to do.', async () => {
   const phone = await mountPhone();
   expect(phone.find('[aria-label="Running"]').text()).toContain('Nothing to do.');
+});
+
+test('the state card counts what waits, and Waits for you shows the first two as compact cards', async () => {
+  const phone = await mountPhone();
+  useInboxStore().inbox = makeInbox({ stopped: [makeStopped({ number: 1 }), makeStopped({ number: 2 })], ready: [makeReady(5)] });
+  await phone.vm.$nextTick();
+  expect(phone.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['3', 'wait for you']);
+  const waits = phone.find('[aria-label="Waits for you"]');
+  expect(waits.find('a[href="/inbox"]').text()).toBe('all 3');
+  expect(phone.findAllComponents(InboxCard).map((c) => [c.props('entry').item.number, c.props('compact')])).toEqual([[1, true], [2, true]]);
+});
+
+test('with nothing waiting, the state card says so and Waits for you says nothing waits', async () => {
+  const phone = await mountPhone();
+  expect(phone.find('[aria-label="Factory state"]').text()).toContain('nothing waits for you');
+  expect(phone.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
 });
