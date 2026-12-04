@@ -98,7 +98,7 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 - If the factory itself hits an error it cannot go on from, it first parks every running issue (`agent:needs-human` and a comment with the error), then stops their sessions and exits.
 
 ## Cockpit page
-A web page to watch runs live, act on what waits in the inbox, look at history and stats, and see and change settings. It is off by default.
+A web page to watch runs live, act on what waits in the inbox, look at history and stats, and see and change settings. It starts with the factory, on port 4711.
 
 1. Build the page once, and again after `web/` changes. Run this in the factory folder:
    ```sh
@@ -106,10 +106,11 @@ A web page to watch runs live, act on what waits in the inbox, look at history a
    npm --prefix web run build
    ```
    Without a build, the page only says to build it.
-2. Set `webPort` in `local.mjs`: a port, or `0` for any free port.
+2. To change the port, set `webPort` in `local.mjs`: a port, `0` for any free port, or `null` for no page.
    ```js
    export default { owner: 'your-github-login', ownerName: 'Alex', webPort: 7777 };
    ```
+   With one factory per target, the second one finds the port taken: it warns and takes a free port instead.
 3. Start the factory. After `factory started` it prints `cockpit: http://127.0.0.1:<port>/?t=<token>`. Open that link. The token is new at every start, so open the new link after a restart.
 
 **On a phone:** also set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link and the certificate's fingerprint. The certificate is self-signed, so the browser warns once: compare the fingerprint then. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).

@@ -197,6 +197,12 @@ test('a port already in use rejects with a plain message', async (t) => {
   );
 });
 
+test('a port already in use rejects with code EADDRINUSE, so the factory can take a free port instead', async (t) => {
+  const { web } = await serve(t);
+  const port = Number(new URL(web.url).port);
+  await assert.rejects(startWeb({ port, state: fresh, dist: tempDir('web-'), token }), { code: 'EADDRINUSE' });
+});
+
 test('close ends open streams and frees the port', async (t) => {
   const { web } = await serve(t);
   const port = Number(new URL(web.url).port);

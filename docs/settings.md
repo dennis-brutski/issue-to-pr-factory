@@ -7,7 +7,7 @@
 |---|---|---|
 | `maxParallel` | 2 | runs at a time |
 | `maxParallelChecks` | 1 | check runs at a time across those runs (the checks, held-out checks and `testFiles` on the base); the others wait, logged as `#n waits for a free check slot`. Its default is in `lib/settings.mjs` |
-| `webPort` | null | the port of the cockpit page on 127.0.0.1; null = no page, 0 = any free port. The terminal prints the link to open. Its default is in `lib/settings.mjs` |
+| `webPort` | 4711 | the port of the cockpit page on 127.0.0.1; null = no page, 0 = any free port. The terminal prints the link to open. When the port is taken, such as by the factory of another target, a warning, and the page takes a free port. Its default is in `lib/settings.mjs` |
 | `webHost` | null | where else the cockpit page may be opened: null = this machine only; `'lan'` = also in the home network, on the machine's one private address; or a private IPv4 address of this machine, such as `'192.168.1.20'`. Needs `webPort`. In the home network the page is HTTPS only, with a self-signed certificate kept in `~/.config/issue-to-pr-factory/cockpit/`: the terminal prints the link and the certificate's fingerprint, so compare that fingerprint once on the phone. A firewall must let the port in from the home network only, for example `sudo ufw allow from 192.168.0.0/16 to any port 7777 proto tcp`. Never set up port forwarding on the router for it. Its default is in `lib/settings.mjs` |
 | `confidenceThreshold` | 70 | the gate score an issue needs before it is built |
 | `maxTurns` | 150 | turns per agent session, unless `turns` sets one for its type |
