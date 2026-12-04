@@ -1,12 +1,13 @@
 // `npm run shots`: screenshots of the built page and of Claude Design's prototype, at the sizes and themes the owner
-// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events.
+// checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events
+// and fixed stats from a fake /api/stats; Live and Stats are shot, each beside the prototype's own screen.
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import type { CockpitState, Run } from '../src/types';
+import type { CockpitState, Run, Stats } from '../src/types';
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -14,6 +15,12 @@ const OUT = join(WEB, 'shots');
 const PROTOTYPE = pathToFileURL(resolve(WEB, '../docs/prototype/cockpit.html')).href;
 const SIZES = [[390, 844], [1440, 900], [2560, 1440], [3840, 2160]] as const;
 const THEMES = ['light', 'dark'] as const;
+// Each screen shot of the page and of the prototype, and what shows once the page has its data. Live keeps its old
+// file names; at 3200 px and up it waits for the last 30 days too, so the look check can compare them.
+const SCREENS = [
+  { path: '/', hash: '', suffix: '', ready: (width: number) => (width >= 3200 ? '[aria-label="Last 30 days"] .tile' : null) },
+  { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => '.tile' },
+] as const;
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -65,6 +72,43 @@ function stateAt(now: number): CockpitState {
   };
 }
 
+// `days` days of stats ending today, the same on every run: a quiet day every week, the rest varied by a fixed pattern.
+function statsFor(days: number, now: number): Stats {
+  const DAY = 86_400_000;
+  const list = Array.from({ length: days }, (_, i) => {
+    const day = new Date(now - (days - 1 - i) * DAY).toISOString().slice(0, 10);
+    const quiet = i % 7 === 3;
+    const k = (i * 7 + 3) % 5;
+    return { day, quiet, k };
+  });
+  const pullRequestsByDay = list.map(({ day, quiet, k }) => (quiet
+    ? { day, merged: 0, open: 0, draft: 0, closedUnmerged: 0 }
+    : { day, merged: 1 + (k % 3), open: k === 4 ? 1 : 0, draft: k === 1 ? 1 : 0, closedUnmerged: k === 2 ? 1 : 0 }));
+  const costByDay = list.map(({ day, quiet, k }) => ({ day, costUsd: quiet ? 0 : 1.2 + k * 1.15 }));
+  const sum = (f: (d: (typeof pullRequestsByDay)[number]) => number) => pullRequestsByDay.reduce((n, d) => n + f(d), 0);
+  const merged = sum((d) => d.merged);
+  const pullRequests = sum((d) => d.merged + d.open + d.draft + d.closedUnmerged);
+  const stopsByCause = [
+    { label: 'a check failed', count: Math.ceil(days / 5) }, { label: 'not clear enough', count: Math.ceil(days / 10) },
+    { label: 'needs a human', count: Math.ceil(days / 15) }, { label: 'over budget', count: Math.ceil(days / 30) },
+  ];
+  const weeks = Math.ceil(days / 7);
+  const timeByWeek = Array.from({ length: weeks }, (_, i) => {
+    const d = new Date(now - (weeks - 1 - i) * 7 * DAY);
+    const jan1 = Date.UTC(d.getUTCFullYear(), 0, 1);
+    const week = Math.ceil(((d.getTime() - jan1) / DAY + new Date(jan1).getUTCDay() + 1) / 7);
+    return { week: `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`, machineMs: (3 + (i % 3)) * 3_600_000, waitingMs: (1 + (i % 2)) * 2_700_000 };
+  });
+  return {
+    days,
+    totals: {
+      pullRequests, merged, stops: stopsByCause.reduce((n, s) => n + s.count, 0),
+      costUsd: Math.round(costByDay.reduce((n, d) => n + d.costUsd, 0) * 100) / 100, medianToPrMs: 38 * 60_000,
+    },
+    pullRequestsByDay, stopsByCause, costByDay, rework: { issues: pullRequests, reworked: Math.round(pullRequests / 4) }, timeByWeek,
+  };
+}
+
 // The built page, any other path its index (the router's history mode), and the live stream.
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -72,6 +116,12 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
     res.write(`event: state\ndata: ${JSON.stringify(stateAt(Date.now()))}\n\n`);
     return; // kept open, as the factory does
+  }
+  if (path === '/api/stats') {
+    const days = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('days'));
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(statsFor([7, 30, 90].includes(days) ? days : 30, Date.now())));
+    return;
   }
   const file = join(DIST, path);
   const found = file.startsWith(DIST) && existsSync(file) && statSync(file).isFile() ? file : join(DIST, 'index.html');
@@ -89,17 +139,21 @@ try {
     for (const theme of THEMES) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
       const page = await context.newPage();
-      await page.goto(base, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
-      // A build or connect error leaves #app empty: stop instead of saving a blank page.
-      await page.waitForFunction(() => (document.querySelector('#app')?.children.length ?? 0) > 0, null, { timeout: 10_000 });
-      await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: join(OUT, `page-${width}-${theme}.png`) });
-      await page.goto(PROTOTYPE, { waitUntil: 'load' });
-      await page.screenshot({ path: join(OUT, `prototype-${width}-${theme}.png`) });
+      for (const screen of SCREENS) {
+        await page.goto(base + screen.path, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
+        // A build or connect error leaves #app empty: stop instead of saving a blank page.
+        await page.waitForFunction(() => (document.querySelector('#app')?.children.length ?? 0) > 0, null, { timeout: 10_000 });
+        const ready = screen.ready(width);
+        if (ready) await page.waitForSelector(ready, { timeout: 10_000 });
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({ path: join(OUT, `page${screen.suffix}-${width}-${theme}.png`) });
+        await page.goto(PROTOTYPE + screen.hash, { waitUntil: 'load' });
+        await page.screenshot({ path: join(OUT, `prototype${screen.suffix}-${width}-${theme}.png`) });
+      }
       await context.close();
     }
   }
-  console.log(`${SIZES.length * THEMES.length * 2} screenshots in web/shots/`);
+  console.log(`${SIZES.length * THEMES.length * SCREENS.length * 2} screenshots in web/shots/`);
 } finally {
   await browser.close();
   server.close();
