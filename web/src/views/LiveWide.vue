@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
+import LoadingCard from '../components/base/LoadingCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
@@ -68,6 +69,9 @@ onUnmounted(stop);
             :run="run"
           />
         </div>
+        <LoadingCard v-else-if="!store.state">
+          Connecting to the factory…
+        </LoadingCard>
         <LiveEmpty v-else />
       </section>
       <section
@@ -103,12 +107,13 @@ onUnmounted(stop);
       <div class="sec-h">
         <h2>Waits for you</h2>
         <span
-          v-if="!inbox.unread"
+          v-if="inbox.inbox"
           class="badge"
         >{{ inbox.count }}</span>
       </div>
+      <LoadingCard v-if="inbox.loading" />
       <InboxError
-        v-if="inbox.unread"
+        v-else-if="inbox.unread"
         :error="inbox.error ?? ''"
       />
       <div
