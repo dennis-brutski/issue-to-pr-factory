@@ -8,6 +8,7 @@ import { config } from '../../config.mjs';
 import { execFileSync } from 'node:child_process';
 import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
+import { gate, settled, implement } from './steps.mjs';
 
 const ok = (summary) => ({ status: 'complete', summary, detail: '' });
 const schema = { type: 'object' };
@@ -207,5 +208,67 @@ test('until still waits a short settle time after the factory exited, for a cond
     await w.start().exited;
     const ready = Date.now() + 300; // like an agent the exited factory killed, which dies a moment later
     await w.until(() => Date.now() > ready, 1000, 'a condition just after the exit');
+  } finally { w.close(); }
+});
+
+test('until fails within seconds, quoting the park line, when the run parks and the condition stays false', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(5, ['What exactly?'])]);
+    const t0 = Date.now();
+    w.start();
+    await assert.rejects(w.until(() => false, 1000, 'never'), { message: /^never: the run parked: .*#1 .*parked: .*\n--- factory output ---\n/ });
+    assert.ok(Date.now() - t0 < 60_000, `took ${Date.now() - t0} ms`);
+  } finally { w.close(); }
+});
+
+test('until still resolves when the condition is the park itself', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(5, ['What exactly?'])]);
+    w.start();
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
+    assert.ok(w.item(n).comments.some((c) => c.body.includes('What exactly?')), 'the comment that follows the park line has landed');
+  } finally { w.close(); }
+});
+
+test('agent text in a done line that quotes "parked: " does not stop until', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const review = { session: 'review', output: { verdict: 'clean', findings: [] }, testConcerns: ['test/a.test.js: a test that was parked: here'] };
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), review]);
+    const f = w.start();
+    let seenAt = 0; // the done line lands during this until, and the condition holds well after the settle time
+    const later = () => { if (!seenAt && / was parked: /.test(f.output())) seenAt = Date.now(); return seenAt > 0 && Date.now() - seenAt > 3000; };
+    await w.until(later, 20000, 'a while after the done line');
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('a park from before the call does not stop a later until', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(5, ['What exactly?'])]);
+    const f = w.start();
+    await w.until(() => / parked: /.test(f.output()), 20000, 'the park line');
+    const ready = Date.now() + 3000; // longer than the settle time after a park
+    await w.until(() => Date.now() > ready, 1000, 'a condition after the park');
+  } finally { w.close(); }
+});
+
+test('a park line printed after a wait for its label returned does not stop a later until', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(5, ['What exactly?'])]);
+    w.start();
+    // The factory labels before it prints the park line: the next until may start before that line lands.
+    await w.until(() => w.item(n).labels.includes('agent:needs-human'), 20000, 'the park label');
+    const ready = Date.now() + 3000; // longer than the settle time after a park
+    await w.until(() => Date.now() > ready, 1000, 'a condition after the park');
   } finally { w.close(); }
 });
