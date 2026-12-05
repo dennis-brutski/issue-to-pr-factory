@@ -315,6 +315,25 @@ test('--local marks the settings as a local run; without it they are not', async
   assert.equal((await loadSettings('one', { factoryRoot: r })).localRun, undefined);
 });
 
+test("--local: the local block's model and no budget win over local.web.json", async () => {
+  const r = root({ one: target({ local: { baseUrl: 'http://h', model: 'qwen' } }) });
+  writeFileSync(join(r, 'local.web.json'), JSON.stringify({ model: 'opus', gateModel: 'opus', simpleModel: 'haiku', maxBudgetUsd: 5 }));
+  const cfg = await loadSettings('one', { factoryRoot: r, local: true });
+  assert.deepEqual([cfg.model, cfg.gateModel, cfg.simpleModel, cfg.maxBudgetUsd], ['qwen', 'qwen', 'qwen', null]);
+});
+test("--local: the page's other settings still apply", async () => {
+  const r = root({ one: target({ pollSec: 120, local: { baseUrl: 'http://h', model: 'qwen' } }) });
+  writeFileSync(join(r, 'local.web.json'), JSON.stringify({ pollSec: 30, maxParallel: 4, model: 'opus' }));
+  const cfg = await loadSettings('one', { factoryRoot: r, local: true });
+  assert.deepEqual([cfg.pollSec, cfg.maxParallel], [30, 4]);
+});
+test('without --local the page still sets the model and budget', async () => {
+  const r = root({ one: target({ local: { baseUrl: 'http://h', model: 'qwen' } }) });
+  writeFileSync(join(r, 'local.web.json'), JSON.stringify({ model: 'opus', maxBudgetUsd: 5 }));
+  const cfg = await loadSettings('one', { factoryRoot: r });
+  assert.deepEqual([cfg.model, cfg.maxBudgetUsd], ['opus', 5]);
+});
+
 test('targetNames lists targets/*.mjs by name, in name order', () => {
   const dir = join(tempDir('factory-names-'), 'targets');
   mkdirSync(dir);
