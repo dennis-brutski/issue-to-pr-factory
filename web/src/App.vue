@@ -1,7 +1,7 @@
 <!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
 import BasePill from './components/base/BasePill.vue';
@@ -19,7 +19,6 @@ import LoggedOut from './views/LoggedOut.vue';
 
 const store = useCockpitStore();
 const layout = useLayout();
-const route = useRoute();
 const router = useRouter();
 useTheme();
 const inbox = useInboxStore();
@@ -38,8 +37,6 @@ watchEffect(() => {
 
 const offline = computed(() => store.connection === 'offline');
 const settings = computed(() => hasSettings(router));
-// Wide, Live shows every running run itself, so the rail leaves them out there.
-const railWide = computed(() => layout.value === 'wide' && route.name === 'live');
 
 let close: (() => void) | undefined;
 onMounted(() => {
@@ -97,7 +94,7 @@ onUnmounted(() => close?.());
     <StatusBar />
     <AppBanner />
     <div class="body">
-      <RunRail :wide="railWide" />
+      <RunRail />
       <main
         id="main"
         class="main"
