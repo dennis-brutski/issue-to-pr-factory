@@ -231,7 +231,7 @@ const weeks = computed(() => {
 .ch h2{margin:0;font-size:var(--t-sm);font-weight:600}
 .n{font-weight:400}
 .pc{font-size:var(--t-2xl);font-weight:500}
-.note{font-size:var(--t-sm)}
+.note{font-size:var(--t-sm);margin-left:.4rem}
 .xs{font-size:var(--t-xs)}
 .c{text-align:right}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
