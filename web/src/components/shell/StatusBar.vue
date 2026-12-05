@@ -15,6 +15,11 @@ const router = useRouter();
 const phase = computed(() => store.state?.phase);
 // The poll line starts with the loop's own count ("2 running" or "0 eligible"), which the bar already shows.
 const pollRest = computed(() => (store.state?.poll ?? '').replace(/^(?:\d+ running|0 eligible)(?: · |$)/, ''));
+// A usage-limit wait ("usage limit until 14:30") comes first after the count; it gets its own colour.
+const pollParts = computed(() => {
+  const m = pollRest.value.match(/^(usage limit until [^·]*?)(?: · (.*))?$/);
+  return m ? { wait: m[1], rest: m[2] ?? '' } : { wait: '', rest: pollRest.value };
+});
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 // Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
@@ -46,7 +51,10 @@ const settings = computed(() => hasSettings(router));
     <span
       v-if="pollRest"
       class="sb-i"
-    >{{ pollRest }}</span>
+    ><span><span
+      v-if="pollParts.wait"
+      class="sb-wait"
+    >{{ pollParts.wait }}</span>{{ pollParts.wait && pollParts.rest ? ' · ' : '' }}{{ pollParts.rest }}</span></span>
     <span
       v-if="warnings.length"
       class="anchor"
@@ -81,6 +89,7 @@ const settings = computed(() => hasSettings(router));
 .sb-i{display:inline-flex;align-items:center;gap:.4rem;color:var(--text-2)}
 .sb-i.run{color:var(--run)}
 .sb-i.strong{font-weight:600}
+.sb-wait{color:var(--wait);font-weight:600}
 .sb-repo{font-family:var(--f-mono);font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:.5rem}
 .fac{color:var(--run)}
 .sb-btn{display:inline-flex;align-items:center;gap:.4rem;background:transparent;border:1px solid transparent;border-radius:var(--r-sm);padding:.15rem .45rem;color:var(--text-2);cursor:pointer;text-decoration:none}
