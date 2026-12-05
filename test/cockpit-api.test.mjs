@@ -9,7 +9,7 @@ import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { readSettings } from '../lib/settings.mjs';
 import { dirname, join } from 'node:path';
-import { logPath } from '../lib/sessions.mjs';
+import { logPath, readLog } from '../lib/sessions.mjs';
 import { pullRequest, rework } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
@@ -481,11 +481,24 @@ function historySetup({ fail = null, gone = new Map() } = {}) {
     issueTitle: async (_, n) => { read('title', n); return titles.get(n) ?? null; },
     repoName: async () => { reads.push('repo'); if (fail) throw new Error(fail); return cfg.repo; },
   };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
+  /** @type {string[]} */
+  const logReads = [];
+  const readLogFile = (file) => { logReads.push(file); return readLog(file); };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, readLogFile }));
   const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
   const one = async (n, q = '') => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams(q) }));
-  return { list, one, calls, titleReads, reads, min, pr, later: (ms) => { time += ms; } };
+  return { list, one, calls, titleReads, reads, logReads, min, pr, later: (ms) => { time += ms; } };
 }
+
+test('two history list requests of the same unchanged logs read each log file once', async () => {
+  const { list, logReads } = historySetup();
+  const first = (await list()).body.runs;
+  const read = logReads.length;
+  assert.ok(read > 0);
+  assert.deepEqual(new Set(logReads).size, read);
+  assert.deepEqual((await list()).body.runs, first);
+  assert.equal(logReads.length, read);
+});
 
 test("the history routes give each run its issue's title, null for an issue gh does not list", async () => {
   const { list, one } = historySetup();
