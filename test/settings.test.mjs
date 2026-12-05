@@ -203,6 +203,19 @@ describe('local.web.json: the settings changed on the cockpit page', () => {
     page(r, { sessionIdleMin: 10 });
     await assert.rejects(loadSettings('one', { factoryRoot: r }), /sessionIdleMin \(10\) must be above commandMaxMin \(20\)/);
   });
+  test('a sessionIdleMin too low on the page is refused naming local.web.json', async () => {
+    const r = root({ one: target() });
+    page(r, { sessionIdleMin: 10 });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /Raise sessionIdleMin in local\.web\.json$/);
+  });
+  test('a sessionIdleMin too low in the target file is refused naming the target file', async () => {
+    const r = root({ one: target({ sessionIdleMin: 10 }) });
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /Raise sessionIdleMin in targets\/one\.mjs$/);
+  });
+  test('a sessionIdleMin too low in local.mjs is refused naming local.mjs', async () => {
+    const r = root({ one: target() }, "export default { owner: 'alex', sessionIdleMin: 10 };\n");
+    await assert.rejects(loadSettings('one', { factoryRoot: r }), /Raise sessionIdleMin in local\.mjs$/);
+  });
 });
 
 describe('EDITABLE', () => {
@@ -212,7 +225,7 @@ describe('EDITABLE', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(EDITABLE).map(([k, e]) => [k, e.applies])), {
       pollSec: 'now', maxParallel: 'now', maxParallelChecks: 'restart', model: 'next session', gateModel: 'next session',
       simpleModel: 'next session', turns: 'next session', sessionIdleMin: 'now', sessionTimeoutMin: 'now', checkTimeoutMin: 'now',
-      maxBudgetUsd: 'next run', confidenceThreshold: 'next run',
+      maxBudgetUsd: 'next session', confidenceThreshold: 'next session',
     });
   });
   test('each check takes the shared default and refuses the wrong type', () => {
@@ -253,6 +266,13 @@ describe('checkSettings', () => {
     assert.throws(() => checkSettings({ ...ok, maxParallelChecks: undefined }), /maxParallelChecks must be a whole number of at least 1, not undefined/);
     assert.throws(() => checkSettings({ ...ok, sessionIdleMin: 20 }),
       /^Error: sessionIdleMin \(20\) must be above commandMaxMin \(20\): a command that runs prints no new step, so the session would be stopped as stuck\. Raise sessionIdleMin in targets\/one\.mjs$/);
+  });
+  test('names the file sessionIdleMin came from', () => {
+    const files = { page: 'local.web.json', local: 'local.mjs', config: 'config.mjs', target: 'targets/one.mjs' };
+    for (const [source, file] of Object.entries(files)) {
+      assert.throws(() => checkSettings({ ...ok, sessionIdleMin: 20 }, { sessionIdleMin: /** @type {any} */ (source) }),
+        new RegExp(`Raise sessionIdleMin in ${file.replaceAll('.', '\\.')}$`), source);
+    }
   });
 });
 

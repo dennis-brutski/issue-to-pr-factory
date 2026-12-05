@@ -432,6 +432,44 @@ test('without webPort an old cockpit page build is no warning', async () => {
   } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
 });
 
+/** A web/ folder in `dir` whose dist/index.html is newer than all its files but `newer`, a path under web/ written after it. */
+function webWithNewer(dir, newer) {
+  const web = join(dir, 'web');
+  for (const rel of ['index.html', 'src/parts/a.tsx', 'public/icon.svg', 'vite.config.ts', 'package.json', 'dist/index.html']) {
+    mkdirSync(join(web, rel, '..'), { recursive: true });
+    writeFileSync(join(web, rel), 'x\n');
+    const t = new Date(Date.now() - (rel.startsWith('dist/') ? 1_800_000 : 3_600_000));
+    utimesSync(join(web, rel), t, t);
+  }
+  mkdirSync(join(web, newer, '..'), { recursive: true });
+  writeFileSync(join(web, newer), 'x\n');
+  return web;
+}
+
+test('a test file under web/src newer than the cockpit page build is no warning', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  process.env.FACTORY_WEB_DIR = webWithNewer(w.dir, 'src/parts/a.test.ts');
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    assert.doesNotMatch(f.output(), STALE);
+    f.signal('SIGINT'); await f.exited;
+  } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
+});
+
+test('a file in web/public, web/vite.config.ts or web/package.json newer than the cockpit page build is a warning', async () => {
+  for (const newer of ['public/icon.svg', 'vite.config.ts', 'package.json']) {
+    const w = await world({ settings: { webPort: 0 } });
+    process.env.FACTORY_WEB_DIR = webWithNewer(w.dir, newer);
+    try {
+      const f = w.start();
+      await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+      assert.match(f.output(), STALE, newer);
+      f.signal('SIGINT'); await f.exited;
+    } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
+  }
+});
+
 const aliveProcess = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 test('POST /api/factory/stop once lets the running session finish, starts no other run, and the factory exits, as Ctrl-C does', async () => {

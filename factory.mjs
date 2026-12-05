@@ -36,11 +36,18 @@ const webDir = process.env.FACTORY_WEB_DIR || join(factoryRoot, 'web');
 
 // When a file was last changed, or null when it is missing.
 const changedAt = (file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
-// The newest change among the page's source files: everything under src/, and index.html.
+// Every file under web/<dir>, or none when it is missing.
+const filesUnder = (dir) => {
+  const at = join(webDir, dir);
+  return statSync(at, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(at, { recursive: true, encoding: 'utf8' }).map((f) => join(at, f)) : [];
+};
+// The newest change among what the page build reads: src/ but its *.test.ts files, public/, index.html, vite.config.ts and package.json.
 const sourceChangedAt = () => {
-  const src = join(webDir, 'src');
-  const names = statSync(src, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(src, { recursive: true, encoding: 'utf8' }) : [];
-  const files = [join(webDir, 'index.html'), ...names.map((f) => join(src, f))];
+  const files = [
+    ...['index.html', 'vite.config.ts', 'package.json'].map((f) => join(webDir, f)),
+    ...filesUnder('src').filter((f) => !f.endsWith('.test.ts')),
+    ...filesUnder('public'),
+  ];
   return Math.max(0, ...files.map((f) => statSync(f, { throwIfNoEntry: false })).filter((s) => s?.isFile()).map((s) => s.mtimeMs));
 };
 /** @type {Config} */
