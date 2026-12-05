@@ -2,12 +2,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedOnPull, mergedByAutoMerge, reasons, usageLimitWait, ELSEWHERE, gateQuestions, checksFixed, ciFailed, approveSetup } from '../lib/comments.mjs';
-import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf } from '../lib/thread.mjs';
+import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf, isDraftStop, isBeforeSetupStop, blockersOf, filesOf } from '../lib/thread.mjs';
 import { outcomeOf } from '../lib/history.mjs';
 import { inbox } from '../lib/inbox.mjs';
 import { config } from '../config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
+import { list } from '../lib/text.mjs';
 import { interpret } from '../lib/agent.mjs';
 import { classify } from '../lib/eligibility.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
@@ -415,5 +416,68 @@ describe('what a stop names for the owner to answer', () => {
     assert.equal(shaOf(stopped('implement', 'approve it', LABEL)), null);
     assert.equal(shaOf(`please ${approveSetup(SHA)}`), null);
     assert.equal(shaOf(approveSetup(SHA.slice(0, 7))), null);
+  });
+});
+
+describe('what kind of stop it is, written by lib/comments.mjs and read back here', () => {
+  const URL = 'https://github.com/me/web/pull/12';
+  const beforeSetup = async (files) => {
+    const ws = fakeWorkspace({ headInfo: async () => ({ sha: 'c'.repeat(40) }),
+      againstBase: async () => fakeView({ changes: async () => files.map((path) => ({ status: 'M', path })) }) });
+    const { park } = await verifyBranch(ws, { ...config, ...scorePad }, '/f/worktrees/issue-1', { before: 'setup', approvals: [] });
+    return stopped('implement', park, LABEL);
+  };
+
+  test('every draft stop is a draft, whichever stage pushed it', () => {
+    for (const stop of [stopped('implement', reasons.draft(URL, list(['package.json'])), LABEL),
+      stopped('review', reasons.reworkDraft(list(['package.json'])), LABEL),
+      stopped('merge', reasons.mergeDraft(list(['package.json'])), LABEL)]) {
+      assert.equal(isDraftStop(stop), true, stop);
+      assert.equal(isBeforeSetupStop(stop), false, stop);
+    }
+  });
+
+  test('a stop before setup is before setup, not a draft', async () => {
+    const stop = await beforeSetup(['package.json']);
+    assert.equal(isBeforeSetupStop(stop), true);
+    assert.equal(isDraftStop(stop), false);
+  });
+
+  test('another stop is neither, even when its output quotes their words', () => {
+    const stop = stopped('implement', reasons.checkFailed('npm test', 'changes files you should check; did not run setup with network'), LABEL);
+    assert.equal(isDraftStop(stop), false);
+    assert.equal(isBeforeSetupStop(stop), false);
+    assert.equal(isDraftStop(''), false);
+  });
+
+  test('filesOf lists the files a stop before setup names', async () => {
+    assert.deepEqual(filesOf(await beforeSetup(['package.json', 'src/app.js'])), ['protected file changed: package.json']);
+  });
+
+  test('filesOf lists the files a draft stop names', () => {
+    assert.deepEqual(filesOf(stopped('implement', reasons.draft(URL, list(['package.json', 'biome.json'])), LABEL)), ['package.json', 'biome.json']);
+  });
+
+  test('blockersOf reads what blocked a not-clear stop besides its confidence', () => {
+    const { text, coded } = gateQuestions([{ question: 'Which page?', options: ['home', 'about'], recommended: 0 }, 'Why?']);
+    const stop = stopped('gate', reasons.notClear(85, 70, text, list(['A\n  more', 'B']), list(['M']),
+      { clarity: 1, size: 3, checkable: 1 }, coded, list(['C: d'])), LABEL);
+    assert.deepEqual(blockersOf(stop), { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['clarity', 'checkable'], questions: 2 });
+  });
+
+  test('blockersOf: an older not-clear stop without scores or lists has empty blockers', () => {
+    const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions([]).text), LABEL);
+    assert.deepEqual(blockersOf(stop), { contradictions: [], wrongClaims: [], low: [], questions: 0 });
+  });
+
+  test('blockersOf is null for another stop, even when its output quotes the sections', () => {
+    const stop = stopped('implement', reasons.checkFailed('npm test', 'Contradictions:\n\n- A\n\nQuestions:\n\n- q'), LABEL);
+    assert.equal(blockersOf(stop), null);
+    assert.equal(blockersOf(''), null);
+  });
+
+  test('scoresOf reads a not-clear stop with its three scores too', () => {
+    const stop = stopped('gate', reasons.notClear(85, 70, '- q', '', '', { clarity: 2, size: 3, checkable: 1 }), LABEL);
+    assert.deepEqual(scoresOf(stop), { confidence: 85, needs: 70 });
   });
 });
