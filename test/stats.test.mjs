@@ -12,9 +12,6 @@ import { readSessions } from '../lib/sessions.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 describe('counts and stop reasons', () => {
-  const cfg = { repo: 'dennis-brutski/demo', owner: 'dennis-brutski', states: { needsHuman: 'agent:needs-human' } };
-  const pr = (ref, state, extra = {}) => ({ number: 1, ref, repo: 'dennis-brutski/demo', state, merged: state === 'merged', at: '2026-11-10T10:00:00Z', ...extra });
-
   // One real reason per label, as lib/stages.mjs and lib/loop.mjs write them.
   const stopped = (reason, stage = 'implement') => `🏭 **Factory stopped (${stage}).**\n\n${reason}\n\nRemove the \`agent:needs-human\` label to try again.`;
   const notStarted = (reason) => `🏭 **Factory did not start.**\n\nThe ${reason}. Check it, then remove the \`agent:needs-human\` label to approve it again.`;
@@ -48,8 +45,6 @@ describe('counts and stop reasons', () => {
     const reason = 'Something entirely new happened here, and it is described in a long sentence.';
     assert.equal(stopLabel(stopped(reason)), `other: ${reason.slice(0, 60)}`);
   });
-
-  const c = (body, extra = {}) => ({ author: 'dennis-brutski', body, at: '2026-11-10T10:00:00Z', ...extra });
 
   test('formatPullRequests prints the counts after the section name', () => {
     assert.equal(formatPullRequests({ opened: 3, merged: 1, closedUnmerged: 1, open: 1 }), 'pull requests   3 opened · 1 merged · 1 closed unmerged · 1 open');
