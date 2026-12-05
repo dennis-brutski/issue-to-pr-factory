@@ -563,6 +563,38 @@ test('a GET with the ETag it was given gets 304 and no body', async (t) => {
   assert.equal(again.etag, etag);
 });
 
+test('a GET whose If-None-Match lists the ETag among others gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  const again = await raw304(web.url, '/api/list', `"x", ${etag}`);
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match holds the weak form of the ETag gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  const again = await raw304(web.url, '/api/list', `W/${etag}`);
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match is * gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const again = await raw304(web.url, '/api/list', '*');
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match holds only other ETags gets 200', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const again = await raw304(web.url, '/api/list', '"x", W/"y"');
+  assert.equal(again.status, 200);
+  assert.deepEqual(JSON.parse(again.body), [1]);
+});
+
 test('a GET whose answer changed gets 200 and a new ETag, even with the old one', async (t) => {
   let body = [1];
   const { web } = await serveRoutes(t, { 'GET /api/list': () => ({ status: 200, body }) });
