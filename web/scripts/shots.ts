@@ -141,8 +141,15 @@ function inboxAt(now: number): Inbox {
   return {
     stopped: [
       stopped(401, 'Support three players', {
-        label: 'not clear enough', at: ago(5 * 3600), confidence: 55, needs: 70,
-        stop: '🏭 **Factory stopped (gate).** The issue is not clear enough.\n\nDoes the third player get their own column, or do rounds rotate the dealer across three? And what happens to games saved with two players?',
+        // Confidence passed, so the card names what blocked it: a contradiction and a checkable score of 1.
+        label: 'not clear enough', at: ago(5 * 3600), stage: 'gate', confidence: 85, needs: 70,
+        blockers: { contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'], questions: 2 },
+        stop: '🏭 **Factory stopped (gate).**\n\n'
+          + 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).\n\n'
+          + 'Contradictions:\n\n- The title says three players, the body says "up to four".\n\n'
+          + 'Questions:\n\n- Does the third player get their own column, or do rounds rotate the dealer across three?\n'
+          + '- What happens to games saved with two players?\n\n'
+          + 'Answer in a comment, then remove the label.',
       }),
       stopped(398, 'Keep scores after reload', {
         label: 'a check failed', at: ago(3 * 3600), reworks: 2,

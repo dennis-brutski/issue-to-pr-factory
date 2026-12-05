@@ -54,8 +54,8 @@ const questions = computed(() => stop.value?.blockers?.questions ?? 0);
 const shown = computed(() => {
   if (!blocked.value) return detail.value;
   const b = stop.value?.blockers;
-  const more = (stop.value?.stop ?? '').trim().split(/\n\s*\n/).slice(1).join('\n\n');
-  return { detail: b?.contradictions[0] ?? b?.wrongClaims[0] ?? '', more: more || null };
+  // A not-clear stop always has its Questions paragraph too, so detailOf's `more` is the whole stop after its heading.
+  return { detail: b?.contradictions[0] ?? b?.wrongClaims[0] ?? '', more: detail.value.more };
 });
 const open = computed(() => store.answering.includes(n.value));
 const progress = ref({ sha: '', read: 0, total: 0 });
