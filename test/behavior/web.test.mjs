@@ -48,7 +48,7 @@ test('with webPort set, the terminal prints a link to the cockpit, which streams
     const hello = await fetch(link, { redirect: 'manual' });
     assert.equal(hello.status, 302);
     const cookie = hello.headers.get('set-cookie')?.split(';')[0];
-    assert.match(cookie ?? '', /^cockpit=/);
+    assert.equal(cookie, `cockpit-${new URL(link).port}=${token}`);
     const stream = await fetch(new URL('/api/events', link), { headers: { cookie: /** @type {string} */ (cookie) } });
     assert.equal(stream.status, 200);
     /** @type {string[]} */
