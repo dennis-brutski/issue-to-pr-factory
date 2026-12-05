@@ -70,6 +70,13 @@ describe('phase and warnings', () => {
     assert.equal(c.state().poll, '0 eligible · usage limit until 2026-12-08 09:00 · plan week 100%');
   });
 
+  test('the same usage-limit wait line again changes nothing', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['2 running · plan 5h 100%', at], ['usage limit reached; waiting until 2026-12-05 06:30', at]]);
+    assert.equal(c.feed('usage limit reached; waiting until 2026-12-05 06:30', at + 1), false);
+    assert.equal(c.state().poll, '2 running · usage limit until 06:30 · plan 5h 100%');
+  });
+
   test('a later usage-limit wait line replaces the earlier wait', () => {
     const at = new Date(2026, 11, 5, 2, 53).getTime();
     const c = fresh([['1 running · usage limit until 06:30 · plan 5h 100%', at]]);
