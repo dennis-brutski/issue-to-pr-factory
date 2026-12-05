@@ -109,9 +109,15 @@ function approveCommit() {
     >
       <div class="ic-b">
         <div class="ic-h">
-          <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip v-if="entry.item.stage">
+          <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip
+            v-if="entry.item.stage"
+            title="The stage the run stopped in"
+          >
             {{ entry.item.stage }}
-          </BaseChip><span class="grow" /><BasePill tone="draft">
+          </BaseChip><span class="grow" /><BasePill
+            tone="draft"
+            title="Protected files changed: setup waits for you to read and approve them"
+          >
             <AppIcon name="lock" />setup approval
           </BasePill><span
             v-if="when"
@@ -135,21 +141,27 @@ function approveCommit() {
   >
     <div class="ic-b">
       <div class="ic-h">
-        <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip v-if="stop?.stage">
+        <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip
+          v-if="stop?.stage"
+          title="The stage the run stopped in"
+        >
           {{ stop.stage }}
         </BaseChip><span class="grow" /><BasePill
           v-if="entry.kind === 'stopped'"
           tone="wait"
+          title="The run stopped and waits for you"
         >
           ⏸ stopped
         </BasePill><BasePill
           v-else-if="entry.kind === 'ready'"
           tone="run"
+          title="Nobody has picked a stage yet: choose Implement or Explore"
         >
           ○ ready to approve
         </BasePill><BasePill
           v-else
           tone="draft"
+          title="Protected files changed: setup waits for you to read and approve them"
         >
           <AppIcon name="lock" />setup approval
         </BasePill><span
@@ -212,9 +224,15 @@ function approveCommit() {
           v-if="entry.item.priority || entry.item.effort"
           class="chips"
         >
-          <BaseChip v-if="entry.item.priority">
+          <BaseChip
+            v-if="entry.item.priority"
+            :title="`Priority: ${entry.item.priority}`"
+          >
             {{ entry.item.priority }}
-          </BaseChip><BaseChip v-if="entry.item.effort">
+          </BaseChip><BaseChip
+            v-if="entry.item.effort"
+            :title="`Effort: ${entry.item.effort}`"
+          >
             {{ entry.item.effort }}
           </BaseChip>
         </div>
@@ -242,12 +260,14 @@ function approveCommit() {
         <BaseButton
           variant="primary"
           data-answer
+          title="Write an answer on the issue, then run the stage again"
           @click="answer"
         >
           <AppIcon name="answer" />Answer and retry
         </BaseButton>
         <BaseButton
           data-retry
+          title="Run the stopped stage again"
           :disabled="busy"
           @click="retryNow"
         >
@@ -258,6 +278,7 @@ function approveCommit() {
         <BaseButton
           variant="primary"
           data-retry
+          title="Run the stopped stage again"
           :disabled="busy"
           @click="retryNow"
         >
@@ -265,6 +286,7 @@ function approveCommit() {
         </BaseButton>
         <BaseButton
           data-answer
+          title="Write an answer on the issue, then run the stage again"
           @click="answer"
         >
           <AppIcon name="answer" />Answer and retry
@@ -277,6 +299,7 @@ function approveCommit() {
         :href="entry.item.url"
         target="_blank"
         rel="noopener"
+        title="Open the issue on GitHub in a new tab"
       >Open on GitHub<AppIcon name="open" /></a>
     </div>
     <div
@@ -286,6 +309,7 @@ function approveCommit() {
       <BaseButton
         variant="primary"
         data-implement
+        title="Label agent:implement: the factory writes a pull request"
         :disabled="busy"
         @click="approve('implement')"
       >
@@ -293,6 +317,7 @@ function approveCommit() {
       </BaseButton>
       <BaseButton
         data-explore
+        title="Label agent:explore: an agent investigates and reports, no code change"
         :disabled="busy"
         @click="approve('explore')"
       >
@@ -305,6 +330,7 @@ function approveCommit() {
         :href="entry.item.url"
         target="_blank"
         rel="noopener"
+        title="Open the issue on GitHub in a new tab"
       >Open on GitHub<AppIcon name="open" /></a>
     </div>
     <div
@@ -314,6 +340,7 @@ function approveCommit() {
       <BaseButton
         variant="primary"
         data-approve
+        title="Let setup run for this commit"
         :disabled="!allRead || busy"
         @click="approveCommit"
       >

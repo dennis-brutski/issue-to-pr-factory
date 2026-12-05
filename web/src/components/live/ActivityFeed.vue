@@ -6,7 +6,7 @@ import BaseChip from '../base/BaseChip.vue';
 import type { IconName } from '../base/icons';
 import { useNow } from '../../composables/useNow';
 import { type Tool, toolOf } from '../../model/activity';
-import { clock, duration } from '../../model/format';
+import { clock, duration, sessionTitle } from '../../model/format';
 import type { Activity } from '../../types';
 
 const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean }>(), { limit: 0, running: false });
@@ -65,7 +65,10 @@ onMounted(toBottom);
           name="check"
         />
       </span>
-      <span><BaseChip :kind="r.a.session === 'factory' ? 'factory' : 'default'">{{ r.a.session }}</BaseChip></span>
+      <span><BaseChip
+        :kind="r.a.session === 'factory' ? 'factory' : 'default'"
+        :title="sessionTitle(r.a.session)"
+      >{{ r.a.session }}</BaseChip></span>
       <span class="fr-tool"><AppIcon :name="ICON[r.tool]" /></span>
       <span class="fr-name">{{ NAME[r.tool] }}</span>
       <span

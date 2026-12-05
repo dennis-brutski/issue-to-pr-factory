@@ -12,6 +12,7 @@ defineProps<{ stats: Stats }>();
     <BaseCard
       as="div"
       class="tile"
+      title="Pull requests the factory opened in this period"
     >
       <div class="lbl">
         pull requests
@@ -23,6 +24,7 @@ defineProps<{ stats: Stats }>();
     <BaseCard
       as="div"
       class="tile"
+      title="Of those, how many are merged"
     >
       <div class="lbl">
         merged
@@ -34,6 +36,7 @@ defineProps<{ stats: Stats }>();
     <BaseCard
       as="div"
       class="tile"
+      title="Times a run stopped and waited for you"
     >
       <div class="lbl">
         stops
@@ -45,6 +48,7 @@ defineProps<{ stats: Stats }>();
     <BaseCard
       as="div"
       class="tile"
+      title="What the runs cost in this period, estimated"
     >
       <div class="lbl">
         cost
@@ -56,6 +60,7 @@ defineProps<{ stats: Stats }>();
     <BaseCard
       as="div"
       class="tile"
+      title="From the start of a run to its pull request: half took longer, half less"
     >
       <div class="lbl">
         median time to PR

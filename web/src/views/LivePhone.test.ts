@@ -134,3 +134,8 @@ test('while connecting, Live says so in place of its sections, not Nothing to do
   expect(running.find('[role=status]').exists()).toBe(false);
   expect(running.text()).toContain('Nothing to do.');
 });
+
+test('the warnings button says what it does on hover', async () => {
+  const phone = await mountPhone({ warnings: ['disk almost full'] });
+  expect(phone.find('[data-warnings]').attributes('title')).toBe('Show or hide the warnings');
+});

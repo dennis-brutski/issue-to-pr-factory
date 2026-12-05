@@ -177,3 +177,21 @@ test('Reload reads the run with fresh=1, and shows that it reads', async () => {
   expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
   expect(page.find('h1').text()).toBe('Show the history');
 });
+
+test('the stage, the step kinds and the summary tiles explain themselves on hover', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('.head .chip').attributes('title')).toBe('The stage this run did');
+  expect(page.find('.tl .tn .chip').attributes('title')).toBe('A step the factory runs itself, no agent');
+  expect(page.findAll('.sum .card').map((c) => c.attributes('title'))).toEqual([
+    'How long the factory and its agents worked', 'How long the run waited for you', 'What the run cost, estimated',
+    'Agent sessions the run started', 'Tool calls the agent was denied',
+  ]);
+});
+
+test('the run links and the pull request link say where they go on hover', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.findAll('[data-runs] a').map((a) => a.attributes('title'))).toEqual(['Show run 1 of #409', 'Show run 2 of #409']);
+  expect(page.find('[data-outcome] a').attributes('title')).toBe('Open the pull request on GitHub in a new tab');
+});

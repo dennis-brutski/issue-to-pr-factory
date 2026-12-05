@@ -190,3 +190,12 @@ test('Reload reads the period chosen with fresh=1, and shows that it reads', asy
   expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
   expect(page.find('.tile').exists()).toBe(true);
 });
+
+test('each period button says what it shows on hover', async () => {
+  serve((days) => makeStats({ days }));
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  await flushPromises();
+  expect(page.findAll('.range button').map((b) => b.attributes('title'))).toEqual(
+    page.findAll('.range button').map((b) => `Show the last ${b.text()}`),
+  );
+});

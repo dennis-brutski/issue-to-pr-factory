@@ -294,3 +294,31 @@ test('a compact setup card is a link to the inbox with its files and commit', as
   expect(card.find('.files').text()).toBe('package.json · .npmrc · a1b2c3d');
   expect(setupDiff).not.toHaveBeenCalled();
 });
+
+test('a ready card explains its chips and buttons on hover', async () => {
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { priority: 'high', effort: 'small' }) });
+  expect(card.findAll('.ic-b .chips .chip').map((c) => c.attributes('title'))).toEqual(['Priority: high', 'Effort: small']);
+  expect(card.find('.ic-h .pill').attributes('title')).toBe('Nobody has picked a stage yet: choose Implement or Explore');
+  expect(card.find('[data-implement]').attributes('title')).toBe('Label agent:implement: the factory writes a pull request');
+  expect(card.find('[data-explore]').attributes('title')).toBe('Label agent:explore: an agent investigates and reports, no code change');
+  expect(card.find('a[target=_blank]').attributes('title')).toBe('Open the issue on GitHub in a new tab');
+});
+
+test('a stopped card explains its stage, pill and buttons on hover', async () => {
+  const card = await mountCard(stopped());
+  expect(card.find('.ic-h .chip').attributes('title')).toBe('The stage the run stopped in');
+  expect(card.find('.ic-h .pill').attributes('title')).toBe('The run stopped and waits for you');
+  expect(card.find('[data-retry]').attributes('title')).toBe('Run the stopped stage again');
+  expect(card.find('[data-answer]').attributes('title')).toBe('Write an answer on the issue, then run the stage again');
+});
+
+test('a setup card explains its pill and the approve button on hover', async () => {
+  const card = await mountCard({ kind: 'setup', item: makeSetup({ number: 7 }) });
+  expect(card.find('.ic-h .pill').attributes('title')).toBe('Protected files changed: setup waits for you to read and approve them');
+  expect(card.find('[data-approve]').attributes('title')).toBe('Let setup run for this commit');
+});
+
+test('a compact setup card explains its pill on hover', async () => {
+  const card = await mountCard({ kind: 'setup', item: makeSetup({ number: 7 }) }, true);
+  expect(card.find('.ic-h .pill').attributes('title')).toBe('Protected files changed: setup waits for you to read and approve them');
+});

@@ -50,7 +50,9 @@ const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'runni
       />
     </div>
     <div class="row sub">
-      <BaseChip>{{ run.stage }}</BaseChip>
+      <BaseChip title="The stage this run is in">
+        {{ run.stage }}
+      </BaseChip>
       <template v-if="current">
         <span :class="['cur', parked && 'parked']">{{ parked ? '⏸' : '▶' }} {{ current.name }}</span>
         <span

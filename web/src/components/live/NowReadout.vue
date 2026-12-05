@@ -5,7 +5,7 @@ import BaseChip from '../base/BaseChip.vue';
 import BasePill from '../base/BasePill.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
-import { clock } from '../../model/format';
+import { clock, kindTitle } from '../../model/format';
 import type { Run } from '../../types';
 
 const props = defineProps<{ run: Run }>();
@@ -25,13 +25,19 @@ const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run
   >
     <div class="row">
       <span class="lbl">Now</span><span class="grow" />
-      <BasePill tone="run">
+      <BasePill
+        tone="run"
+        title="The run is going"
+      >
         <StatusDot tone="run" />running
       </BasePill>
     </div>
     <div class="row name">
       <span class="ro-step">{{ step.name }}</span>
-      <BaseChip :kind="step.kind === 'factory' ? 'factory' : 'default'">
+      <BaseChip
+        :kind="step.kind === 'factory' ? 'factory' : 'default'"
+        :title="kindTitle(step.kind)"
+      >
         {{ step.kind }}
       </BaseChip>
     </div>

@@ -113,3 +113,13 @@ test('while connecting, the page says so in the loading card', async () => {
   expect(run.find('[role=status]').exists()).toBe(false);
   expect(run.find('h1').text()).toBe('Add a sort order');
 });
+
+test('the stage chip explains itself on hover', async () => {
+  const run = await mountRun([twoRounds], '/run/13');
+  expect(run.find('.head .chip').attributes('title')).toBe('The stage this run is in');
+});
+
+test('the step kind chips say who runs each step on hover', async () => {
+  const run = await mountRun([twoRounds], '/run/13');
+  expect(run.find('.vr .chip').attributes('title')).toBe('A step an agent session runs');
+});

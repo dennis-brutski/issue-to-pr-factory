@@ -1,7 +1,7 @@
 <!-- prototype: settingsH (a row of Operating settings) -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { appliesText, DESCRIPTIONS, fieldText, parseField, sourceText } from '../../model/settings';
+import { appliesText, DESCRIPTIONS, fieldText, parseField, sourceText, sourceTitle } from '../../model/settings';
 import { useSettingsStore } from '../../stores/settings';
 import type { Settings } from '../../types';
 import AppIcon from '../base/AppIcon.vue';
@@ -72,22 +72,30 @@ const errorId = computed(() => `err-${props.setting.key}`);
       @blur="save"
     >
     <div class="smeta">
-      <BaseChip :class="{ 'src-page': setting.source === 'page', 'src-local': setting.source === 'local' }">
+      <BaseChip
+        :class="{ 'src-page': setting.source === 'page', 'src-local': setting.source === 'local' }"
+        :title="sourceTitle(setting.source)"
+      >
         {{ sourceText(setting.source) }}
       </BaseChip>
       <button
         v-if="setting.source === 'page'"
         class="linkbtn"
         type="button"
+        title="Drop this page's value and use the file's again"
         @click="reset"
       >
         reset
       </button>
       <span>·</span>
-      <span data-applies>{{ appliesText(setting.applies) }}</span>
+      <span
+        data-applies
+        title="When a change takes effect"
+      >{{ appliesText(setting.applies) }}</span>
       <span
         v-if="fileSays !== null"
         data-file
+        title="The value in the file, which this page's value covers"
       >· file says {{ fileSays }}</span>
     </div>
     <div

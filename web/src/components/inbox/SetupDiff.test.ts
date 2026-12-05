@@ -77,3 +77,11 @@ test('a first file whose diff has no lines counts as read as soon as it shows', 
   const diff = await mountDiff();
   expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 1, total: 1 }]);
 });
+
+test('a file header and its counts explain themselves on hover', async () => {
+  const diff = await mountDiff();
+  const head = diff.find('.df-h');
+  expect(head.attributes('title')).toBe("Show or hide this file's change; scroll it to the end to mark it read");
+  expect(head.find('.add-n').attributes('title')).toBe('Lines added');
+  expect(head.find('.del-n').attributes('title')).toBe('Lines removed');
+});

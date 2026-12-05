@@ -17,7 +17,10 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
 </script>
 
 <template>
-  <div :class="['nd', step.kind, `st-${step.status}`, compact && 'compact']">
+  <div
+    :class="['nd', step.kind, `st-${step.status}`, compact && 'compact']"
+    :title="`${step.name}: ${what}, ${state}`"
+  >
     <div class="shape">
       <AppIcon
         v-if="step.status === 'done'"

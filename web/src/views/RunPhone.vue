@@ -65,7 +65,10 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         <AppIcon name="back" />
       </RouterLink>
       <IssueTag :issue="run.issue" />
-      <BaseChip kind="running">
+      <BaseChip
+        kind="running"
+        title="The stage this run is in"
+      >
         {{ run.stage }}
       </BaseChip>
       <span class="grow" />

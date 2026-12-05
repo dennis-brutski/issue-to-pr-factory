@@ -56,3 +56,10 @@ test('a new row scrolls the list to the bottom, unless the pointer is on it', as
   await feed.setProps({ activity: [line('📖 a', 1), line('📖 b', 2), line('📖 c', 3)] });
   expect(el.scrollTop).toBe(100);
 });
+
+test('the session chip says who logged the row on hover', () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW - 5000), line('$ npm test', NOW - 2000, 'factory')] } });
+  expect(feed.findAll('.fr .chip').map((c) => c.attributes('title'))).toEqual([
+    'Logged by the implement agent session', 'Logged by the factory itself',
+  ]);
+});

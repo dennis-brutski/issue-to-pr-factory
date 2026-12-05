@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { appliesText, fieldText, fingerprintGroups, parseField, sourceText, trustText, whereToChange } from './settings';
+import { appliesText, fieldText, fingerprintGroups, parseField, sourceText, sourceTitle, trustText, whereToChange } from './settings';
 
 test('a field shows numbers and names as they are, turns as "type n" pairs, and no budget as empty', () => {
   expect(fieldText(120)).toBe('120');
@@ -64,4 +64,11 @@ test('a trust value reads as plain text', () => {
 
 test('the fingerprint shows in groups of four, without the colons', () => {
   expect(fingerprintGroups('3F:A2:91:C4:0B:7E')).toEqual(['3FA2', '91C4', '0B7E']);
+});
+
+test('the source chip says on hover where the value comes from', () => {
+  expect(['default', 'config', 'local', 'target', 'page'].map((s) => sourceTitle(s as never))).toEqual([
+    'The built-in default', 'The built-in default', "Set in local.mjs, this computer's own file", "Set in the target's file",
+    "Set on this page; the file keeps its own value underneath",
+  ]);
 });

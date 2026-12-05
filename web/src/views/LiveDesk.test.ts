@@ -179,3 +179,11 @@ test('the header has the Stop button for the shown run', async () => {
   expect(desk.findComponent(StopButton).props('issue')).toBe(13);
   expect(desk.find('.top .btn-stop').exists()).toBe(true);
 });
+
+test('the stage, the branch, the issue link and the session explain themselves on hover', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13, session: 'implement' })]);
+  expect(desk.find('.meta .chip').attributes('title')).toBe('The stage this run is in');
+  expect(desk.find('.meta .branch').attributes('title')).toBe('The branch the run works on');
+  expect(desk.find('.meta a').attributes('title')).toBe('Open the issue on GitHub in a new tab');
+  expect(desk.find('.card-h .chip').attributes('title')).toBe('The agent session that runs now');
+});

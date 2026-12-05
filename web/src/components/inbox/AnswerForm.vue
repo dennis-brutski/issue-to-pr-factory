@@ -43,6 +43,7 @@ function post() {
       <BaseButton
         variant="ghost"
         data-cancel
+        title="Close the form without posting"
         @click="emit('cancel')"
       >
         Cancel
@@ -50,6 +51,7 @@ function post() {
       <BaseButton
         variant="primary"
         data-post
+        title="Post the answer as a comment on the issue, then run the stage again"
         :disabled="busy"
         @click="post"
       >

@@ -54,3 +54,8 @@ test('the step that runs shows with its command', () => {
   expect(card.find('[data-step]').text()).toBe('npm ci');
   expect(card.find('[data-step]').classes()).toContain('ell');
 });
+
+test('the stage chip explains itself on hover', () => {
+  const card = mountCard(makeRun({ stage: 'explore' }));
+  expect(card.find('.sub .chip').attributes('title')).toBe('The stage this run is in');
+});

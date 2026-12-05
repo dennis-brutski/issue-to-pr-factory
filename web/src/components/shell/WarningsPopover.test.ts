@@ -44,3 +44,9 @@ test('hidden when there are no warnings', () => {
   expect(pop.find('[role=dialog]').exists()).toBe(false);
   pop.unmount();
 });
+
+test('Close says what it does on hover', () => {
+  const pop = mountOpen(['a']);
+  expect(pop.find('button').attributes('title')).toBe('Close the warnings');
+  pop.unmount();
+});

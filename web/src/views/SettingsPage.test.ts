@@ -246,3 +246,28 @@ test('a failed read says why', async () => {
   await flushPromises();
   expect(page.find('[aria-label="Operating settings"]').text()).toContain('could not read local.web.json');
 });
+
+test('the source chips, the legend, reset and the read-only chip explain themselves on hover', async () => {
+  const page = await mountPage();
+  const rows = page.findAll('[aria-label="Operating settings"] .srow');
+  expect(rows.map((r) => r.find('.chip').attributes('title'))).toEqual([
+    "Set in the target's file", 'Set on this page; the file keeps its own value underneath', "Set in local.mjs, this computer's own file",
+    'The built-in default', 'The built-in default',
+  ]);
+  expect(page.findAll('.sec-c-h .smeta .chip').map((c) => c.attributes('title'))).toEqual([
+    'The built-in default', "Set in the target's file", "Set in local.mjs, this computer's own file",
+    'Set on this page; the file keeps its own value underneath',
+  ]);
+  expect(rows[0].find('[data-applies]').attributes('title')).toBe('When a change takes effect');
+  expect(rows[1].find('[data-file]').attributes('title')).toBe("The value in the file, which this page's value covers");
+  expect(rows[1].find('button.linkbtn').attributes('title')).toBe("Drop this page's value and use the file's again");
+  expect(page.find('.ro').attributes('title')).toBe('These change only in the file');
+});
+
+test('Copy and the QR buttons say what they do on hover', async () => {
+  const page = await mountPage();
+  expect(page.findAll('.link button').map((b) => b.attributes('title'))).toEqual(['Copy the link', 'Copy the link']);
+  expect(page.find('[data-qr-toggle]').attributes('title')).toBe('Show a QR code that opens this page on your phone, logged in');
+  await page.find('[data-qr-toggle]').trigger('click');
+  expect(page.find('[data-qr-toggle]').attributes('title')).toBe('Hide the QR code now');
+});

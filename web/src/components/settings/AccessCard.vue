@@ -86,7 +86,10 @@ onUnmounted(() => {
         >
           <span class="lbl">{{ link.label }}</span>
           <span class="lk">{{ link.url }}</span>
-          <BaseButton @click="copy(link.url)">
+          <BaseButton
+            title="Copy the link"
+            @click="copy(link.url)"
+          >
             <AppIcon name="copy" />{{ copied === link.url ? 'Copied' : 'Copy' }}
           </BaseButton>
         </div>
@@ -134,6 +137,7 @@ onUnmounted(() => {
           </div>
           <BaseButton
             data-qr-toggle
+            title="Hide the QR code now"
             @click="toggleQr"
           >
             <AppIcon name="eyeoff" />Hide QR code
@@ -149,6 +153,7 @@ onUnmounted(() => {
             variant="primary"
             class="show"
             data-qr-toggle
+            title="Show a QR code that opens this page on your phone, logged in"
             @click="toggleQr"
           >
             Show QR code

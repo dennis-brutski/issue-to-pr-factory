@@ -29,6 +29,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
       <BaseButton
         variant="ghost"
         size="sm"
+        title="Close the warnings"
         @click="open = false"
       >
         Close

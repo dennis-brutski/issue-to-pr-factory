@@ -17,6 +17,7 @@ const links = useNav();
       :key="link.to"
       :to="link.to"
       :aria-current="link.current ? 'page' : undefined"
+      :title="link.hint"
     >
       <AppIcon :name="link.icon" />{{ link.label }}<span
         v-if="link.to === '/inbox' && waiting"

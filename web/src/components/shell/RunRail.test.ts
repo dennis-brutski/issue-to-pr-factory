@@ -175,3 +175,17 @@ test('while connecting, the rail draws placeholder rows for Running and Queued a
   expect(rail.find('.sk').exists()).toBe(false);
   expect(issues(rail, 'running')).toEqual(['#1']);
 });
+
+test('a running row says where it goes and what its time is on hover', async () => {
+  const rail = await mountRail([run(13)]);
+  const row = rail.find('[data-section=running] a.rrow');
+  expect(row.attributes('title')).toBe('Show #13 on Live');
+  expect(row.find('.when').attributes('title')).toBe('How long ago the run started');
+});
+
+test('a finished row says where it goes and what its time is on hover', async () => {
+  const rail = await mountRail([run(13, { status: 'done', endedAt: NOW, end: 'merged' })]);
+  const row = rail.find('[data-section=finished] a.rrow');
+  expect(row.attributes('title')).toBe('Open the history of #13');
+  expect(row.find('.when').attributes('title')).toBe('How long ago the run ended');
+});

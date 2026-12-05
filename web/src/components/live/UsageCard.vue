@@ -44,11 +44,12 @@ watch(
       :key="shown.cost"
       :class="['u-cost', 'mono', flash.cost && 'flash']"
       data-u="cost"
+      title="What the run has cost so far, estimated"
     >
       {{ shown.cost }}
     </div>
     <dl class="u-grid">
-      <div>
+      <div title="Input tokens">
         <dt>tokens in</dt>
         <dd
           :key="shown.tin"
@@ -58,7 +59,7 @@ watch(
           {{ shown.tin }}
         </dd>
       </div>
-      <div>
+      <div title="Share of input tokens read from the cache">
         <dt>cached</dt>
         <dd>{{ cached }}%</dd>
         <div
@@ -68,7 +69,7 @@ watch(
           <span :style="{ width: `${cached}%` }" />
         </div>
       </div>
-      <div>
+      <div title="Output tokens">
         <dt>out</dt>
         <dd
           :key="shown.tout"
@@ -78,7 +79,7 @@ watch(
           {{ shown.tout }}
         </dd>
       </div>
-      <div>
+      <div title="Agent sessions started">
         <dt>sessions</dt>
         <dd>{{ run.sessions }}</dd>
       </div>
