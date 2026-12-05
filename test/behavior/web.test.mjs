@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
-import { gate, clean, implement, settled, ok, factoryComments } from './steps.mjs';
+import { gate, clean, implement, settled, ok, factoryComments, polls } from './steps.mjs';
 
 const LINK = /cockpit: (http:\/\/127\.0\.0\.1:\d+\/\?t=([0-9a-f]{64}))/;
 
@@ -270,6 +270,128 @@ test('GET /api/settings and /api/access answer from the running factory: its set
     const access = await fetch(new URL('/api/access', link), { headers: { cookie } });
     assert.deepEqual(await access.json(), { local: new URL(link).origin, home: null, homeLink: null, fingerprint: null });
     f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+/** The cockpit link from the factory's output, and the cookie its token gives. */
+async function enter(f) {
+  const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+  const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+  return { link, cookie, send: (method, path, body) => fetch(new URL(path, link), {
+    method, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers: { cookie, origin: new URL(link).origin, 'content-type': 'application/json' },
+  }) };
+}
+
+test('GET /api/inbox lists a stopped issue and a ready issue', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const stopped = w.issue({ labels: ['agent:implement'] });
+    const ready = w.issue({ title: 'Change b' });
+    w.script(stopped, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), output: { status: 'incomplete', summary: 'x', detail: 'not yet' } }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, stopped, 'agent:needs-human'), 20000, 'the park');
+    const { link, cookie } = await enter(f);
+    const res = await fetch(new URL('/api/inbox', link), { headers: { cookie } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const body = await res.json();
+    assert.deepEqual(body.stopped.map((s) => s.number), [stopped]);
+    assert.deepEqual(body.ready.map((r) => [r.number, r.title]), [[ready, 'Change b']]);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('POST /api/issues/<n>/approve with stage implement adds agent:implement, and the next poll runs the issue', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue();
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const { send } = await enter(f);
+    const res = await send('POST', `/api/issues/${n}/approve`, { stage: 'implement' });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { approved: n, stage: 'implement' });
+    assert.ok(w.item(n).labelEvents.some((e) => e.label === 'agent:implement' && e.actor === w.state().login), 'agent:implement was added');
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done after the approval');
+    assert.equal(w.claudeCalls().filter((c) => c.issue === n && c.session === 'implement').length, 1);
+    assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: approved for implement`));
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('GET /api/stats?days=7 counts a finished run\'s pull request and its cost from the run log', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const used = (usd) => ({ result: { num_turns: 1, total_cost_usd: usd, usage: { input_tokens: 1, output_tokens: 1 } } });
+    w.script(n, [{ ...gate(90), ...used(0.25) }, { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), ...used(1.5) }, { ...clean, ...used(0.5) }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
+    const { link, cookie } = await enter(f);
+    const res = await fetch(new URL('/api/stats?days=7', link), { headers: { cookie } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { days, totals } = await res.json();
+    assert.equal(days, 7);
+    assert.equal(totals.pullRequests, 1);
+    assert.equal(totals.costUsd, 2.25);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('PATCH /api/settings with pollSec changes how often the running loop polls, and DELETE /api/settings/pollSec puts the file\'s value back', async () => {
+  const w = await world({ settings: { webPort: 0, pollSec: 0.2 } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const { send } = await enter(f);
+    // When the next poll line lands.
+    const nextPoll = async () => { const seen = polls(f); await w.until(() => polls(f) > seen, 20000, 'the next poll'); return Date.now(); };
+    const patched = await send('PATCH', '/api/settings', { pollSec: 2 });
+    assert.equal(patched.status, 200, await patched.clone().text());
+    assert.equal((await patched.json()).settings.find((s) => s.key === 'pollSec').value, 2);
+    await nextPoll(); // ends the 0.2 s wait that began before the change
+    const from = await nextPoll();
+    assert.ok(await nextPoll() - from >= 1800, 'the loop waits 2 s between polls');
+
+    const reset = await send('DELETE', '/api/settings/pollSec');
+    assert.equal(reset.status, 200, await reset.clone().text());
+    assert.deepEqual((await reset.json()).settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 0.2, source: 'target', editable: true, applies: 'now', fileValue: 0.2 });
+    await nextPoll(); // ends the 2 s wait that began before the reset
+    const again = await nextPoll();
+    assert.ok(await nextPoll() - again < 1800, 'the loop waits 0.2 s between polls again');
+    assert.match(f.output(), /cockpit: set pollSec to 2/);
+    assert.match(f.output(), /cockpit: reset pollSec to 0\.2/);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
+test('a client on /api/events sees the run running, then ended, in that order', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue();
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const { link, cookie } = await enter(f);
+    const stream = await fetch(new URL('/api/events', link), { headers: { cookie } });
+    assert.equal(stream.status, 200);
+    /** @type {string[]} */
+    const got = [];
+    const reading = collect(stream, got);
+    w.label(n, 'agent:implement'); // after the client is on, so it sees the run from its start
+    const statuses = () => got.map((d) => JSON.parse(d).runs.find((r) => r.issue === n)?.status);
+    const ended = (s) => s === 'done' || s === 'parked';
+    await w.until(() => statuses().some(ended), 20000, 'a state with the run ended');
+    const seen = statuses();
+    const running = seen.indexOf('running');
+    assert.ok(running >= 0, `a state shows the run running: ${JSON.stringify(seen)}`);
+    assert.ok(running < seen.findIndex(ended), `running comes before the end: ${JSON.stringify(seen)}`);
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
+    f.signal('SIGINT'); await f.exited;
+    await reading;
   } finally { w.close(); }
 });
 
