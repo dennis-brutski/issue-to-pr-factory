@@ -103,3 +103,11 @@ test('the legend shows on a desk, not compact', () => {
   expect(mount(RunPipeline, { props: { run: run([]) } }).find('.legend').text()).toContain('still to come');
   expect(mount(RunPipeline, { props: { run: run([]), compact: true } }).find('.legend').exists()).toBe(false);
 });
+
+test('a fold, its fold button and each step say what they do on hover', async () => {
+  const p = mount(RunPipeline, { props: { run: run(fourRounds()) } });
+  expect(p.find('.fold').attributes('title')).toBe('Show the steps of round 1');
+  await p.findAll('.fold')[1].trigger('click');
+  expect(p.find('.refold').attributes('title')).toBe('Fold round 2 back into one line');
+  expect(p.find('.round-old .nd').attributes('title')).toBe('implement: agent session, done');
+});

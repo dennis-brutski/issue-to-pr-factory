@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, cachedPercent, clock, duration, money, timeOfDay, tokens } from './format';
+import { ago, cachedPercent, clock, duration, kindTitle, money, sessionTitle, timeOfDay, tokens } from './format';
 
 describe('clock', () => {
   it.each([
@@ -82,5 +82,23 @@ describe('cachedPercent', () => {
     [0, 5, 0],
   ])('%s in, %s cached → %s', (tokensIn, cachedIn, pct) => {
     expect(cachedPercent({ tokensIn, cachedIn })).toBe(pct);
+  });
+});
+
+describe('kindTitle', () => {
+  it.each([
+    ['factory', 'A step the factory runs itself, no agent'],
+    ['agent', 'A step an agent session runs'],
+  ])('%s → %s', (kind, text) => {
+    expect(kindTitle(kind)).toBe(text);
+  });
+});
+
+describe('sessionTitle', () => {
+  it.each([
+    ['factory', 'Logged by the factory itself'],
+    ['implement', 'Logged by the implement agent session'],
+  ])('%s → %s', (session, text) => {
+    expect(sessionTitle(session)).toBe(text);
   });
 });

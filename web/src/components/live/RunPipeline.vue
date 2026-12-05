@@ -59,6 +59,7 @@ function toggle(i: number) {
         <RoundFold
           :round="r.round"
           :compact="compact"
+          :title="`Show the steps of round ${r.i + 1}`"
           @open="toggle(r.i)"
         />
       </div>
@@ -105,6 +106,7 @@ function toggle(i: number) {
             size="sm"
             class="refold"
             aria-expanded="true"
+            :title="`Fold round ${r.i + 1} back into one line`"
             @click="toggle(r.i)"
           >
             fold round {{ r.i + 1 }}

@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseChip from '../base/BaseChip.vue';
 import StatusDot from '../base/StatusDot.vue';
-import { clock, duration } from '../../model/format';
+import { clock, duration, kindTitle } from '../../model/format';
 import type { ShownStep } from '../../model/rounds';
 
 // `parked`: the factory is halted, so the running step waits rather than runs.
@@ -46,6 +46,7 @@ const time = (s: ShownStep) => (s.status === 'running' ? clock(s.seconds ?? 0) :
       <span :class="['name', s.status]"><span data-name>{{ s.name }}</span><BaseChip
         v-if="s.status !== 'next'"
         :kind="s.kind === 'factory' ? 'factory' : 'default'"
+        :title="kindTitle(s.kind)"
       >{{ s.kind }}</BaseChip></span>
       <span
         :class="['mono', 'time', s.status]"

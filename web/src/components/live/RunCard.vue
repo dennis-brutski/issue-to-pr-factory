@@ -8,7 +8,7 @@ import IssueTag from '../base/IssueTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
 import { useCockpitStore } from '../../stores/cockpit';
-import { cachedPercent, clock, money, tokens } from '../../model/format';
+import { cachedPercent, clock, kindTitle, money, tokens } from '../../model/format';
 import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import IdleReadout from './IdleReadout.vue';
@@ -36,7 +36,10 @@ const cached = computed(() => cachedPercent(props.run));
     <div class="rc-h">
       <div class="rc-top">
         <IssueTag :issue="run.issue" />
-        <BaseChip kind="running">
+        <BaseChip
+          kind="running"
+          title="The stage this run is in"
+        >
           {{ run.stage }}
         </BaseChip>
         <span class="grow" />
@@ -84,7 +87,10 @@ const cached = computed(() => cachedPercent(props.run));
           v-else
           live
         /><b>{{ step.name }}</b>
-        <BaseChip :kind="step.kind === 'factory' ? 'factory' : 'default'">
+        <BaseChip
+          :kind="step.kind === 'factory' ? 'factory' : 'default'"
+          :title="kindTitle(step.kind)"
+        >
           {{ step.kind }}
         </BaseChip>
       </div>
@@ -102,12 +108,15 @@ const cached = computed(() => cachedPercent(props.run));
       </div>
     </div>
     <div class="uline">
-      <span>cost<b>{{ money(run.costUsd) }}</b></span>
-      <span>in<b>{{ tokens(run.tokensIn) }}</b></span>
-      <span>cached<b>{{ cached }}%</b></span>
-      <span>out<b>{{ tokens(run.tokensOut) }}</b></span>
-      <span>sessions<b>{{ run.sessions }}</b></span>
-      <span :class="{ denied: run.denials > 0 }">denied<b>{{ run.denials }}</b></span>
+      <span title="What the run has cost so far, estimated">cost<b>{{ money(run.costUsd) }}</b></span>
+      <span title="Input tokens">in<b>{{ tokens(run.tokensIn) }}</b></span>
+      <span title="Share of input tokens read from the cache">cached<b>{{ cached }}%</b></span>
+      <span title="Output tokens">out<b>{{ tokens(run.tokensOut) }}</b></span>
+      <span title="Agent sessions started">sessions<b>{{ run.sessions }}</b></span>
+      <span
+        :class="{ denied: run.denials > 0 }"
+        title="Tool calls the agent was denied"
+      >denied<b>{{ run.denials }}</b></span>
     </div>
     <ActivityFeed
       :activity="run.activity"

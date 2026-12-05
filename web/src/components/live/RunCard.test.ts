@@ -95,3 +95,13 @@ test('a running factory keeps the live dot in the Now box', () => {
   expect(now.find('.live').exists()).toBe(true);
   expect(now.find('.now-h .ico').exists()).toBe(false);
 });
+
+test('the stage chip, the step kind and the usage line explain themselves on hover', () => {
+  const card = mountCard(running);
+  expect(card.find('.rc-top .chip').attributes('title')).toBe('The stage this run is in');
+  expect(card.find('.now .chip').attributes('title')).toBe('A step the factory runs itself, no agent');
+  expect(card.findAll('.uline span').map((s) => s.attributes('title'))).toEqual([
+    'What the run has cost so far, estimated', 'Input tokens', 'Share of input tokens read from the cache', 'Output tokens',
+    'Agent sessions started', 'Tool calls the agent was denied',
+  ]);
+});

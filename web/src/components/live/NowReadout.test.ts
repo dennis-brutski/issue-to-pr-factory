@@ -35,3 +35,10 @@ test('an agent step names its session; with no lastStepAt it counts from the ste
 test('a run with no steps shows nothing', () => {
   expect(mount(NowReadout, { props: { run: makeRun() } }).find('.readout').exists()).toBe(false);
 });
+
+test('the running pill and the step kind explain themselves on hover', () => {
+  const run = makeRun({ steps: [{ name: 'implement', kind: 'agent', at: NOW - 65_000, failed: false }], session: 'implement' });
+  const r = mount(NowReadout, { props: { run } });
+  expect(r.find('.pill').attributes('title')).toBe('The run is going');
+  expect(r.find('.chip').attributes('title')).toBe('A step an agent session runs');
+});

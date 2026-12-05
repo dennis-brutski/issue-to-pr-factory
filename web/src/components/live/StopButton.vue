@@ -57,6 +57,7 @@ onUnmounted(() => {
       variant="stop"
       :size="small ? 'sm' : 'md'"
       :aria-expanded="open"
+      title="Stop this run: it parks and keeps its work"
       @click="toggle"
     ><AppIcon name="stop" />Stop</BaseButton>
     <BaseCard
@@ -73,11 +74,13 @@ onUnmounted(() => {
           ref="keep"
           variant="ghost"
           data-keep
+          title="Close this and let the run go on"
           @click="open = false"
         >Keep running</BaseButton>
         <BaseButton
           variant="danger"
           data-confirm
+          title="Stop the run now"
           :disabled="busy"
           @click="confirm"
         >Stop run</BaseButton>

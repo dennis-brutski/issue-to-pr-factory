@@ -94,3 +94,13 @@ export function timeOfDay(ms: number): string {
   const d = new Date(ms);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+/** The hover text of a step's kind chip: who runs the step. */
+export function kindTitle(kind: string): string {
+  return kind === 'factory' ? 'A step the factory runs itself, no agent' : 'A step an agent session runs';
+}
+
+/** The hover text of an activity row's session chip: who logged the row. */
+export function sessionTitle(session: string): string {
+  return session === 'factory' ? 'Logged by the factory itself' : `Logged by the ${session} agent session`;
+}

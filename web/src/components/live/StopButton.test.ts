@@ -101,3 +101,12 @@ test('small makes the button small', () => {
   const button = mount(StopButton, { props: { issue: 12, small: true } });
   expect(button.find('.btn-stop').classes()).toContain('btn-sm');
 });
+
+test('Stop, Keep running and Stop run say what they do on hover', async () => {
+  const page = mountStop();
+  expect(page.find('.btn-stop').attributes('title')).toBe('Stop this run: it parks and keeps its work');
+  await page.find('.btn-stop').trigger('click');
+  expect(page.find('[data-keep]').attributes('title')).toBe('Close this and let the run go on');
+  expect(page.find('[data-confirm]').attributes('title')).toBe('Stop the run now');
+  page.unmount();
+});
