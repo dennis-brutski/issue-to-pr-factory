@@ -15,9 +15,9 @@ import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
 import { paint } from './lib/look.mjs';
 
-// Every section starts with its name at the left edge; a one-line section has its text after the name, in one column.
 /** @typedef {{ author: string, body: string, at: string, on: number }} OnComment `on`: the issue or pull request number */
 
+// Every section starts with its name at the left edge; a one-line section has its text after the name, in one column.
 const heading = (name) => name.padEnd(16);
 const under = heading('');
 
@@ -37,11 +37,9 @@ export function countAutoMerges(comments, prs, cfg, since = null) {
 // A second line of the pull requests section.
 export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · reverted ${a.reverted}`;
 
-// Merged factory pull requests opened since `since` ({ number, ref, repo, at, mergedAt }), and comments
-// with the number they are on: how many reworks and stops the owner had to answer on each pull request
-// or its issue, whenever they were made, and the median wait from opened to merged. Pure.
 /**
- * How many reworks and stops each merged factory pull request needed, and the median wait to merge.
+ * How many reworks and stops the owner had to answer on each merged factory pull request or its issue,
+ * whenever they were made, and the median wait from opened to merged. Pure.
  * @param {{ number: number, ref: string, repo: string, at: string, mergedAt: string }[]} merged
  * @param {OnComment[]} comments
  * @param {{ owner: string, repo?: string }} cfg
