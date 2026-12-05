@@ -19,11 +19,11 @@ function run(issue: number, over: Partial<Run> = {}): Run {
 
 let pinia: Pinia;
 
-async function mountRail(runs: Run[], props: { wide?: boolean } = {}) {
+async function mountRail(runs: Run[]) {
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live');
-  return mount(RunRail, { props, global: { plugins: [pinia, router] } });
+  return mount(RunRail, { global: { plugins: [pinia, router] } });
 }
 
 const issues = (rail: Awaited<ReturnType<typeof mountRail>>, section: string) =>
@@ -122,13 +122,6 @@ test('no ended run says none under Finished', async () => {
   const rail = await mountRail([run(1, { status: 'parked', endedAt: NOW })]);
   expect(rail.find('[data-section=finished] .none').text()).toBe('none');
   expect(rail.find('[data-section=stopped] .none').exists()).toBe(false);
-});
-
-test('the wide rail leaves out Running', async () => {
-  const rail = await mountRail([run(1)], { wide: true });
-  expect(rail.find('[data-section=running]').exists()).toBe(false);
-  expect(rail.find('[data-section=finished]').exists()).toBe(true);
-  expect(rail.find('[data-section=stopped]').exists()).toBe(true);
 });
 
 test('the rail ends with the page links', async () => {
