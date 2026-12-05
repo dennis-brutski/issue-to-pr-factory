@@ -56,3 +56,13 @@ test('PhoneTabs shows how many wait on the Inbox tab', async () => {
   expect(tabs.findAll('a')[1].find('.tb').text()).toBe('2');
   expect(tabs.findAll('.tb')).toHaveLength(1);
 });
+
+test.each([['NavLinks', NavLinks], ['PhoneTabs', PhoneTabs]])('%s says what each page holds on hover', async (_, Links) => {
+  const links = mount(Links, { global: { plugins: [await at('/live')] } });
+  expect(links.findAll('a').map((a) => a.attributes('title'))).toEqual(['Runs going now', 'What waits for you']);
+});
+
+test('the Inbox badge says how many wait on hover', async () => {
+  const links = mount(NavLinks, { props: { waiting: 3 }, global: { plugins: [await at('/live')] } });
+  expect(links.find('.badge').attributes('title')).toBe('3 wait for you');
+});

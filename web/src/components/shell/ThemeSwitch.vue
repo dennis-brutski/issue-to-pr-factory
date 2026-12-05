@@ -24,6 +24,7 @@ const choices: { value: Theme; icon: IconName; label: string }[] = [
       type="button"
       :aria-pressed="theme === c.value"
       :aria-label="`${c.label} theme`"
+      :title="`${c.label} theme`"
       @click="setTheme(c.value)"
     >
       <AppIcon :name="c.icon" /><template v-if="c.value === 'system'">

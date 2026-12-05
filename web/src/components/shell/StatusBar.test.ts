@@ -144,3 +144,17 @@ test('the home-network link shows only once the settings route exists', () => {
 test('the theme switch is in the bar', () => {
   expect(mountBar(state()).find('.seg').exists()).toBe(true);
 });
+
+test('the bar explains its parts on hover', () => {
+  const bar = mountBar(state({ poll: '1 running · usage limit until 14:30', warnings: ['a'], runs: [run(1)] }),
+    [{ path: '/live', component: Empty }, { path: '/settings', component: Empty }]);
+  expect(bar.find('.sb-repo').attributes('title')).toBe('The repository the factory works on');
+  expect(bar.find('.sb-i.run').attributes('title')).toBe('How many runs are going now');
+  expect(bar.find('.sb-wait').attributes('title')).toBe('The factory starts nothing until the usage limit resets');
+  expect(bar.find('[data-warnings]').attributes('title')).toBe('Show the warnings');
+  expect(bar.find('[data-home]').attributes('title')).toBe('Open the cockpit on your phone: its home network link is in Settings');
+});
+
+test('a halted factory explains itself on hover', () => {
+  expect(mountBar(state({ phase: 'stopped' })).find('.sb-i.strong').attributes('title')).toBe('The factory starts no new runs');
+});

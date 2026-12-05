@@ -36,17 +36,22 @@ const settings = computed(() => hasSettings(router));
     :class="{ halted: store.halted }"
     aria-label="Factory status"
   >
-    <span class="sb-repo"><AppIcon
+    <span
+      class="sb-repo"
+      title="The repository the factory works on"
+    ><AppIcon
       name="factory"
       class="fac"
     />{{ store.state?.repo }}</span>
     <span
       v-if="store.halted"
       class="sb-i strong"
+      title="The factory starts no new runs"
     ><AppIcon name="x" />factory {{ phase }}</span>
     <span
       v-else
       class="sb-i run"
+      title="How many runs are going now"
     ><StatusDot tone="run" />running · {{ store.running.length }}</span>
     <span
       v-if="pollRest"
@@ -54,6 +59,7 @@ const settings = computed(() => hasSettings(router));
     ><span><span
       v-if="pollParts.wait"
       class="sb-wait"
+      title="The factory starts nothing until the usage limit resets"
     >{{ pollParts.wait }}</span>{{ pollParts.wait && pollParts.rest ? ' · ' : '' }}{{ pollParts.rest }}</span></span>
     <span
       v-if="warnings.length"
@@ -63,6 +69,7 @@ const settings = computed(() => hasSettings(router));
         class="sb-btn warn"
         type="button"
         data-warnings
+        title="Show the warnings"
         :aria-expanded="warnOpen"
         @click="warnOpen = !warnOpen"
       ><AppIcon name="warn" />{{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}</button>
@@ -73,6 +80,7 @@ const settings = computed(() => hasSettings(router));
       class="sb-btn"
       to="/settings"
       data-home
+      title="Open the cockpit on your phone: its home network link is in Settings"
     >
       <AppIcon name="lock" />home network
     </RouterLink>

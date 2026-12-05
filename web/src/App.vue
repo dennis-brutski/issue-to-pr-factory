@@ -62,12 +62,14 @@ onUnmounted(() => close?.());
       <BasePill
         v-if="store.halted"
         tone="fail"
+        title="The factory starts no new runs"
       >
         <AppIcon name="x" />halted
       </BasePill>
       <BasePill
         v-else-if="offline"
         tone="idle"
+        title="The cockpit lost the factory and tries again"
       >
         <AppIcon name="offline" />offline
       </BasePill>
@@ -75,6 +77,7 @@ onUnmounted(() => close?.());
         v-if="settings"
         to="/settings"
         class="faint home"
+        title="Open the cockpit on your phone: its home network link is in Settings"
       >
         <AppIcon name="lock" />home
       </RouterLink>

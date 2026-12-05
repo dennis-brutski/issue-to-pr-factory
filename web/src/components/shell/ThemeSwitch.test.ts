@@ -27,3 +27,7 @@ test('a click picks the theme and presses its button', async () => {
 function mountSwitch() {
   return mount(ThemeSwitch);
 }
+
+test('each theme button names its theme on hover', () => {
+  expect(mountSwitch().findAll('button').map((b) => b.attributes('title'))).toEqual(['System theme', 'Light theme', 'Dark theme']);
+});

@@ -282,3 +282,21 @@ test('the icon shows the waiting mark while the inbox has items', async () => {
   app.unmount();
   link.remove();
 });
+
+test('on a phone, the halted pill explains itself on hover', async () => {
+  width(390);
+  const app = mountApp();
+  receive({ phase: 'stopped' });
+  await app.vm.$nextTick();
+  expect(app.find('.top .p-fail').attributes('title')).toBe('The factory starts no new runs');
+});
+
+test('on a phone, the offline pill and the home link explain themselves on hover', async () => {
+  width(390);
+  const app = mountApp();
+  receive();
+  useCockpitStore().lost();
+  await app.vm.$nextTick();
+  expect(app.find('.top .p-idle').attributes('title')).toBe('The cockpit lost the factory and tries again');
+  expect(app.find('.top .home').attributes('title')).toBe('Open the cockpit on your phone: its home network link is in Settings');
+});
