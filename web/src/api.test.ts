@@ -296,3 +296,10 @@ test('history, historyRun and stats ask the server to read gh again with fresh',
   await stats(7, true);
   expect(sent.map((s) => s.url)).toEqual(['/api/history?fresh=1', '/api/history/8?fresh=1', '/api/stats?days=7&fresh=1']);
 });
+
+test('an ok answer that is not JSON answers its status and does not throw', async () => {
+  answers(200, '{"runs":[');
+  expect(await history()).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
+  expect(await stats(7)).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
+  expect(await stopRun(7)).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
+});
