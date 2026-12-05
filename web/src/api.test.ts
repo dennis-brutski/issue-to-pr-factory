@@ -288,3 +288,11 @@ test('stats answers the server\'s error', async () => {
   answers(502, '{"error":"gh failed"}');
   expect(await stats(90)).toEqual({ ok: false, status: 502, error: 'gh failed' });
 });
+
+test('history, historyRun and stats ask the server to read gh again with fresh', async () => {
+  answers(200, '{}');
+  await history(true);
+  await historyRun(8, true);
+  await stats(7, true);
+  expect(sent.map((s) => s.url)).toEqual(['/api/history?fresh=1', '/api/history/8?fresh=1', '/api/stats?days=7&fresh=1']);
+});
