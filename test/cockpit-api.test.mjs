@@ -431,9 +431,10 @@ test('retry and approve answer 502 when gh cannot read the items, and change not
 /**
  * The history routes over a log folder with three runs: #7 implement (pull request #12) and review (pushed on #12),
  * #9 explore from older logs (stopped). A clock the test moves, and how often each gh list was read. `reads` has each
- * read of one item, like `comments 7`, in the order they were made.
+ * read of one item, like `comments 7`, in the order they were made. `gone` maps an item to the error its reads throw.
+ * @param {{ fail?: string | null, gone?: Map<number, string> }} [opts]
  */
-function historySetup({ fail = null } = {}) {
+function historySetup({ fail = null, gone = new Map() } = {}) {
   const runDir = tempDir('cockpit-history-');
   const cfg = { ...config, repo: 'me/web', runDir };
   const H = Date.parse('2026-11-01T10:00:00Z'), iso = (ms) => new Date(ms).toISOString(), min = (m) => H + m * 60_000;
@@ -463,7 +464,11 @@ function historySetup({ fail = null } = {}) {
   /** @type {string[]} */
   const reads = [];
   const titles = new Map([[7, 'Add a'], [8, 'No runs']]);
-  const read = (what, n) => { reads.push(`${what} ${n}`); if (fail) throw new Error(fail); };
+  const read = (what, n) => {
+    reads.push(`${what} ${n}`);
+    if (fail) throw new Error(fail);
+    if (gone.has(n)) throw new Error(gone.get(n));
+  };
   let time = 1_000_000;
   const gh = {
     listAllIssueComments: async () => { calls.comments++; if (fail) throw new Error(fail); return comments; },
@@ -628,6 +633,24 @@ test('the history routes answer 502 when gh fails, cut to 300 characters, and do
   const before = reads.filter((x) => x === 'comments 7').length;
   assert.equal((await one(7)).status, 502);
   assert.equal(reads.filter((x) => x === 'comments 7').length, before + 1);
+});
+
+test("one issue's history answers 200 with no title and outcome unknown when GitHub no longer has the issue", async () => {
+  for (const error of ['gh api repos/me/web/issues/9 failed: gh: Not Found (HTTP 404)', 'gh api repos/me/web/issues/9 failed: gh: This issue was deleted (HTTP 410)']) {
+    const { one } = historySetup({ gone: new Map([[9, error]]) });
+    const r = await one(9);
+    assert.equal(r.status, 200, error);
+    assert.equal(r.body.title, null);
+    assert.equal(r.body.pullRequest, null);
+    assert.deepEqual(r.body.runs.map((x) => [x.outcome, x.waits]), [[{ kind: 'unknown' }, []]]);
+  }
+});
+
+test("one issue's history still answers 502 when a read of the issue fails another way, or its pull request is not found", async () => {
+  const other = historySetup({ gone: new Map([[9, 'gh api repos/me/web/issues/9 failed: gh: Server Error (HTTP 500)']]) });
+  assert.equal((await other.one(9)).status, 502);
+  const pr = historySetup({ gone: new Map([[12, 'gh api repos/me/web/issues/12 failed: gh: Not Found (HTTP 404)']]) });
+  assert.equal((await pr.one(7)).status, 502);
 });
 
 /**

@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { run } from '../lib/exec.mjs';
-import { toItems, listPullRequests, listCandidates, listOpenIssues } from '../lib/github.mjs';
+import { toItems, listPullRequests, listCandidates, listOpenIssues, notFound } from '../lib/github.mjs';
 import { config } from '../config.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/graphql-items.json', import.meta.url), 'utf8'));
@@ -155,4 +155,13 @@ describe('listOpenIssues', () => {
     const issues = await listOpenIssues(cfg, page([issue(1, { issueFieldValues: { nodes: [{ name: 'Urgent', field: { name: 'Priority' } }] } }), issue(2)]));
     assert.deepEqual(issues.map((i) => [i.priority, i.effort]), [['Urgent', null], [null, null]]);
   });
+});
+
+test('notFound is true only for a gh failure with HTTP 404 or 410', () => {
+  assert.equal(notFound(new Error('gh api repos/me/web/issues/9 failed: gh: Not Found (HTTP 404)')), true);
+  assert.equal(notFound(new Error('gh api repos/me/web/issues/9 failed: gh: This issue was deleted (HTTP 410)')), true);
+  assert.equal(notFound('fake gh: no item #9 (HTTP 404)'), true);
+  assert.equal(notFound(new Error('gh api repos/me/web/issues/9 failed: gh: Server Error (HTTP 500)')), false);
+  assert.equal(notFound(new Error('gh: no network')), false);
+  assert.equal(notFound(null), false);
 });
