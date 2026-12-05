@@ -45,13 +45,13 @@ export const useReadsStore = defineStore('reads', () => {
    * Reads a key and keeps the answer. A failure keeps the last data and sets `error` and `status`.
    * @param key the key
    * @param read how to read it
-   * @param fresh whether the server reads gh again
+   * @param fresh whether the server reads gh again; always so for a key that is out of date
    */
   async function read<T>(key: string, read: Reader<T>, fresh = false) {
     const n = (last.get(key) ?? 0) + 1;
     last.set(key, n);
     entry(key).loading = true;
-    const told = await read(fresh);
+    const told = await read(fresh || entry(key).stale);
     if (last.get(key) !== n) return; // a later read of this key answers instead
     const e = entry(key);
     e.loading = false;

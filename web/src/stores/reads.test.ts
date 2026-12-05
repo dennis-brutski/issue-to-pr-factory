@@ -58,3 +58,34 @@ test('a read clears the out-of-date mark', async () => {
   await reads.read('/api/history', good('list'));
   expect(reads.entries['/api/history'].stale).toBe(false);
 });
+
+test('after a run ends, the history on screen is read again with fresh', async () => {
+  const reads = useReadsStore();
+  const live = useCockpitStore();
+  const list = good('list');
+  reads.watch('/api/history', list);
+  await reads.read('/api/history', list);
+  live.receive(state([makeRun({ issue: 5 })]));
+  live.receive(state([makeRun({ issue: 5, status: 'done' })]));
+  await flushPromises();
+  expect(list).toHaveBeenLastCalledWith(true);
+});
+
+test('after a run ends while the history is not shown, the next read of it asks for fresh', async () => {
+  const reads = useReadsStore();
+  const live = useCockpitStore();
+  const list = good('list');
+  await reads.read('/api/history', list);
+  live.receive(state([makeRun({ issue: 5 })]));
+  live.receive(state([makeRun({ issue: 5, status: 'done' })]));
+  await reads.read('/api/history', list);
+  expect(list).toHaveBeenLastCalledWith(true);
+});
+
+test('a read of a key that is not out of date does not ask for fresh', async () => {
+  const reads = useReadsStore();
+  const list = good('list');
+  await reads.read('/api/history', list);
+  await reads.read('/api/history', list);
+  expect(list.mock.calls).toEqual([[false], [false]]);
+});
