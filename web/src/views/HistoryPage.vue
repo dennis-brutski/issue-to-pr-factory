@@ -160,7 +160,11 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
               </RouterLink>
             </div>
           </td>
-          <td><BaseChip title="The stage this run did">{{ r.stage }}</BaseChip></td>
+          <td>
+            <BaseChip title="The stage this run did">
+              {{ r.stage }}
+            </BaseChip>
+          </td>
           <td>
             <span :class="['oc', outcomeShown(r.outcome).tone]">{{ outcomeShown(r.outcome).mark }} {{ outcomeShown(r.outcome).label }} <small v-if="outcomeShown(r.outcome).note">{{ outcomeShown(r.outcome).note }}</small></span>
           </td>
