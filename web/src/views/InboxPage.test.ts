@@ -141,3 +141,12 @@ test('while the inbox loads, the filters wait for it', async () => {
   expect(page.findAll('.ic')).toHaveLength(3);
   expect(page.find('[aria-label=Filter]').exists()).toBe(false);
 });
+
+test('the filters and Show all say what they keep on hover', async () => {
+  const page = await mountPage(makeInbox({ ready: [makeReady(5)] }));
+  expect(page.findAll('.filters button').map((b) => b.attributes('title'))).toEqual([
+    'Show every item', 'Show only stopped runs', 'Show only setups that wait for approval', 'Show only issues ready to approve',
+  ]);
+  await page.findAll('.filters button')[1].trigger('click');
+  expect(page.find('.empty [data-all]').attributes('title')).toBe('Show every item');
+});

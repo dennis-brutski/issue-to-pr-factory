@@ -43,3 +43,9 @@ test('while busy, Post and retry is disabled', () => {
   const form = mount(AnswerForm, { props: { issue: 401, busy: true } });
   expect(form.find('[data-post]').attributes('disabled')).toBeDefined();
 });
+
+test('Cancel and Post and retry say what they do on hover', () => {
+  const form = mount(AnswerForm, { props: { issue: 401, busy: false } });
+  expect(form.find('[data-cancel]').attributes('title')).toBe('Close the form without posting');
+  expect(form.find('[data-post]').attributes('title')).toBe('Post the answer as a comment on the issue, then run the stage again');
+});

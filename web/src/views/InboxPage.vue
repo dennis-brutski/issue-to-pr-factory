@@ -17,6 +17,10 @@ const filter = ref<Filter>('all');
 const items = computed(() => shown(store.items, filter.value));
 const count = (f: Filter) => shown(store.items, f).length;
 const FILTERS: [Filter, string][] = [['all', 'All'], ['stopped', 'Stopped'], ['setup', 'Setup'], ['ready', 'Ready']];
+/** What each filter keeps, shown on hover. */
+const KEEPS: Record<Filter, string> = {
+  all: 'Show every item', stopped: 'Show only stopped runs', setup: 'Show only setups that wait for approval', ready: 'Show only issues ready to approve',
+};
 /** What an empty filter says (not in the prototype). */
 const NONE: Record<Filter, string> = {
   all: '', stopped: 'Nothing stopped.', setup: 'No setup waits for approval.', ready: 'No issue is ready to approve.',
@@ -48,6 +52,7 @@ onMounted(() => void store.load());
         :key="f"
         type="button"
         :aria-pressed="filter === f"
+        :title="KEEPS[f]"
         @click="filter = f"
       >
         {{ label }} <span class="mono">{{ count(f) }}</span>
@@ -81,6 +86,7 @@ onMounted(() => void store.load());
     <BaseButton
       variant="ghost"
       data-all
+      :title="KEEPS.all"
       @click="filter = 'all'"
     >
       Show all {{ store.count }}
