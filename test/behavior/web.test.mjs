@@ -342,28 +342,28 @@ test('GET /api/stats?days=7 counts a finished run\'s pull request and its cost f
 });
 
 test('PATCH /api/settings with pollSec changes how often the running loop polls, and DELETE /api/settings/pollSec puts the file\'s value back', async () => {
-  const w = await world({ settings: { webPort: 0, pollSec: 1 } });
+  const w = await world({ settings: { webPort: 0, pollSec: 0.2 } });
   try {
     const f = w.start();
     await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
     const { send } = await enter(f);
     // When the next poll line lands.
     const nextPoll = async () => { const seen = polls(f); await w.until(() => polls(f) > seen, 20000, 'the next poll'); return Date.now(); };
-    const patched = await send('PATCH', '/api/settings', { pollSec: 6 });
+    const patched = await send('PATCH', '/api/settings', { pollSec: 2 });
     assert.equal(patched.status, 200, await patched.clone().text());
-    assert.equal((await patched.json()).settings.find((s) => s.key === 'pollSec').value, 6);
-    await nextPoll(); // ends the 1 s wait that began before the change
+    assert.equal((await patched.json()).settings.find((s) => s.key === 'pollSec').value, 2);
+    await nextPoll(); // ends the 0.2 s wait that began before the change
     const from = await nextPoll();
-    assert.ok(await nextPoll() - from >= 5500, 'the loop waits 6 s between polls');
+    assert.ok(await nextPoll() - from >= 1800, 'the loop waits 2 s between polls');
 
     const reset = await send('DELETE', '/api/settings/pollSec');
     assert.equal(reset.status, 200, await reset.clone().text());
-    assert.deepEqual((await reset.json()).settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 1, source: 'target', editable: true, applies: 'now', fileValue: 1 });
-    await nextPoll(); // ends the 6 s wait that began before the reset
+    assert.deepEqual((await reset.json()).settings.find((s) => s.key === 'pollSec'), { key: 'pollSec', value: 0.2, source: 'target', editable: true, applies: 'now', fileValue: 0.2 });
+    await nextPoll(); // ends the 2 s wait that began before the reset
     const again = await nextPoll();
-    assert.ok(await nextPoll() - again < 5500, 'the loop waits 1 s between polls again');
-    assert.match(f.output(), /cockpit: set pollSec to 6/);
-    assert.match(f.output(), /cockpit: reset pollSec to 1/);
+    assert.ok(await nextPoll() - again < 1800, 'the loop waits 0.2 s between polls again');
+    assert.match(f.output(), /cockpit: set pollSec to 2/);
+    assert.match(f.output(), /cockpit: reset pollSec to 0\.2/);
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
