@@ -13,11 +13,11 @@ const min = (m: number) => H + m * 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, models: [], denials: 0, reason: undefined };
 const session = (name: string, seq: number, at: number, ms: number, confidence: number | null = null) =>
-  ({ name, seq, at, confidence, usage: { ...usage, durationMs: ms, turns: 4, tokensIn: 1000, cachedIn: 500, tokensOut: 100, costUsd: 0.2 } }) as IssueRun['sessions'][number];
+  ({ name, seq, at, confidence, limited: false, usage: { ...usage, durationMs: ms, turns: 4, tokensIn: 1000, cachedIn: 500, tokensOut: 100, costUsd: 0.2 } }) as IssueRun['sessions'][number];
 const step = (name: string, at: number, ms: number, ok = true) => ({ step: name, start: iso(at), ms, ok });
 
 const first: IssueRun = {
-  issue: 409, index: 1, startedAt: min(0), endedAt: min(30), nextAt: min(100), stage: 'implement',
+  issue: 409, index: 1, startedAt: min(0), endedAt: min(30), nextAt: min(100), stage: 'implement', limited: false,
   outcome: { kind: 'pull request', url: 'https://github.com/acme/web/pull/411' },
   usage: { ...usage, costUsd: 0.4, denials: 1 },
   steps: [step('setup', min(0), 60_000), step('checks', min(28), 120_000)],
@@ -26,7 +26,7 @@ const first: IssueRun = {
 };
 const second: IssueRun = {
   issue: 409, index: 2, startedAt: min(100), endedAt: min(110), nextAt: null, stage: 'review',
-  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, usage: { ...usage, costUsd: 0.1 },
+  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, limited: false, usage: { ...usage, costUsd: 0.1 },
   steps: [], sessions: [session('rework', 1, min(100), 10 * 60_000)], waits: [],
 };
 const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411' }, runs: [first, second] };
