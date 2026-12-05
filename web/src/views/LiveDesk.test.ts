@@ -187,3 +187,14 @@ test('the stage, the branch, the issue link and the session explain themselves o
   expect(desk.find('.meta a').attributes('title')).toBe('Open the issue on GitHub in a new tab');
   expect(desk.find('.card-h .chip').attributes('title')).toBe('The agent session that runs now');
 });
+
+test('an open Stop popup does not move to the next run when the shown run ends', async () => {
+  const next = makeRun({ issue: 13, startedAt: NOW - 1000 });
+  const { desk } = await mountDesk([makeRun({ issue: 12, startedAt: NOW - 9000 }), next]);
+  await desk.find('.top .btn-stop').trigger('click');
+  expect(desk.find('[role=dialog]').text()).toContain('Stop #12?');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [next] });
+  await desk.vm.$nextTick();
+  expect(desk.find('.head .tag').text()).toBe('#13');
+  expect(desk.find('[role=dialog]').exists()).toBe(false);
+});
