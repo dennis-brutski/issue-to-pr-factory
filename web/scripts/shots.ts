@@ -1,7 +1,8 @@
 // `npm run shots`: screenshots of the built page and of Claude Design's prototype, at the sizes and themes the owner
 // checks, for the review to compare (AGENTS.md, Look check). The page gets a fixed live state from a fake /api/events,
 // the idle limit from a fake /api/settings, fixed stats from a fake /api/stats and a fixed inbox from a fake /api/inbox
-// (with its setup diff); Live, Stats and the inbox are shot, each beside the prototype's own screen.
+// (with its setup diff); Live, Stats and the inbox are shot, each beside the prototype's own screen. History is shot
+// while it loads, against an /api/history that never answers, beside the prototype with Data → First load clicked.
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -23,11 +24,18 @@ const liveReady = (width: number) => [
   width < 640 || width >= 2000 ? '[aria-label="Waits for you"] .ic' : '.badge',
   ...(width >= 3200 ? ['[aria-label="Last 30 days"] .tile'] : []),
 ];
-const SCREENS = [
+// A screen whose prototype needs a demo control clicked first names it in `click`: the prototype opens on Settings,
+// where the controls are, clicks it, then goes to the screen.
+type Screen = { path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string };
+const SCREENS: Screen[] = [
   { path: '/', hash: '', suffix: '', ready: liveReady },
   { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
   { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
-] as const;
+  {
+    path: '/#/history', hash: '#/history', suffix: '-history-loading', ready: () => ['[aria-busy="true"] .sk'],
+    click: '[data-act="fetch"][data-v="loading"]',
+  },
+];
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -199,6 +207,7 @@ const server = createServer((req, res) => {
     json(res, inboxAt(Date.now()));
     return;
   }
+  if (path === '/api/history') return; // never answers, so History stays loading
   if (path === '/api/items/407/setup-diff') {
     json(res, { sha: SETUP_SHA, files: ['package.json', 'package-lock.json'], diff: SETUP_DIFF });
     return;
@@ -226,7 +235,14 @@ try {
         for (const ready of screen.ready(width)) await page.waitForSelector(ready, { timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: join(OUT, `page${screen.suffix}-${width}-${theme}.png`) });
-        await page.goto(PROTOTYPE + screen.hash, { waitUntil: 'load' });
+        if (screen.click) {
+          await page.goto(`${PROTOTYPE}#/settings`, { waitUntil: 'load' });
+          await page.locator(screen.click).click();
+          await page.evaluate((hash) => { location.hash = hash; }, screen.hash);
+          for (const ready of screen.ready(width)) await page.waitForSelector(ready, { timeout: 10_000 });
+        } else {
+          await page.goto(PROTOTYPE + screen.hash, { waitUntil: 'load' });
+        }
         await page.screenshot({ path: join(OUT, `prototype${screen.suffix}-${width}-${theme}.png`) });
       }
       await context.close();

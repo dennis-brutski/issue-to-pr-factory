@@ -80,9 +80,36 @@ test('the usage card shows cost, tokens and denials', async () => {
   expect(usage.text()).toContain('2 denied');
 });
 
-test('an unknown issue shows the empty state with a link back to Live', async () => {
+test('an unknown issue says it is not running, with links to its history and back to Live', async () => {
   const run = await mountRun([twoRounds], '/run/99');
-  expect(run.find('.empty').text()).toContain('Nothing to do.');
-  expect(run.find('.empty a').attributes('href')).toBe('/live');
+  expect(run.find('.empty').text()).toContain('#99 is not running.');
+  expect(run.findAll('.empty a').map((a) => [a.text(), a.attributes('href')])).toEqual([
+    ['See its history', '/history/99'], ['Back to Live', '/live'],
+  ]);
+  expect(run.text()).not.toContain('Nothing to do.');
   expect(run.find('.vl').exists()).toBe(false);
+});
+
+test('an ended run still in the state keeps showing its details', async () => {
+  const ended = { ...twoRounds, status: 'done' as const, endedAt: NOW, end: 'merged' as const, costUsd: 1.5 };
+  const run = await mountRun([ended], '/run/13');
+  expect(run.find('h1').text()).toBe('Add a sort order');
+  expect(run.find('.vl').exists()).toBe(true);
+  expect(run.find('[aria-label="Usage"]').text()).toContain('1.50');
+  expect(run.text()).not.toContain('is not running');
+});
+
+test('while connecting, the page says so in the loading card', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/run/13');
+  const run = mount(RunPhone, { global: { plugins: [pinia, router] } });
+  expect(run.find('[role=status] b').text()).toBe('Connecting to the factory…');
+  expect(run.text()).not.toContain('Nothing to do.');
+  expect(run.text()).not.toContain('is not running');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [twoRounds] });
+  await run.vm.$nextTick();
+  expect(run.find('[role=status]').exists()).toBe(false);
+  expect(run.find('h1').text()).toBe('Add a sort order');
 });

@@ -1,6 +1,7 @@
-<!-- prototype: liveDeskH, emptyLiveH -->
+<!-- prototype: liveDeskH, emptyLiveH, liveConnectingH -->
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
@@ -8,7 +9,9 @@ import IssueTag from '../components/base/IssueTag.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
 import IdleReadout from '../components/live/IdleReadout.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
+import NotRunning from '../components/live/NotRunning.vue';
 import NowReadout from '../components/live/NowReadout.vue';
 import RunPipeline from '../components/live/RunPipeline.vue';
 import StopButton from '../components/live/StopButton.vue';
@@ -22,6 +25,9 @@ import { useSettingsStore } from '../stores/settings';
 const store = useCockpitStore();
 const now = useNow();
 const run = useShownRun();
+const route = useRoute();
+/** On /run/<n>, the issue asked for. */
+const asked = computed(() => (route.name === 'run' ? Number(route.params.issue) : null));
 const since = (ms: number) => clock((now.value - ms) / 1000);
 const live = computed(() => store.connection === 'live');
 
@@ -31,7 +37,17 @@ if (!settings.settings) void settings.load();
 </script>
 
 <template>
-  <LiveEmpty v-if="!run" />
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+  />
+  <template v-else-if="!run">
+    <NotRunning
+      v-if="asked !== null"
+      :issue="asked"
+    />
+    <LiveEmpty v-else />
+  </template>
   <template v-else>
     <div class="top">
       <div class="head">

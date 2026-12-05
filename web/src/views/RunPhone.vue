@@ -1,4 +1,4 @@
-<!-- prototype: runPhoneH -->
+<!-- prototype: runPhoneH, liveConnectingH -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -7,7 +7,8 @@ import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
-import LiveEmpty from '../components/live/LiveEmpty.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
+import NotRunning from '../components/live/NotRunning.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
@@ -20,9 +21,10 @@ const route = useRoute();
 const now = useNow();
 const since = (ms: number) => clock((now.value - ms) / 1000);
 
+const issue = computed(() => Number(route.params.issue));
+// An ended run still in the state keeps its details here.
 const run = computed(() => {
-  const issue = Number(route.params.issue);
-  const runs = store.state?.runs.filter((r) => r.issue === issue) ?? [];
+  const runs = store.state?.runs.filter((r) => r.issue === issue.value) ?? [];
   return runs.find((r) => r.status === 'running') ?? runs.at(-1);
 });
 const running = computed(() => run.value?.status === 'running');
@@ -37,14 +39,22 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 </script>
 
 <template>
-  <LiveEmpty v-if="!run">
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+    phone
+  />
+  <NotRunning
+    v-else-if="!run"
+    :issue="issue"
+  >
     <RouterLink
       to="/live"
       class="back-live"
     >
       Back to Live
     </RouterLink>
-  </LiveEmpty>
+  </NotRunning>
   <template v-else>
     <div class="head">
       <RouterLink

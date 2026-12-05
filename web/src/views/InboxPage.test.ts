@@ -109,3 +109,35 @@ test('an inbox that cannot be read says why', async () => {
   await flushPromises();
   expect(page.find('[role=alert]').text()).toContain('gh failed');
 });
+
+test('before the inbox is read, the page shows the loading card and not that nothing waits', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  let answer: (r: { ok: true; inbox: Inbox }) => void = () => {};
+  vi.mocked(inbox).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  const loading = page.find('[role=status]');
+  expect(loading.text()).toBe('Loading…');
+  expect(page.find('[aria-busy="true"]').find('[role=status]').element).toBe(loading.element);
+  expect(page.findAll('.ic .sk').length).toBeGreaterThan(0);
+  expect(page.text()).not.toContain('Nothing waits for you.');
+  answer({ ok: true, inbox: makeInbox() });
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.find('.empty').text()).toContain('Nothing waits for you.');
+});
+
+test('while the inbox loads, the filters wait for it', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  vi.mocked(inbox).mockReturnValue(new Promise(() => {}));
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/inbox');
+  const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  expect(page.findAll('.ic')).toHaveLength(3);
+  expect(page.find('[aria-label=Filter]').exists()).toBe(false);
+});

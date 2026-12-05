@@ -445,7 +445,7 @@ function historySetup({ fail = null } = {}) {
   };
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
   const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
-  const one = async (n) => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams() }));
+  const one = async (n, q = '') => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams(q) }));
   return { list, one, calls, titleReads, min, pr, later: (ms) => { time += ms; } };
 }
 
@@ -526,6 +526,33 @@ test('an issue with no logs is a 404', async () => {
   assert.deepEqual(calls, { comments: 0, events: 0 });
 });
 
+test('within the 60 s, ?fresh=1 on the history list reads its gh lists again', async () => {
+  const { list, calls, titleReads, later } = historySetup();
+  await list();
+  later(10_000);
+  assert.equal((await list('fresh=1')).status, 200);
+  assert.deepEqual([calls.comments, titleReads.count], [2, 2]);
+  await list();
+  assert.deepEqual([calls.comments, titleReads.count], [2, 2]);
+});
+
+test("within the 60 s, ?fresh=1 on one issue's history reads its gh lists again", async () => {
+  const { one, calls, titleReads, later } = historySetup();
+  await one(7);
+  later(10_000);
+  assert.equal((await one(7, 'fresh=1')).status, 200);
+  assert.deepEqual([calls.comments, calls.events, titleReads.count], [2, 2, 2]);
+});
+
+test('another value of fresh on the history routes is 400 and calls no gh', async () => {
+  const { list, one, calls, titleReads } = historySetup();
+  for (const fresh of ['0', 'true', 'yes', '']) {
+    assert.deepEqual(await list(`fresh=${fresh}`), { status: 400, body: { error: 'fresh must be 1' } }, fresh);
+    assert.deepEqual(await one(7, `fresh=${fresh}`), { status: 400, body: { error: 'fresh must be 1' } }, fresh);
+  }
+  assert.deepEqual([calls.comments, calls.events, titleReads.count], [0, 0, 0]);
+});
+
 test('the history routes answer 502 when gh fails, cut to 300 characters, and do not keep the failure', async () => {
   const { list, one, calls } = historySetup({ fail: `gh failed: ${'x'.repeat(400)}` });
   const r = await list();
@@ -600,6 +627,24 @@ test('the stats route shares one read of GitHub per days for 5 minutes', async (
   later(2_000);
   await stats();
   assert.equal(calls.prs, 3);
+});
+
+test('within the 5 minutes, ?fresh=1 on the stats reads GitHub again', async () => {
+  const { stats, calls, later } = statsSetup();
+  await stats();
+  later(60_000);
+  assert.equal((await stats('fresh=1')).status, 200);
+  assert.deepEqual(calls, { prs: 2, comments: 2, events: 2 });
+  await stats();
+  assert.deepEqual(calls, { prs: 2, comments: 2, events: 2 });
+});
+
+test('another value of fresh on the stats is 400 and calls no gh', async () => {
+  const { stats, calls } = statsSetup();
+  for (const fresh of ['0', 'true', 'yes', '']) {
+    assert.deepEqual(await stats(`fresh=${fresh}`), { status: 400, body: { error: 'fresh must be 1' } }, fresh);
+  }
+  assert.deepEqual(calls, { prs: 0, comments: 0, events: 0 });
 });
 
 test('the stats route answers 502 when gh fails, cut to 300 characters, and does not keep the failure', async () => {

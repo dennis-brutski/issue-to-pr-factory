@@ -129,6 +129,48 @@ test('without a build the bare page is served', async (t) => {
   assert.match(html, /the full page is not built: run <code>npm run build<\/code> in <code>web\/<\/code>/);
 });
 
+test('a built file under assets/ is kept for good', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  mkdirSync(join(dist, 'assets'));
+  writeFileSync(join(dist, 'assets', 'app-1a2b.js'), 'console.log(1)');
+  const res = await fetch(`${web.url}/assets/app-1a2b.js`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+});
+
+test('index.html and other built files outside assets/ are checked again on every load', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  writeFileSync(join(dist, 'icon.svg'), '<svg/>');
+  for (const path of ['/', '/index.html', '/icon.svg']) {
+    const res = await fetch(`${web.url}${path}`, { headers: { cookie } });
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get('cache-control'), 'no-cache', path);
+  }
+});
+
+test('the bare page is checked again on every load', async (t) => {
+  const { web } = await serve(t);
+  const res = await fetch(`${web.url}/`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+});
+
+test('icons, fonts and the manifest are served with their type', async (t) => {
+  const { web, dist } = await serve(t, { index: '<p>built</p>' });
+  const files = {
+    'icon.png': 'image/png',
+    'favicon.ico': 'image/x-icon',
+    'font.woff': 'font/woff',
+    'site.webmanifest': 'application/manifest+json',
+  };
+  for (const [name, type] of Object.entries(files)) {
+    writeFileSync(join(dist, name), 'x');
+    const res = await fetch(`${web.url}/${name}`, { headers: { cookie } });
+    assert.equal(res.status, 200, name);
+    assert.equal(res.headers.get('content-type'), type, name);
+  }
+});
+
 test('anything else is 404 JSON', async (t) => {
   const { web } = await serve(t);
   for (const path of ['/nope.js', '/api/nope', '/assets']) {
@@ -500,3 +542,95 @@ test('a body over 64 KB sent without a length is 400 too', async (t) => {
   assert.equal(res.status, 400);
   assert.equal(stop.calls.length, 0);
 });
+
+test('a GET route answer has an ETag and is checked again on every use', async (t) => {
+  const list = recorder({ status: 200, body: [1] });
+  const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
+  const res = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('etag') ?? '', /^"[0-9a-f]+"$/);
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+});
+
+test('a GET with the ETag it was given gets 304 and no body', async (t) => {
+  const list = recorder({ status: 200, body: [1] });
+  const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  const again = await raw304(web.url, '/api/list', etag);
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+  assert.equal(again.etag, etag);
+});
+
+test('a GET whose If-None-Match lists the ETag among others gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  const again = await raw304(web.url, '/api/list', `"x", ${etag}`);
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match holds the weak form of the ETag gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  const again = await raw304(web.url, '/api/list', `W/${etag}`);
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match is * gets 304', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const again = await raw304(web.url, '/api/list', '*');
+  assert.equal(again.status, 304);
+  assert.equal(again.body, '');
+});
+
+test('a GET whose If-None-Match holds only other ETags gets 200', async (t) => {
+  const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
+  const again = await raw304(web.url, '/api/list', '"x", W/"y"');
+  assert.equal(again.status, 200);
+  assert.deepEqual(JSON.parse(again.body), [1]);
+});
+
+test('a GET whose answer changed gets 200 and a new ETag, even with the old one', async (t) => {
+  let body = [1];
+  const { web } = await serveRoutes(t, { 'GET /api/list': () => ({ status: 200, body }) });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const etag = first.headers.get('etag') ?? '';
+  body = [1, 2];
+  const again = await raw304(web.url, '/api/list', etag);
+  assert.equal(again.status, 200);
+  assert.deepEqual(JSON.parse(again.body), [1, 2]);
+  assert.match(again.etag ?? '', /^"[0-9a-f]+"$/);
+  assert.notEqual(again.etag, etag);
+});
+
+test('writes and error answers get no ETag', async (t) => {
+  const { web } = await serveRoutes(t, {
+    'POST /api/runs/:issue/stop': recorder().handler,
+    'GET /api/missing': recorder({ status: 404, body: { error: 'no' } }).handler,
+  });
+  const write = await post(web, '/api/runs/12/stop', '{}');
+  assert.equal(write.status, 200);
+  assert.equal(write.headers.get('etag'), null);
+  const missing = await fetch(`${web.url}/api/missing`, { headers: { cookie } });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('etag'), null);
+});
+
+/** A GET with `If-None-Match`, on a raw request so nothing between keeps or fills in the body. */
+function raw304(url, path, etag) {
+  const { port } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: { cookie, 'if-none-match': etag } }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, etag: res.headers.etag, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}

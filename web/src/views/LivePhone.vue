@@ -1,4 +1,4 @@
-<!-- prototype: livePhoneH (the queue count comes with its data) -->
+<!-- prototype: livePhoneH (the queue count comes with its data), liveConnectingH -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -6,6 +6,8 @@ import StatusDot from '../components/base/StatusDot.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
+import InboxSkeleton from '../components/inbox/InboxSkeleton.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
 import WarningsPopover from '../components/shell/WarningsPopover.vue';
@@ -17,107 +19,121 @@ const runs = computed(() => store.runningOldestFirst);
 const inbox = useInboxStore();
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
+/** An inbox was read, so the page knows what waits (not while it loads or could never be read). */
+const known = computed(() => inbox.inbox !== null);
 
 /** The state card's heading, its tone and the line under it. */
 const head = computed(() => {
   if (store.connection === 'offline') return { text: 'Factory offline', tone: 'idle', sub: 'reconnecting…' } as const;
   if (store.halted) return { text: 'Halted', tone: 'fail', sub: `factory ${store.state?.phase}` } as const;
-  return { text: 'All fine', tone: 'run', sub: inbox.count || inbox.unread ? '' : 'nothing waits for you' } as const;
+  return { text: 'All fine', tone: 'run', sub: inbox.count || !known.value ? '' : 'nothing waits for you' } as const;
 });
 </script>
 
 <template>
-  <BaseCard
-    class="state"
-    aria-label="Factory state"
-  >
-    <div class="head">
-      <StatusDot :tone="head.tone" /><span :class="['head-t', head.tone]">{{ head.text }}</span>
-    </div>
-    <div
-      v-if="head.sub"
-      class="dim head-sub"
-    >
-      {{ head.sub }}
-    </div>
-    <div class="counts">
-      <div data-count="running">
-        <div class="mono n run">
-          {{ runs.length }}
-        </div>
-        <div class="faint n-l">
-          running
-        </div>
-      </div>
-      <div data-count="waiting">
-        <div class="mono n wait">
-          {{ inbox.unread ? '—' : inbox.count }}
-        </div>
-        <div class="faint n-l">
-          wait for you
-        </div>
-      </div>
-    </div>
-    <div class="faint foot">
-      <span>poll <span class="mono dim">{{ store.state?.poll ?? '—' }}</span></span>
-      <template v-if="warnings.length">
-        <span>·</span>
-        <button
-          class="linkbtn"
-          type="button"
-          data-warnings
-          :aria-expanded="warnOpen"
-          @click="warnOpen = !warnOpen"
-        >
-          ⚠ {{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}
-        </button>
-      </template>
-    </div>
-  </BaseCard>
-  <WarningsPopover
-    v-model:open="warnOpen"
-    :warnings="warnings"
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+    phone
   />
-  <section
-    class="list"
-    aria-label="Waits for you"
-  >
-    <div class="sec-h">
-      <h2>Waits for you</h2>
-      <RouterLink
-        to="/inbox"
-        class="dim all"
+  <template v-else>
+    <BaseCard
+      class="state"
+      aria-label="Factory state"
+    >
+      <div class="head">
+        <StatusDot :tone="head.tone" /><span :class="['head-t', head.tone]">{{ head.text }}</span>
+      </div>
+      <div
+        v-if="head.sub"
+        class="dim head-sub"
       >
-        all{{ inbox.unread ? '' : ` ${inbox.count}` }}
-      </RouterLink>
-    </div>
-    <InboxCard
-      v-for="entry in inbox.items.slice(0, 2)"
-      :key="`${entry.kind}-${entry.item.number}`"
-      :entry="entry"
-      compact
+        {{ head.sub }}
+      </div>
+      <div class="counts">
+        <div data-count="running">
+          <div class="mono n run">
+            {{ runs.length }}
+          </div>
+          <div class="faint n-l">
+            running
+          </div>
+        </div>
+        <div data-count="waiting">
+          <div class="mono n wait">
+            {{ known ? inbox.count : '—' }}
+          </div>
+          <div class="faint n-l">
+            wait for you
+          </div>
+        </div>
+      </div>
+      <div class="faint foot">
+        <span>poll <span class="mono dim">{{ store.state?.poll ?? '—' }}</span></span>
+        <template v-if="warnings.length">
+          <span>·</span>
+          <button
+            class="linkbtn"
+            type="button"
+            data-warnings
+            :aria-expanded="warnOpen"
+            @click="warnOpen = !warnOpen"
+          >
+            ⚠ {{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}
+          </button>
+        </template>
+      </div>
+    </BaseCard>
+    <WarningsPopover
+      v-model:open="warnOpen"
+      :warnings="warnings"
     />
-    <InboxError
-      v-if="inbox.unread"
-      :error="inbox.error ?? ''"
-    />
-    <InboxEmpty v-else-if="!inbox.count" />
-  </section>
-  <section
-    class="list"
-    aria-label="Running"
-  >
-    <div class="sec-h">
-      <h2>Running</h2>
-      <span class="faint mono">{{ runs.length }}</span>
-    </div>
-    <PhoneRunCard
-      v-for="run in runs"
-      :key="run.issue"
-      :run="run"
-    />
-    <LiveEmpty v-if="!runs.length" />
-  </section>
+    <section
+      class="list"
+      aria-label="Waits for you"
+    >
+      <div class="sec-h">
+        <h2>Waits for you</h2>
+        <RouterLink
+          to="/inbox"
+          class="dim all"
+        >
+          all{{ known ? ` ${inbox.count}` : '' }}
+        </RouterLink>
+      </div>
+      <InboxCard
+        v-for="entry in inbox.items.slice(0, 2)"
+        :key="`${entry.kind}-${entry.item.number}`"
+        :entry="entry"
+        compact
+      />
+      <InboxSkeleton
+        v-if="inbox.loading"
+        :cards="1"
+        one
+      />
+      <InboxError
+        v-else-if="inbox.unread"
+        :error="inbox.error ?? ''"
+      />
+      <InboxEmpty v-else-if="!inbox.count" />
+    </section>
+    <section
+      class="list"
+      aria-label="Running"
+    >
+      <div class="sec-h">
+        <h2>Running</h2>
+        <span class="faint mono">{{ runs.length }}</span>
+      </div>
+      <PhoneRunCard
+        v-for="run in runs"
+        :key="run.issue"
+        :run="run"
+      />
+      <LiveEmpty v-if="!runs.length" />
+    </section>
+  </template>
 </template>
 
 <style scoped>

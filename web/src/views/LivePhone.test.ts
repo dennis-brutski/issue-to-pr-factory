@@ -79,6 +79,8 @@ test('the state card counts what waits, and Waits for you shows the first two as
 
 test('with nothing waiting, the state card says so and Waits for you says nothing waits', async () => {
   const phone = await mountPhone();
+  useInboxStore().inbox = makeInbox();
+  await phone.vm.$nextTick();
   expect(phone.find('[aria-label="Factory state"]').text()).toContain('nothing waits for you');
   expect(phone.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
 });
@@ -96,4 +98,39 @@ test('when the inbox never loaded, Live says it could not be read and never that
   expect(waits.find('[role=alert]').text()).toContain('GitHub did not answer');
   expect(waits.text()).not.toContain('Nothing waits for you.');
   expect(waits.find('a[href="/inbox"]').text()).toBe('all');
+});
+
+test('before the inbox is read, Waits for you shows the loading card and the state card claims nothing', async () => {
+  const phone = await mountPhone();
+  const state = phone.find('[aria-label="Factory state"]');
+  expect(state.text()).not.toContain('nothing waits for you');
+  expect(state.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['—', 'wait for you']);
+  const waits = phone.find('[aria-label="Waits for you"]');
+  expect(waits.find('[role=status]').text()).toBe('Loading…');
+  expect(waits.find('[aria-busy="true"]').findAll('.ic')).toHaveLength(1);
+  expect(waits.text()).not.toContain('Nothing waits for you.');
+  expect(waits.find('a[href="/inbox"]').text()).toBe('all');
+  useInboxStore().inbox = makeInbox();
+  await phone.vm.$nextTick();
+  expect(waits.find('[role=status]').exists()).toBe(false);
+  expect(waits.text()).toContain('Nothing waits for you.');
+  expect(state.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['0', 'wait for you']);
+});
+
+test('while connecting, Live says so in place of its sections, not Nothing to do.', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live');
+  const phone = mount(LivePhone, { global: { plugins: [pinia, router] } });
+  expect(phone.find('[aria-label="Live"][aria-busy="true"] [role=status] b').text()).toBe('Connecting to the factory…');
+  expect(phone.findAll('.ghost')).toHaveLength(2);
+  expect(phone.find('[aria-label="Running"]').exists()).toBe(false);
+  expect(phone.text()).not.toContain('Nothing to do.');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  await phone.vm.$nextTick();
+  const running = phone.find('[aria-label="Running"]');
+  expect(phone.find('[aria-label="Live"]').exists()).toBe(false);
+  expect(running.find('[role=status]').exists()).toBe(false);
+  expect(running.text()).toContain('Nothing to do.');
 });

@@ -142,6 +142,15 @@ test('agentSettings lets agents read the skills, never write them', () => {
   assert.ok(!JSON.stringify(none).includes('skills'));
 });
 
+test("agentSettings lets agents read the issue's images folder, never write it", () => {
+  const s = agentSettings('/r/worktrees/issue-1', { ...config, runDir: '/r', imagesDir: '/r/logs/issue-1/images' });
+  assert.ok(s.permissions.allow.includes('Read(//r/logs/issue-1/images/**)'));
+  assert.ok(!s.permissions.allow.some((p) => /^(Edit|Write)\(.*images/.test(p)));
+  const none = agentSettings('/r/worktrees/issue-1', { ...config, runDir: '/r' });
+  assert.deepEqual(none.permissions.allow.filter((r) => /^(Read|Edit|Write)/.test(r)),
+    ['Read(//r/worktrees/issue-1/**)', 'Edit(//r/worktrees/issue-1/**)', 'Write(//r/worktrees/issue-1/**)']);
+});
+
 test('a budget adds --max-budget-usd and keeps --disallowedTools last', () => {
   const a = buildArgs({ ...base, maxBudgetUsd: 2 });
   assert.equal(a[a.indexOf('--max-budget-usd') + 1], '2');
