@@ -27,6 +27,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/history/:issue', name: 'history-run', component: HistoryRun, meta: { navAs: 'history' } },
   { path: '/stats', name: 'stats', component: StatsPage, meta: { nav: { label: 'Stats', icon: 'stats' } } },
   { path: '/settings', name: 'settings', component: SettingsPage, meta: { nav: { label: 'Settings', icon: 'settings' } } },
+  // A mistyped address goes to Live instead of an empty page.
+  { path: '/:unknown(.*)*', redirect: '/live' },
 ];
 
 /**

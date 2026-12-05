@@ -85,3 +85,9 @@ test('/inbox shows the inbox, with the inbox icon in the navigation', async () =
   expect(router.currentRoute.value.matched[0].components?.default).toBe(InboxPage);
   expect(router.currentRoute.value.meta.nav).toEqual({ label: 'Inbox', icon: 'inbox' });
 });
+
+test('an unknown address goes to /live', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/no/such/page');
+  expect(router.currentRoute.value.path).toBe('/live');
+});

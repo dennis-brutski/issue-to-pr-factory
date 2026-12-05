@@ -1,7 +1,7 @@
 <!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, onMounted, onUnmounted, watch, watchEffect } from 'vue';
+import { START_LOCATION, useRouter } from 'vue-router';
 import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
 import BasePill from './components/base/BasePill.vue';
@@ -38,11 +38,23 @@ watchEffect(() => {
 const offline = computed(() => store.connection === 'offline');
 const settings = computed(() => hasSettings(router));
 
+// A screen reader starts reading the new page: focus goes to main when the path changes, not on the first load or a new query.
+function focusMain() {
+  document.getElementById('main')?.focus();
+}
+const stopFocus = router.afterEach((to, from, failure) => {
+  if (failure || from === START_LOCATION || to.path === from.path) return;
+  nextTick(focusMain);
+});
+
 let close: (() => void) | undefined;
 onMounted(() => {
   close = connect({ state: (s) => store.receive(s), lost: () => store.lost(), loggedOut: () => store.loggedOut() });
 });
-onUnmounted(() => close?.());
+onUnmounted(() => {
+  close?.();
+  stopFocus();
+});
 </script>
 
 <template>
@@ -52,6 +64,11 @@ onUnmounted(() => close?.());
     class="app phone"
     :class="{ 'is-off': offline }"
   >
+    <a
+      href="#main"
+      class="skip"
+      @click.prevent="focusMain"
+    >Skip to content</a>
     <div class="top">
       <AppIcon
         name="factory"
@@ -83,9 +100,13 @@ onUnmounted(() => close?.());
       </RouterLink>
     </div>
     <AppBanner />
-    <div class="scroll">
+    <main
+      id="main"
+      class="scroll"
+      tabindex="-1"
+    >
       <RouterView />
-    </div>
+    </main>
     <PhoneTabs :waiting="inbox.count" />
     <AppToasts />
   </div>
@@ -94,6 +115,11 @@ onUnmounted(() => close?.());
     class="app"
     :class="{ 'is-off': offline }"
   >
+    <a
+      href="#main"
+      class="skip"
+      @click.prevent="focusMain"
+    >Skip to content</a>
     <StatusBar />
     <AppBanner />
     <div class="body">
@@ -101,6 +127,7 @@ onUnmounted(() => close?.());
       <main
         id="main"
         class="main"
+        tabindex="-1"
       >
         <RouterView />
       </main>
@@ -120,5 +147,8 @@ onUnmounted(() => close?.());
 .repo{font-weight:600}
 .grow{flex:1}
 .home{display:inline-flex;gap:.3rem;align-items:center;font-size:var(--t-xs);text-decoration:none;min-height:2.75rem}
+.skip{position:absolute;left:.5rem;top:.5rem;z-index:60;padding:.5rem .75rem;border-radius:var(--r-md);background:var(--surface);color:var(--text);border:1px solid var(--line-2);transform:translateY(-200%)}
+.skip:focus{transform:none}
+main:focus{outline:none}
 .scroll{flex:1;overflow:auto;padding:0 1rem 1rem;display:flex;flex-direction:column;gap:1rem}
 </style>
