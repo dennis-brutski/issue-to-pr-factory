@@ -60,8 +60,17 @@ test('a stopped card shows the issue, its stage, the reason, when, the detail an
 
 test('a stop that says more shows it under Details', async () => {
   const card = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n`npm test` failed:\n\nexpected 1, got 2' }));
-  expect(card.find('.detail').text()).toBe('`npm test` failed:');
-  expect(card.find('details.more .log').text()).toBe('`npm test` failed:\n\nexpected 1, got 2');
+  expect(card.find('.detail').text()).toBe('npm test failed:');
+  expect(card.find('.detail code').text()).toBe('npm test');
+  expect(card.findAll('details.more .log p').map((p) => p.text())).toEqual(['npm test failed:', 'expected 1, got 2']);
+});
+
+test('a stop shows its markdown formatted, with code blocks kept as they are', async () => {
+  const stop = '🏭 **Factory stopped (implement).**\n\n**A check failed.**\n\n- `npm test`\n\n```\nexpected 1\ngot 2\n```';
+  const card = await mountCard(stopped({ stop }));
+  expect(card.find('.detail strong').text()).toBe('A check failed.');
+  expect(card.find('details.more .log li code').text()).toBe('npm test');
+  expect(card.find('details.more .log pre').text()).toBe('expected 1\ngot 2');
 });
 
 test('a stop that was not clear shows the confidence and puts Answer and retry first', async () => {
@@ -115,6 +124,14 @@ test('Post and retry with an empty answer refuses and marks the field', async ()
   await flushPromises();
   expect(retry).not.toHaveBeenCalled();
   expect(card.find('textarea').attributes('aria-invalid')).toBe('true');
+});
+
+test('a ready card shows the issue body formatted, and never its raw html', async () => {
+  const body = '## Goal\n\nFollow the **system** setting.\n\n<img src=x onerror=alert(1)>';
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { body }) });
+  expect(card.find('.detail h2').text()).toBe('Goal');
+  expect(card.find('.detail strong').text()).toBe('system');
+  expect(card.find('.detail img').exists()).toBe(false);
 });
 
 test('a ready card approves for implement or explore', async () => {

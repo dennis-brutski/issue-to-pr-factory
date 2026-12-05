@@ -9,10 +9,18 @@ const html = computed(() => render(props.text, props.inline));
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -->
-  <span v-if="inline" class="md md-inline" v-html="html" />
-  <!-- eslint-disable-next-line vue/no-v-html -->
-  <div v-else class="md" v-html="html" />
+  <!-- eslint-disable vue/no-v-html -->
+  <span
+    v-if="inline"
+    class="md md-inline"
+    v-html="html"
+  />
+  <div
+    v-else
+    class="md"
+    v-html="html"
+  />
+  <!-- eslint-enable vue/no-v-html -->
 </template>
 
 <style scoped>
