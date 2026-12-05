@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../types';
-import { roundSeconds, rounds } from './rounds';
+import { FACTORY_STEPS } from '../../../lib/log-lines.mjs';
+import { knowsStep, roundSeconds, rounds } from './rounds';
 
 const AGENTS = ['gate', 'implement', 'review', 'fix', 'rework', 'explore', 'merge'];
 const S = 1000;
@@ -79,6 +80,24 @@ describe('rounds', () => {
   it('shows no steps to come after an unknown step', () => {
     const rs = rounds(run('implement', [...implement, ['auto-merge', 1500]]), 1510 * S);
     expect(nexts(rs)).toEqual([]);
+  });
+
+  it('still shows the steps to come while a run waits for a check slot', () => {
+    const steps: [string, number][] = [...implement.slice(0, 5), ['waiting for a check slot', 1429]];
+    const rs = rounds(run('implement', steps), 1440 * S);
+    expect(rs[0].steps.find((s) => s.status === 'running')?.name).toBe('waiting for a check slot');
+    expect(nexts(rs).map((s) => s.name)).toEqual(['checks', 'push', 'pull request']);
+  });
+
+  it('still shows the steps to come while a run tests on the base', () => {
+    const steps: [string, number][] = [...implement, ['tests on the base', 1500]];
+    const rs = rounds(run('implement', steps), 1510 * S);
+    expect(rs[0].steps.find((s) => s.status === 'running')?.name).toBe('tests on the base');
+    expect(nexts(rs).map((s) => s.name)).toEqual(['push', 'pull request']);
+  });
+
+  it.each(FACTORY_STEPS)('knows the factory step "%s"', (name) => {
+    expect(knowsStep(name)).toBe(true);
   });
 
   it.each([
