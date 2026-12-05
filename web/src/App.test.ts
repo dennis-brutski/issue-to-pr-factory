@@ -129,13 +129,13 @@ test('offline on a desk, the banner shows under the status bar', async () => {
   expect(app.find('.banner').text()).toContain('Factory offline — reconnecting…');
 });
 
-test('wide, Live shows every running run as a card and the rail leaves out Running', async () => {
+test('wide, Live shows every running run as a card and the rail lists Running', async () => {
   width(2560);
   const app = mountApp();
   receive({ runs: [running, { ...running, issue: 19, title: 'Add a filter', startedAt: 1 }] });
   await app.vm.$nextTick();
   expect(app.find('.rail').exists()).toBe(true);
-  expect(app.find('[data-section=running]').exists()).toBe(false);
+  expect(app.findAll('[data-section=running] .rrow .tag').map((t) => t.text())).toEqual(['#13', '#19']);
   expect(app.findAll('main .runs article')).toHaveLength(2);
 });
 

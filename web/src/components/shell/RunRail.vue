@@ -12,9 +12,6 @@ import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
 import NavLinks from './NavLinks.vue';
 
-// Wide, the Live screen shows every running run itself, so the rail leaves them out.
-withDefaults(defineProps<{ wide?: boolean }>(), { wide: false });
-
 const store = useCockpitStore();
 const inbox = useInboxStore();
 const now = useNow();
@@ -75,10 +72,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
       v-else
       class="rail-runs"
     >
-      <section
-        v-if="!wide"
-        data-section="running"
-      >
+      <section data-section="running">
         <div class="rail-h">
           <span class="lbl">Running</span><span class="mono faint count">{{ running.length }}</span>
         </div>
