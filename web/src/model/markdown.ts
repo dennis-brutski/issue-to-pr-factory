@@ -7,6 +7,8 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const line = new MarkdownIt({ html: false, linkify: true, breaks: false });
 
 for (const it of [md, line]) {
+  // No images: an <img> would make the browser fetch any address an issue body names, trackers or home-network devices.
+  it.disable('image');
   it.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
     tokens[idx].attrSet('target', '_blank');
     tokens[idx].attrSet('rel', 'noopener');

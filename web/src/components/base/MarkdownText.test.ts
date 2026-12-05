@@ -28,6 +28,13 @@ test('drops javascript: links', () => {
   expect(md.find('a').exists()).toBe(false);
 });
 
+test('renders no markdown images, so a body cannot make the browser fetch any address', () => {
+  for (const inline of [false, true]) {
+    const md = html('![x](https://example.com/a.png) ![y](http://192.168.1.1/reboot)', inline);
+    expect(md.find('img').exists()).toBe(false);
+  }
+});
+
 test('opens links in a new tab without access to this page', () => {
   const md = html('see https://github.com/acme/x/pull/3 and [the run](https://example.com/r)');
   const links = md.findAll('a');
