@@ -1,0 +1,180 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import * as lines from '../lib/log-lines.mjs';
+
+const {
+  factoryStarted, stopping, stopped, readPhase, warning, readWarning, check, readCheck, runStarted, readRunStarted,
+  sessionStarted, sessionEnded, readSession, step, readStep, longStep, readLongStep, checksFailed, readChecksFailed,
+  runEnded, readRunEnd, RUN_ENDS, indented, unindented, requeued, readRequeued, worktreeRemoved, readWorktreeRemoved,
+  usageLine, readUsage, waitStarted, readWait,
+} = lines;
+
+// One line of each kind, as its writer makes it, and what its reader gets back.
+const samples = {
+  phase: factoryStarted('for o/r (demo) at abc — polling every 60s, up to 2 at a time'),
+  warning: warning('base branch lacks x'),
+  check: check({ running: 2, until: '03:40', plan: 'plan 5h 54% · week 92%' }),
+  wait: waitStarted('2026-12-05 06:30'),
+  started: runStarted(12, 'review', { pr: 40, title: 'Fix the thing' }),
+  session: sessionEnded(12, 'gate', '3 turns · 41s'),
+  step: step(12, 'gate', 'Read lib/a.mjs'),
+  longStep: longStep(12, 'implement', '2m', 'npm test'),
+  checksFailed: checksFailed(12),
+  end: runEnded(12, 'implement', 'done', 'https://github.com/o/r/pull/41'),
+  requeued: requeued(12),
+  removed: worktreeRemoved(12),
+};
+const readers = {
+  phase: readPhase, warning: readWarning, check: readCheck, wait: readWait, started: readRunStarted, session: readSession, step: readStep,
+  longStep: readLongStep, checksFailed: readChecksFailed, end: readRunEnd, requeued: readRequeued, removed: readWorktreeRemoved,
+};
+
+describe('each line kind reads back what its writer made', () => {
+  test('the factory phase', () => {
+    assert.equal(samples.phase, 'factory started for o/r (demo) at abc — polling every 60s, up to 2 at a time');
+    assert.equal(readPhase(samples.phase), 'started');
+    assert.equal(stopping(), 'stopping');
+    assert.equal(readPhase(stopping()), 'stopping');
+    assert.equal(stopped(), 'stopped');
+    assert.equal(readPhase(stopped()), 'stopped');
+  });
+
+  test('a warning', () => {
+    assert.equal(samples.warning, 'warning: base branch lacks x');
+    assert.equal(readWarning(samples.warning), 'base branch lacks x');
+  });
+
+  test('a poll check', () => {
+    assert.equal(samples.check, '2 running · usage limit until 03:40 · plan 5h 54% · week 92%');
+    assert.deepEqual(readCheck(samples.check), { running: 2, until: '03:40', plan: 'plan 5h 54% · week 92%' });
+    assert.equal(check({ running: 0 }), '0 eligible');
+    assert.deepEqual(readCheck('0 eligible'), { running: 0, until: null, plan: null });
+    assert.deepEqual(readCheck(check({ running: 0, until: '2026-12-05 03:40' })), { running: 0, until: '2026-12-05 03:40', plan: null });
+  });
+
+  test('a run that starts', () => {
+    assert.equal(samples.started, '#12 review started on PR #40 (Fix the thing)');
+    assert.deepEqual(readRunStarted(samples.started), { issue: 12, stage: 'review', pr: 40, title: 'Fix the thing' });
+    assert.equal(runStarted(7, 'implement', {}), '#7 implement started');
+    assert.deepEqual(readRunStarted('#7 implement started'), { issue: 7, stage: 'implement', pr: null, title: null });
+  });
+
+  test('a session that starts and ends', () => {
+    assert.equal(sessionStarted(12, 'gate'), '#12 gate session started');
+    assert.deepEqual(readSession(sessionStarted(12, 'gate')), { issue: 12, name: 'gate', event: 'started', usage: null });
+    assert.equal(samples.session, '#12 gate session ended · 3 turns · 41s');
+    assert.deepEqual(readSession(samples.session), { issue: 12, name: 'gate', event: 'ended', usage: '3 turns · 41s' });
+    assert.equal(sessionEnded(12, 'gate', ''), '#12 gate session ended');
+    assert.deepEqual(readSession('#12 gate session ended'), { issue: 12, name: 'gate', event: 'ended', usage: null });
+  });
+
+  test('a step, the factory’s too', () => {
+    assert.equal(samples.step, '#12 gate step: Read lib/a.mjs');
+    assert.deepEqual(readStep(samples.step), { issue: 12, name: 'gate', text: 'Read lib/a.mjs' });
+    assert.deepEqual(readStep(step(3, 'factory', 'running checks')), { issue: 3, name: 'factory', text: 'running checks' });
+  });
+
+  test('a step that runs long', () => {
+    assert.equal(samples.longStep, '#12 implement · ⏳ 2m on: npm test');
+    assert.deepEqual(readLongStep(samples.longStep), { issue: 12, name: 'implement', waited: '2m', step: 'npm test', text: '⏳ 2m on: npm test' });
+  });
+
+  test('checks that failed', () => {
+    assert.equal(samples.checksFailed, '#12 checks failed, starting a fix session');
+    assert.deepEqual(readChecksFailed(samples.checksFailed), { issue: 12 });
+  });
+
+  test('a run that ends, with and without a stage or detail', () => {
+    assert.equal(samples.end, '#12 implement done: https://github.com/o/r/pull/41');
+    assert.deepEqual(readRunEnd(samples.end), { issue: 12, stage: 'implement', word: 'done', end: 'done', detail: 'https://github.com/o/r/pull/41' });
+    assert.deepEqual(readRunEnd(runEnded(12, null, 'parked', 'needs the ready label')),
+      { issue: 12, stage: null, word: 'parked', end: 'parked', detail: 'needs the ready label' });
+    assert.equal(runEnded(12, 'implement', 'stopped at the usage limit'), '#12 implement stopped at the usage limit');
+    assert.deepEqual(readRunEnd('#12 implement stopped at the usage limit'),
+      { issue: 12, stage: 'implement', word: 'stopped at the usage limit', end: 'parked', detail: null });
+    assert.deepEqual(readRunEnd(runEnded(12, 'implement', 'crashed', 'boom')), { issue: 12, stage: 'implement', word: 'crashed', end: 'failed', detail: 'boom' });
+  });
+
+  test('every end word reads back with its kind of end', () => {
+    for (const [word, end] of Object.entries(RUN_ENDS)) {
+      assert.deepEqual(readRunEnd(runEnded(5, 'explore', word, 'x')), { issue: 5, stage: 'explore', word, end, detail: 'x' }, word);
+    }
+  });
+
+  test('a detail on more lines is indented under the line, and unindented again', () => {
+    const line = runEnded(12, 'implement', 'parked', indented('checks failed\nnpm test exited 1'));
+    assert.equal(line, '#12 implement parked: checks failed\n          npm test exited 1');
+    assert.equal(unindented(line.split('\n')[1]), 'npm test exited 1');
+  });
+
+  test('a usage-limit wait', () => {
+    assert.equal(samples.wait, 'usage limit reached; waiting until 2026-12-05 06:30');
+    assert.deepEqual(readWait(samples.wait), { date: '2026-12-05', time: '06:30' });
+  });
+
+  test('a re-queued run and a removed worktree', () => {
+    assert.equal(samples.requeued, '#12 re-queued after an interrupted run');
+    assert.deepEqual(readRequeued(samples.requeued), { issue: 12 });
+    assert.equal(samples.removed, '#12 finished; worktree removed');
+    assert.deepEqual(readWorktreeRemoved(samples.removed), { issue: 12 });
+  });
+});
+
+test('no reader takes a line of another kind', () => {
+  for (const [kind, read] of Object.entries(readers)) {
+    for (const [other, line] of Object.entries(samples)) {
+      if (other !== kind) assert.equal(read(line), null, `${kind} read a ${other} line: ${line}`);
+    }
+  }
+  // Close to a line kind, but not one.
+  assert.equal(readRunEnd('#12 could not be parked: gh failed'), null);
+  assert.equal(readRunEnd('#12 push failed on GitHub\'s side; trying again in 5 s'), null);
+  assert.equal(readRunStarted('#12 implement session started'), null);
+  assert.equal(readCheck('3 running jobs'), null);
+});
+
+describe('usage', () => {
+  test('a session’s usage reads back part by part', () => {
+    const text = usageLine({ turns: 3, durationMs: 41_000, tokensIn: 12_000, cachedIn: 9_600, tokensOut: 3_400, costUsd: 0.42, denials: 2 });
+    assert.equal(text, '3 turns · 41s · 12k in (80% cached) · 3.4k out · ≈ $0.42 · 2 denied');
+    assert.deepEqual(readUsage(text), [
+      { kind: 'turns', text: '3 turns', n: 3, word: 'turns' },
+      { kind: 'time', text: '41s' },
+      { kind: 'in', text: '12k in (80% cached)', count: '12k', tokens: 12_000, cached: 80 },
+      { kind: 'out', text: '3.4k out', count: '3.4k', tokens: 3_400 },
+      { kind: 'cost', text: '≈ $0.42', usd: 0.42 },
+      { kind: 'denied', text: '2 denied', n: 2 },
+    ]);
+  });
+
+  test('a million in, a minute, one turn and no cache', () => {
+    const text = usageLine({ turns: 1, durationMs: 552_000, tokensIn: 1_300_000, tokensOut: 40 });
+    assert.equal(text, '1 turn · 9m12s · 1.3M in · 40 out');
+    assert.deepEqual(readUsage(text).map((p) => [p.kind, p.tokens ?? p.n ?? p.text]), [['turns', 1], ['time', '9m12s'], ['in', 1_300_000], ['out', 40]]);
+    assert.equal(readUsage(text)[2].cached, null);
+  });
+
+  test('a local run says so', () => {
+    assert.deepEqual(readUsage(usageLine({ turns: 3, tokensIn: 0, tokensOut: 0 }, { local: true })).map((p) => p.kind), ['turns', 'local']);
+    assert.deepEqual(readUsage(usageLine({ tokensIn: 5, tokensOut: 2 }, { local: true })).map((p) => p.kind), ['in', 'out', 'local']);
+  });
+
+  test('a part of no known kind stays as it is', () => {
+    assert.deepEqual(readUsage('something'), [{ kind: 'other', text: 'something' }]);
+    assert.deepEqual(readUsage(''), []);
+  });
+});
+
+test('the terminal, its look and the cockpit hold no regex of their own for a line kind', async () => {
+  const { readFileSync } = await import('node:fs');
+  // What only a line kind's own grammar says: a reader with a regex holding one of these has its own copy.
+  const owned = ['step: ', 'session', 'started', 'eligible', 'running', 'usage limit', 'plan ', 'on PR', 'done', 'parked', 'promoted',
+    'crashed', 'failed', 're-queued', 'worktree removed', 'turns?', ' in', ' out', '≈', 'denied', 'local', ' {10}', '[hms]', '⏳', 'warning'];
+  for (const file of ['look', 'screen', 'cockpit']) {
+    const source = readFileSync(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8');
+    const regexes = [...source.matchAll(/(?<=[(=,[!&|?:]\s*)\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])+\/[dgimsuy]*/g)].map((m) => m[0]);
+    for (const re of regexes) {
+      for (const word of owned) assert.ok(!re.includes(word), `lib/${file}.mjs has its own regex ${re} for "${word}"`);
+    }
+  }
+});
