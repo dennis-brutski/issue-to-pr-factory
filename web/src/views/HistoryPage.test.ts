@@ -149,3 +149,60 @@ test('while the history loads, the page shows the loading card and no totals or 
   expect(page.find('[data-totals]').exists()).toBe(true);
   expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
 });
+
+test('while the history loads, the table is a busy skeleton and the filters can be used', async () => {
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  const { page } = await mountPage();
+  const busy = page.find('[aria-busy="true"]');
+  expect(busy.find('[role=status]').text()).toBe('Loading…');
+  expect(busy.findAll('tbody tr')).toHaveLength(8);
+  expect(busy.findAll('.sk').length).toBeGreaterThan(8);
+  await page.find('select[data-filter=stage]').setValue('review');
+  expect((page.find('select[data-filter=stage]').element as HTMLSelectElement).value).toBe('review');
+});
+
+/** A fetch that answers the first read with `body`, keeps every later read waiting, and notes each URL. */
+function firstOnly(body: unknown) {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return urls.length === 1 ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 })) : new Promise<Response>(() => {});
+  });
+  return urls;
+}
+
+test('a second visit shows the kept runs at once, and says how old they are', async () => {
+  firstOnly({ runs });
+  const pinia = createPinia();
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/history');
+  vi.setSystemTime(NOW - 3 * 60_000);
+  mount(HistoryPage, { global: { plugins: [pinia, router] } }).unmount();
+  await flushPromises();
+  vi.setSystemTime(NOW);
+  const page = mount(HistoryPage, { global: { plugins: [pinia, router] } });
+  expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
+  expect(page.find('.head').text()).toContain('updated 3 min ago');
+});
+
+test('Reload reads the history with fresh=1, and shows that it reads', async () => {
+  const urls = firstOnly({ runs });
+  const { page } = await mountPage();
+  await page.find('.head button[aria-label=Reload]').trigger('click');
+  expect(urls).toEqual(['/api/history', '/api/history?fresh=1']);
+  expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
+  expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
+});
+
+test('a failed reload keeps the runs and shows the error in the header', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(urls.length === 1 ? new Response(JSON.stringify({ runs }), { status: 200 }) : new Response('{"error":"gh failed"}', { status: 502 }));
+  });
+  const { page } = await mountPage();
+  await page.find('.head button[aria-label=Reload]').trigger('click');
+  await flushPromises();
+  expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
+  expect(page.find('.head [role=alert]').text()).toBe('could not refresh: gh failed');
+});

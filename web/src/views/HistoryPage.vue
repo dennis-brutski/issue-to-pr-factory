@@ -1,33 +1,30 @@
-<!-- prototype: historyH -->
+<!-- prototype: historyH, historySkelH -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive } from 'vue';
 import { useRouter } from 'vue-router';
 import { history } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
+import RefreshStatus from '../components/base/RefreshStatus.vue';
+import HistorySkeleton from '../components/history/HistorySkeleton.vue';
+import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
 import { ago, duration, money } from '../model/format';
 import { filterRuns, OUTCOME_MARKS, OUTCOMES, outcomeShown, STAGES, totals, type HistoryFilter } from '../model/history';
-import type { HistoryItem } from '../types';
+import type { CockpitApi, HistoryItem } from '../types';
 
 const router = useRouter();
 const now = useNow();
-const runs = ref<HistoryItem[] | null>(null);
-const error = ref('');
+const told = useCached<CockpitApi['GET /api/history']['answer']>('/api/history', history);
+const runs = computed(() => told.data.value?.runs ?? null);
+const error = computed(() => (runs.value ? null : told.error.value));
 const filter = reactive<HistoryFilter>({ q: '', stage: 'all', outcome: 'all' });
 const rows = computed(() => filterRuns(runs.value ?? [], filter));
 const sum = computed(() => totals(rows.value));
 const when = (at: number) => { const a = ago(at, now.value); return a === 'now' ? a : `${a} ago`; };
 const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: String(r.index) } });
-
-onMounted(async () => {
-  const told = await history();
-  if (told.ok) runs.value = told.answer.runs;
-  else error.value = told.error;
-});
 </script>
 
 <template>
@@ -39,6 +36,14 @@ onMounted(async () => {
       v-if="runs"
       class="dim"
     >{{ runs.length }} runs</span>
+    <span class="grow" />
+    <RefreshStatus
+      v-if="told.at.value !== null"
+      :at="told.at.value"
+      :reading="told.loading.value"
+      :error="told.error.value"
+      @reload="told.reload"
+    />
   </div>
   <div class="tools">
     <label class="search"><AppIcon name="Grep" /><span class="sr">Search runs</span><input
@@ -83,7 +88,7 @@ onMounted(async () => {
     <b>Could not load the history.</b>
     <span class="dim small">{{ error }}</span>
   </BaseCard>
-  <LoadingCard v-else-if="!runs" />
+  <HistorySkeleton v-else-if="!runs" />
   <BaseCard
     v-else-if="rows.length"
     class="tbl-wrap"

@@ -1,4 +1,4 @@
-<!-- prototype: liveDeskH, emptyLiveH -->
+<!-- prototype: liveDeskH, emptyLiveH, liveConnectingH -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -6,10 +6,10 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
 import StatusDot from '../components/base/StatusDot.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
 import IdleReadout from '../components/live/IdleReadout.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import NotRunning from '../components/live/NotRunning.vue';
 import NowReadout from '../components/live/NowReadout.vue';
@@ -37,9 +37,10 @@ if (!settings.settings) void settings.load();
 </script>
 
 <template>
-  <LoadingCard v-if="!store.state">
-    Connecting to the factory…
-  </LoadingCard>
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+  />
   <template v-else-if="!run">
     <NotRunning
       v-if="asked !== null"

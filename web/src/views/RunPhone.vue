@@ -1,4 +1,4 @@
-<!-- prototype: runPhoneH -->
+<!-- prototype: runPhoneH, liveConnectingH -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -6,8 +6,8 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import NotRunning from '../components/live/NotRunning.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
@@ -39,9 +39,11 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 </script>
 
 <template>
-  <LoadingCard v-if="!store.state">
-    Connecting to the factory…
-  </LoadingCard>
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+    phone
+  />
   <NotRunning
     v-else-if="!run"
     :issue="issue"

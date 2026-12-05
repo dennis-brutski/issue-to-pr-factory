@@ -100,12 +100,11 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 ## Cockpit page
 A web page to watch runs live, act on what waits in the inbox, look at history and stats, and see and change settings. It starts with the factory, on port 4711.
 
-1. Build the page once, and again after `web/` changes. Run this in the factory folder:
+1. Install the page's packages once. Run this in the factory folder:
    ```sh
    npm --prefix web ci
-   npm --prefix web run build
    ```
-   Without a build, the page only says to build it.
+   `npm start` and `npm run start:local` then build the page first. If the build fails, the factory starts anyway and serves the old page. Started another way, build it yourself: `npm --prefix web run build`.
 2. To change the port, set `webPort` in `local.mjs`: a port, `0` for any free port, or `null` for no page.
    ```js
    export default { owner: 'your-github-login', ownerName: 'Alex', webPort: 7777 };

@@ -1,11 +1,12 @@
-<!-- prototype: liveWideH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
+<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
-import LoadingCard from '../components/base/LoadingCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
+import InboxSkeleton from '../components/inbox/InboxSkeleton.vue';
+import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import RunCard from '../components/live/RunCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
@@ -52,7 +53,14 @@ onUnmounted(stop);
 </script>
 
 <template>
-  <div class="cols">
+  <LiveConnecting
+    v-if="!store.state"
+    :since="store.frozenAt"
+  />
+  <div
+    v-else
+    class="cols"
+  >
     <div class="col">
       <section aria-label="Running">
         <div class="sec-h">
@@ -69,9 +77,6 @@ onUnmounted(stop);
             :run="run"
           />
         </div>
-        <LoadingCard v-else-if="!store.state">
-          Connecting to the factory…
-        </LoadingCard>
         <LiveEmpty v-else />
       </section>
       <section
@@ -111,7 +116,10 @@ onUnmounted(stop);
           class="badge"
         >{{ inbox.count }}</span>
       </div>
-      <LoadingCard v-if="inbox.loading" />
+      <InboxSkeleton
+        v-if="inbox.loading"
+        :cards="1"
+      />
       <InboxError
         v-else-if="inbox.unread"
         :error="inbox.error ?? ''"
@@ -138,7 +146,9 @@ onUnmounted(stop);
 .sec-h h2{margin:0;font-size:var(--t-lg);font-weight:600}
 .n{font-size:var(--t-sm)}
 .all{font-size:var(--t-sm)}
-.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(30rem,1fr));gap:1.25rem}
+/* A card keeps its share of the width however many run: a half, and a third on a 4K screen. */
+.runs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+@media (min-width:3200px){.runs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .cols{display:grid;gap:1.5rem;align-items:start}
 .cols>*{min-width:0}
 .badge{min-width:1.25rem;height:1.25rem;padding:0 .35rem;border-radius:999px;background:var(--wait);color:var(--on-wait);font-size:var(--t-xs);font-weight:700;display:inline-grid;place-items:center}

@@ -1,13 +1,15 @@
-<!-- prototype: historyRunH -->
+<!-- prototype: historyRunH, historyRunSkelH -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { historyRun } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
-import LoadingCard from '../components/base/LoadingCard.vue';
+import RefreshStatus from '../components/base/RefreshStatus.vue';
+import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
+import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
 import { duration, money } from '../model/format';
 import { lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
@@ -16,20 +18,10 @@ import type { HistoryIssue } from '../types';
 const route = useRoute();
 const now = useNow();
 const issue = computed(() => Number(route.params.issue));
-const told = ref<HistoryIssue | null>(null);
-const notFound = ref(false);
-const error = ref('');
-
-watch(issue, async (n) => {
-  told.value = null;
-  notFound.value = false;
-  error.value = '';
-  const answer = await historyRun(n);
-  if (n !== issue.value) return; // the page moved on to another issue meanwhile
-  if (answer.ok) told.value = answer.answer;
-  else if (answer.status === 404) notFound.value = true;
-  else error.value = answer.error;
-}, { immediate: true });
+const read = useCached<HistoryIssue>(() => `/api/history/${issue.value}`, (fresh) => historyRun(issue.value, fresh));
+const told = read.data;
+const notFound = computed(() => !told.value && read.status.value === 404);
+const error = computed(() => (told.value ? null : read.error.value));
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
@@ -68,7 +60,7 @@ const FITS = 12;
       Back to History
     </RouterLink>
   </BaseCard>
-  <LoadingCard v-else-if="!told" />
+  <HistoryRunSkeleton v-else-if="!told" />
   <template v-else-if="run && outcome">
     <div class="crumb">
       <RouterLink to="/history">History</RouterLink><span>/</span><span>#{{ told.issue }} {{ run.stage }}</span>
@@ -86,6 +78,13 @@ const FITS = 12;
       </h1>
       <BaseChip>{{ run.stage }}</BaseChip>
       <span :class="['oc', outcome.tone]">{{ outcome.mark }} {{ outcome.label }}</span>
+      <span class="grow" />
+      <RefreshStatus
+        :at="read.at.value"
+        :reading="read.loading.value"
+        :error="read.error.value"
+        @reload="read.reload"
+      />
     </div>
     <nav
       v-if="told.runs.length > 1"
@@ -272,6 +271,7 @@ const FITS = 12;
 .crumb a{color:var(--text-2);text-decoration:none}
 .head{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;min-width:0}
 .h1{margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.grow{flex:1}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}
 .runs{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap;font-size:var(--t-sm)}
 .runs a{color:var(--text-2);text-decoration:none}.runs a:hover{color:var(--text)}

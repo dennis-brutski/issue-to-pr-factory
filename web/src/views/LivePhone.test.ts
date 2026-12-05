@@ -107,6 +107,7 @@ test('before the inbox is read, Waits for you shows the loading card and the sta
   expect(state.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['—', 'wait for you']);
   const waits = phone.find('[aria-label="Waits for you"]');
   expect(waits.find('[role=status]').text()).toBe('Loading…');
+  expect(waits.find('[aria-busy="true"]').findAll('.ic')).toHaveLength(1);
   expect(waits.text()).not.toContain('Nothing waits for you.');
   expect(waits.find('a[href="/inbox"]').text()).toBe('all');
   useInboxStore().inbox = makeInbox();
@@ -116,17 +117,20 @@ test('before the inbox is read, Waits for you shows the loading card and the sta
   expect(state.findAll('[data-count=waiting] div').map((d) => d.text())).toEqual(['0', 'wait for you']);
 });
 
-test('while connecting, Running says so in the loading card, not Nothing to do.', async () => {
+test('while connecting, Live says so in place of its sections, not Nothing to do.', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live');
   const phone = mount(LivePhone, { global: { plugins: [pinia, router] } });
-  const running = phone.find('[aria-label="Running"]');
-  expect(running.find('[role=status]').text()).toBe('Connecting to the factory…');
-  expect(running.text()).not.toContain('Nothing to do.');
+  expect(phone.find('[aria-label="Live"][aria-busy="true"] [role=status] b').text()).toBe('Connecting to the factory…');
+  expect(phone.findAll('.ghost')).toHaveLength(2);
+  expect(phone.find('[aria-label="Running"]').exists()).toBe(false);
+  expect(phone.text()).not.toContain('Nothing to do.');
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
   await phone.vm.$nextTick();
+  const running = phone.find('[aria-label="Running"]');
+  expect(phone.find('[aria-label="Live"]').exists()).toBe(false);
   expect(running.find('[role=status]').exists()).toBe(false);
   expect(running.text()).toContain('Nothing to do.');
 });
