@@ -8,7 +8,7 @@ const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, t
 
 function item(issue: number, over: Partial<HistoryItem> = {}): HistoryItem {
   return {
-    issue, index: 1, title: `Issue ${issue}`, startedAt: 0, endedAt: 60_000, nextAt: null, stage: 'implement',
+    issue, index: 1, title: `Issue ${issue}`, startedAt: 0, endedAt: 60_000, nextAt: null, stage: 'implement', limited: false,
     outcome: { kind: 'pull request', url: `https://github.com/acme/web/pull/${issue + 1}` }, usage, sessionCount: 1, stepCount: 1, ...over,
   };
 }
@@ -56,6 +56,7 @@ test('an outcome shows as the prototype draws it, a stop with its label as the n
   expect(outcomeShown({ kind: 'write-up' })).toMatchObject({ label: 'write-up', tone: 'oc-done', note: '' });
   expect(outcomeShown({ kind: 'pushed' })).toMatchObject({ label: 'pushed', tone: 'oc-done', note: '' });
   expect(outcomeShown({ kind: 'unknown' })).toMatchObject({ label: 'unknown', tone: 'oc-unknown', note: '' });
+  expect(outcomeShown({ kind: 'usage limit' })).toEqual({ mark: '⏳', label: 'usage limit', tone: 'oc-wait', note: '' });
 });
 
 const H = Date.parse('2026-11-01T10:00:00Z');
@@ -65,12 +66,12 @@ const iso = (ms: number) => new Date(ms).toISOString();
 function issueRun(over: Partial<IssueRun> = {}): IssueRun {
   return {
     issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, usage,
-    sessions: [], steps: [], waits: [], ...over,
+    sessions: [], steps: [], waits: [], limited: false, ...over,
   };
 }
 
 const session = (name: string, seq: number, at: number, ms: number) =>
-  ({ name, seq, at, confidence: null, usage: { ...usage, durationMs: ms, turns: 3 } }) as IssueRun['sessions'][number];
+  ({ name, seq, at, confidence: null, limited: false, usage: { ...usage, durationMs: ms, turns: 3 } }) as IssueRun['sessions'][number];
 const step = (name: string, at: number, ms: number, ok = true) => ({ step: name, start: iso(at), ms, ok });
 
 const sum = (lanes: ReturnType<typeof lanesOf>) => lanes.flatMap((l) => l.blocks).reduce((a, b) => a + b.width, 0);
@@ -141,7 +142,7 @@ test('the run shown is the one in ?run, else the newest', () => {
 });
 
 test('every outcome kind has one mark, and outcomeShown draws it', () => {
-  expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' });
-  for (const kind of ['write-up', 'pushed', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
+  expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', 'usage limit': '⏳', unknown: '?' });
+  for (const kind of ['write-up', 'pushed', 'usage limit', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
   expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
 });

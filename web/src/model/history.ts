@@ -7,10 +7,10 @@ type IssueRun = HistoryIssue['runs'][number];
 
 /** The stages and outcome kinds the filters offer, as the server names them. */
 export const STAGES = ['explore', 'implement', 'review', 'merge'] as const;
-export const OUTCOMES = ['pull request', 'stopped', 'write-up', 'pushed', 'unknown'] as const;
+export const OUTCOMES = ['pull request', 'stopped', 'write-up', 'pushed', 'usage limit', 'unknown'] as const;
 
 /** The mark each outcome kind is drawn with, in the table and the outcome filter. */
-export const OUTCOME_MARKS: Record<(typeof OUTCOMES)[number], string> = { 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', unknown: '?' };
+export const OUTCOME_MARKS: Record<(typeof OUTCOMES)[number], string> = { 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', 'usage limit': '⏳', unknown: '?' };
 
 /** The History list's search text and filters; `all` keeps every stage or outcome. */
 export interface HistoryFilter { q: string; stage: string; outcome: string }
@@ -49,6 +49,7 @@ export function outcomeShown(outcome: Outcome): { mark: string; label: string; t
     case 'stopped': return { mark, label: 'stopped', tone: 'oc-wait', note: outcome.label };
     case 'write-up': return { mark, label: 'write-up', tone: 'oc-done', note: '' };
     case 'pushed': return { mark, label: 'pushed', tone: 'oc-done', note: '' };
+    case 'usage limit': return { mark, label: 'usage limit', tone: 'oc-wait', note: '' };
     default: return { mark: OUTCOME_MARKS.unknown, label: 'unknown', tone: 'oc-unknown', note: '' };
   }
 }
