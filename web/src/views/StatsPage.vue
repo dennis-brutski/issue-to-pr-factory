@@ -1,11 +1,14 @@
-<!-- prototype: statsH -->
+<!-- prototype: statsH, statsSkelH -->
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
 import BaseCard from '../components/base/BaseCard.vue';
+import RefreshStatus from '../components/base/RefreshStatus.vue';
 import CostChart from '../components/stats/CostChart.vue';
 import PrChart from '../components/stats/PrChart.vue';
+import StatsSkeleton from '../components/stats/StatsSkeleton.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
+import { useCached } from '../composables/useCached';
 import { duration } from '../model/format';
 import { percentOfMost, weekLabel } from '../model/stats';
 import type { Stats } from '../types';
@@ -14,21 +17,15 @@ type Days = 7 | 30 | 90;
 const PERIODS: Days[] = [7, 30, 90];
 
 const days = ref<Days>(30);
-const stats = shallowRef<Stats | null>(null);
-const error = ref('');
-
-// Only the answer for the period chosen last is shown: a slow answer for an earlier choice is dropped.
-watch(days, async (chosen) => {
-  const r = await readStats(chosen);
-  if (chosen !== days.value) return;
-  if (r.ok) {
-    stats.value = r.answer;
-    error.value = '';
-  } else {
-    stats.value = null; // never the numbers of the period before under the period now chosen
-    error.value = `Could not load the stats: ${r.error}`;
-  }
-}, { immediate: true });
+// Each period is kept apart, so an answer for another period never shows under the one chosen.
+const read = useCached<Stats>(() => `/api/stats?days=${days.value}`, (fresh) => readStats(days.value, fresh));
+/** The numbers shown last: they stay, marked busy, while a period not read before loads. */
+const before = shallowRef<Stats | null>(null);
+watch(read.data, (s) => { if (s) before.value = s; });
+const stats = computed(() => read.data.value ?? (read.loading.value ? before.value : null));
+const error = computed(() => (read.data.value || !read.error.value ? '' : `Could not load the stats: ${read.error.value}`));
+/** The period chosen has no numbers yet and its read is under way. */
+const loading = computed(() => read.loading.value && !read.data.value);
 
 const rework = computed(() => {
   const r = stats.value?.rework;
@@ -73,6 +70,13 @@ const weeks = computed(() => {
       Stats
     </h1>
     <span class="grow" />
+    <RefreshStatus
+      v-if="read.at.value !== null"
+      :at="read.at.value"
+      :reading="read.loading.value"
+      :error="read.error.value"
+      @reload="read.reload"
+    />
     <div
       class="range"
       role="group"
@@ -96,7 +100,15 @@ const weeks = computed(() => {
   >
     {{ error }}
   </p>
-  <template v-if="stats">
+  <StatsSkeleton
+    v-if="!stats && !error"
+    :days="days"
+  />
+  <div
+    v-if="stats"
+    class="body"
+    :aria-busy="loading"
+  >
     <StatsTiles :stats="stats" />
     <div class="grid6">
       <PrChart
@@ -203,7 +215,7 @@ const weeks = computed(() => {
         :stats="stats"
       />
     </div>
-  </template>
+  </div>
 </template>
 
 <style scoped>
@@ -214,6 +226,8 @@ const weeks = computed(() => {
 .range button{font-size:var(--t-sm);padding:.25rem .7rem;border:0;border-radius:.3rem;background:transparent;color:var(--text-2);cursor:pointer}
 .range button[aria-pressed=true]{background:var(--surface-3);color:var(--text)}
 .err{margin:0;color:var(--fail);font-size:var(--t-sm)}
+/* As the page column around it, so the tiles and charts sit as before. */
+.body{display:flex;flex-direction:column;gap:1rem;min-width:0}
 .grid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem}
 .s4{grid-column:span 4}
 .s2{grid-column:span 2}

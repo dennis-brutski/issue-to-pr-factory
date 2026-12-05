@@ -1,4 +1,4 @@
-<!-- prototype: railH -->
+<!-- prototype: railH (while connecting, placeholder rows) -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -25,7 +25,14 @@ const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue :
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
 const running = computed(() => store.runningOldestFirst);
-const finished = computed(() => [...store.ended].sort((a, b) => endTime(b) - endTime(a)).slice(0, 3));
+const newest = (keep: (r: Run) => boolean) => store.ended.filter(keep).sort((a, b) => endTime(b) - endTime(a)).slice(0, 3);
+// A parked or failed run is not finished, so it gets its own list.
+const endedSections = computed(() => [
+  { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
+  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done') },
+]);
+// While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
+const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', widths: [60] }];
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>
 
@@ -34,7 +41,40 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
     class="rail"
     aria-label="Runs and pages"
   >
-    <div class="rail-runs">
+    <div
+      v-if="!store.state"
+      class="rail-runs"
+      aria-hidden="true"
+    >
+      <section
+        v-for="s in SKELETON"
+        :key="s.label"
+      >
+        <div class="rail-h">
+          <span class="lbl">{{ s.label }}</span>
+        </div>
+        <div
+          v-for="(w, i) in s.widths"
+          :key="i"
+          class="rrow still"
+        >
+          <span class="sk sk-dot" />
+          <div class="sk-b">
+            <span
+              class="sk sk-t"
+              :style="{ width: `${w}%` }"
+            /><span
+              class="sk q"
+              style="width:45%"
+            />
+          </div>
+        </div>
+      </section>
+    </div>
+    <div
+      v-else
+      class="rail-runs"
+    >
       <section
         v-if="!wide"
         data-section="running"
@@ -72,12 +112,16 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           none
         </div>
       </section>
-      <section data-section="finished">
+      <section
+        v-for="s in endedSections"
+        :key="s.key"
+        :data-section="s.key"
+      >
         <div class="rail-h">
-          <span class="lbl">Finished</span>
+          <span class="lbl">{{ s.label }}</span>
         </div>
         <RouterLink
-          v-for="r in finished"
+          v-for="r in s.runs"
           :key="r.issue"
           class="rrow ended"
           :to="`/history/${r.issue}`"
@@ -95,6 +139,12 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           </div>
           <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
         </RouterLink>
+        <div
+          v-if="!s.runs.length"
+          class="faint none"
+        >
+          none
+        </div>
       </section>
     </div>
     <NavLinks :waiting="inbox.count" />
@@ -117,4 +167,8 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
 .rr-title{font-size:var(--t-sm);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .rr-meta{font-size:var(--t-xs);color:var(--text-3);margin-top:.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .when{font-size:var(--t-xs);padding-top:.15rem}
+.rrow.still{cursor:default}.rrow.still:hover{background:transparent}
+.rail .sk{background:var(--line-2)}
+.sk-dot{width:.5rem;height:.5rem;border-radius:50%;margin-top:.45rem}
+.sk-b{flex:1;display:flex;flex-direction:column;gap:.45rem;padding-top:.2rem}
 </style>

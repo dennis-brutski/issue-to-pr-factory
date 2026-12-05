@@ -244,3 +244,41 @@ test('the Inbox link in the rail and the Inbox tab on a phone show how many wait
   expect(phone.find('.tabs .tb').text()).toBe('1');
   phone.unmount();
 });
+
+const oneReady = '{"stopped":[],"ready":[{"number":4,"title":"Dark mode","url":"","priority":null,"effort":null,"body":""}],"setup":[]}';
+const noneWait = '{"stopped":[],"ready":[],"setup":[]}';
+
+test('the tab title is Cockpit before the first live state, then the repo and how many wait', async () => {
+  let body = oneReady;
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(body)));
+  document.title = 'Cockpit';
+  const app = mountApp();
+  await app.vm.$nextTick();
+  expect(document.title).toBe('Cockpit');
+  receive();
+  await vi.waitFor(() => expect(document.title).toBe('(1) acme/score-pad · Cockpit'));
+  body = noneWait;
+  await useInboxStore().load();
+  await app.vm.$nextTick();
+  expect(document.title).toBe('acme/score-pad · Cockpit');
+  app.unmount();
+});
+
+test('the icon shows the waiting mark while the inbox has items', async () => {
+  let body = oneReady;
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(body)));
+  const link = document.createElement('link');
+  link.id = 'favicon';
+  link.rel = 'icon';
+  link.setAttribute('href', 'icons/favicon.svg');
+  document.head.append(link);
+  const app = mountApp();
+  receive();
+  await vi.waitFor(() => expect(link.getAttribute('href')).toBe('icons/favicon-wait.svg'));
+  body = noneWait;
+  await useInboxStore().load();
+  await app.vm.$nextTick();
+  expect(link.getAttribute('href')).toBe('icons/favicon.svg');
+  app.unmount();
+  link.remove();
+});

@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeStats } from '../components/stats/fixtures';
 import type { Stats } from '../types';
@@ -20,7 +21,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 test('the page opens on 30 days', async () => {
   serve((days) => makeStats({ days }));
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   expect(asked).toEqual(['/api/stats?days=30']);
   expect(page.find('[aria-pressed="true"]').text()).toBe('30 days');
@@ -28,7 +29,7 @@ test('the page opens on 30 days', async () => {
 
 test('switching the period loads that period', async () => {
   serve((days) => makeStats({ days, totals: { ...makeStats().totals, pullRequests: days } }));
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   const seven = page.findAll('.range button').find((b) => b.text() === '7 days');
   await seven?.trigger('click');
@@ -44,7 +45,7 @@ test('an answer for a period no longer chosen is dropped', async () => {
     asked.push(url);
     return new Promise<Response>((resolve) => waiting.push(resolve));
   });
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await page.findAll('.range button')[2].trigger('click');
   waiting[1](new Response(JSON.stringify(makeStats({ days: 90 })), { status: 200 }));
   await flushPromises();
@@ -55,7 +56,7 @@ test('an answer for a period no longer chosen is dropped', async () => {
 
 test('every chart is an image that says what it shows', async () => {
   serve((days) => makeStats({ days }));
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   const labels = page.findAll('[role="img"]').map((c) => c.attributes('aria-label'));
   expect(labels).toEqual([
@@ -69,7 +70,7 @@ test('every chart is an image that says what it shows', async () => {
 
 test('rework, stops and time per week show their numbers', async () => {
   serve((days) => makeStats({ days }));
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   expect(page.find('.rw .pc').text()).toBe('25%');
   expect(page.findAll('.hb').map((r) => r.text())).toEqual(['a check failed3', 'not clear enough1']);
@@ -84,7 +85,7 @@ test('a chart whose data the API does not give is left out', async () => {
     delete given.stopsByCause;
     return given as Stats;
   });
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   expect(page.find('[aria-label="Time per week"]').exists()).toBe(false);
   expect(page.find('[aria-label="Why runs stop"]').exists()).toBe(false);
@@ -93,7 +94,7 @@ test('a chart whose data the API does not give is left out', async () => {
 
 test('a failed read says so', async () => {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"error":"gh failed"}', { status: 502 })));
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   expect(page.find('[role="alert"]').text()).toBe('Could not load the stats: gh failed');
 });
@@ -105,7 +106,7 @@ test('a failed switch after a good read shows no numbers of the period before', 
       ? new Response('{"error":"gh failed"}', { status: 502 })
       : new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
   });
-  const page = mount(StatsPage);
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
   await flushPromises();
   expect(page.find('.tile').exists()).toBe(true);
   await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
@@ -114,4 +115,78 @@ test('a failed switch after a good read shows no numbers of the period before', 
   expect(page.find('[role="alert"]').text()).toBe('Could not load the stats: gh failed');
   expect(page.find('.tile').exists()).toBe(false);
   expect(page.find('[role="img"]').exists()).toBe(false);
+});
+
+test('before the first answer, the page shows the loading card', async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => waiting.push(resolve)));
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  await flushPromises();
+  expect(page.find('[role=status]').text()).toBe('Loading…');
+  expect(page.find('.tile').exists()).toBe(false);
+  waiting[0](new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[role=status]').exists()).toBe(false);
+  expect(page.find('.tile').exists()).toBe(true);
+});
+
+test('while another period loads, the old numbers stay, marked busy', async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => waiting.push(resolve)));
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  waiting[0](new Response(JSON.stringify(makeStats({ days: 30, totals: { ...makeStats().totals, pullRequests: 30 } })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('[aria-busy="true"]').exists()).toBe(false);
+  await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
+  await flushPromises();
+  expect(page.find('.tile .v').text()).toBe('30');
+  expect(page.find('[aria-busy="true"]').find('.tile').exists()).toBe(true);
+  expect(page.find('[role=status]').exists()).toBe(false);
+  waiting[1](new Response(JSON.stringify(makeStats({ days: 7, totals: { ...makeStats().totals, pullRequests: 7 } })), { status: 200 }));
+  await flushPromises();
+  expect(page.find('.tile .v').text()).toBe('7');
+  expect(page.find('[aria-busy="true"]').exists()).toBe(false);
+});
+
+test('before the first answer, the tiles and charts are a busy skeleton and the period switch works', async () => {
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  await flushPromises();
+  expect(page.find('[aria-busy="true"]').find('[role=status]').text()).toBe('Loading…');
+  expect(page.findAll('[data-bars] .sk')).toHaveLength(30 * 2);
+  await page.findAll('.range button').find((b) => b.text() === '7 days')?.trigger('click');
+  expect(page.find('[aria-pressed="true"]').text()).toBe('7 days');
+  expect(page.findAll('[data-bars] .sk')).toHaveLength(7 * 2);
+});
+
+test('a second visit shows the kept numbers at once, and says how old they are', async () => {
+  // The page's clock is shared and keeps real time while earlier pages stay mounted, so this test reads close to it.
+  const NOW = Date.now();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW - 3.5 * 60_000);
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return asked.length === 1 ? Promise.resolve(new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 })) : new Promise<Response>(() => {});
+  });
+  const pinia = createPinia();
+  mount(StatsPage, { global: { plugins: [pinia] } }).unmount();
+  await flushPromises();
+  vi.setSystemTime(NOW);
+  const page = mount(StatsPage, { global: { plugins: [pinia] } });
+  expect(page.find('.tile').exists()).toBe(true);
+  expect(page.find('.head').text()).toContain('updated 3 min ago');
+  vi.useRealTimers();
+});
+
+test('Reload reads the period chosen with fresh=1, and shows that it reads', async () => {
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url);
+    return asked.length === 1 ? Promise.resolve(new Response(JSON.stringify(makeStats({ days: 30 })), { status: 200 })) : new Promise<Response>(() => {});
+  });
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  await flushPromises();
+  await page.find('.head button[aria-label=Reload]').trigger('click');
+  expect(asked).toEqual(['/api/stats?days=30', '/api/stats?days=30&fresh=1']);
+  expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
+  expect(page.find('.tile').exists()).toBe(true);
 });

@@ -1,4 +1,4 @@
-<!-- prototype: inboxH -->
+<!-- prototype: inboxH, inboxSkelH -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import BaseButton from '../components/base/BaseButton.vue';
@@ -6,6 +6,7 @@ import BaseCard from '../components/base/BaseCard.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
+import InboxSkeleton from '../components/inbox/InboxSkeleton.vue';
 import { useLayout } from '../composables/useLayout';
 import { type Filter, shown } from '../model/inbox';
 import { useInboxStore } from '../stores/inbox';
@@ -37,7 +38,7 @@ onMounted(() => void store.load());
     >{{ store.count }} wait for you · newest first</span>
     <span class="grow" />
     <div
-      v-if="layout !== 'phone'"
+      v-if="layout !== 'phone' && !store.loading"
       class="filters"
       role="group"
       aria-label="Filter"
@@ -53,8 +54,12 @@ onMounted(() => void store.load());
       </button>
     </div>
   </div>
+  <InboxSkeleton
+    v-if="store.loading"
+    :one="layout === 'phone'"
+  />
   <InboxError
-    v-if="store.unread"
+    v-else-if="store.unread"
     :error="store.error ?? ''"
   />
   <div

@@ -6,7 +6,9 @@
   "engines": { "node": ">=26" },
   "type": "module",
   "scripts": {
+    "prestart": "npm --prefix web run build || echo 'cockpit build failed, serving the old page'",
     "start": "node factory.mjs",
+    "prestart:local": "npm --prefix web run build || echo 'cockpit build failed, serving the old page'",
     "start:local": "node factory.mjs --local",
     "test": "node --test --experimental-test-coverage --test-coverage-include=\"lib/**\" --test-coverage-include=\"*.mjs\" --test-coverage-lines=99 --test-coverage-branches=97 --test-coverage-functions=97 test/*.test.mjs test/behavior/*.test.mjs",
     "smoke": "node smoke/containment.mjs",

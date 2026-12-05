@@ -3832,6 +3832,24 @@ describe('embedded images', () => {
     assert.deepEqual(d.asked, [IMG]); // once per run, not once per session
   });
 
+  test("an issue with a saved image: every session may Read that issue's images folder, nothing more", async () => {
+    const root = tempDir('stages-images-');
+    const d = setUp(root, async () => PNG);
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    const folder = join(root, 'logs', 'issue-1', 'images');
+    for (const c of d.agentCalls) {
+      const allow = agentSettings(c.cwd, c.cfg).permissions.allow;
+      assert.ok(allow.includes(`Read(/${folder}/**)`), c.session);
+      assert.ok(!allow.some((r) => r.includes(join(root, 'logs')) && r !== `Read(/${folder}/**)`), c.session);
+    }
+  });
+
+  test('without a saved image the sessions get no images folder', async () => {
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    assert.equal((await runItem(withImage, 'implement', d.deps, 4201)).outcome, 'done');
+    for (const c of d.agentCalls) assert.equal(c.cfg.imagesDir, undefined, c.session);
+  });
+
   test("a link in the owner's comment is saved; one in another author's comment is ignored", async () => {
     const root = tempDir('stages-images-');
     const d = setUp(root, async () => PNG);

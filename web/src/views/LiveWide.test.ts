@@ -62,9 +62,39 @@ test('Waits for you shows every inbox item as a compact card, with the count', a
   expect(cards.map((c) => [c.props('entry').item.number, c.props('compact')])).toEqual([[1, true], [5, true]]);
 });
 
-test('Waits for you with nothing in the inbox says nothing waits', () => {
+test('Waits for you with nothing in the inbox says nothing waits', async () => {
   const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox();
+  await wide.vm.$nextTick();
   expect(wide.find('[aria-label="Waits for you"]').text()).toContain('Nothing waits for you.');
+});
+
+test('before the inbox is read, Waits for you shows the loading card, not that nothing waits', async () => {
+  const wide = mountWide([]);
+  const waits = wide.find('[aria-label="Waits for you"]');
+  expect(waits.find('[role=status]').text()).toBe('Loading…');
+  expect(waits.find('[aria-busy="true"]').findAll('.ic')).toHaveLength(1);
+  expect(waits.text()).not.toContain('Nothing waits for you.');
+  useInboxStore().inbox = makeInbox();
+  await wide.vm.$nextTick();
+  expect(waits.find('[role=status]').exists()).toBe(false);
+  expect(waits.text()).toContain('Nothing waits for you.');
+});
+
+test('while connecting, Live says so in place of its sections, not Nothing to do.', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const wide = mount(LiveWide, { global: { plugins: [pinia, createAppRouter(createMemoryHistory())] } });
+  expect(wide.find('[aria-label="Live"][aria-busy="true"] [role=status] b').text()).toBe('Connecting to the factory…');
+  expect(wide.findAll('.ghost')).toHaveLength(4);
+  expect(wide.find('[aria-label="Running"]').exists()).toBe(false);
+  expect(wide.text()).not.toContain('Nothing to do.');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  await wide.vm.$nextTick();
+  const running = wide.find('[aria-label="Running"]');
+  expect(wide.find('[aria-label="Live"]').exists()).toBe(false);
+  expect(running.find('[role=status]').exists()).toBe(false);
+  expect(running.text()).toContain('Nothing to do.');
 });
 
 test('Waits for you says the inbox could not be read when it never loaded, not that nothing waits', async () => {

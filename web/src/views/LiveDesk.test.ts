@@ -137,10 +137,41 @@ test('/run/13 shows run 13', async () => {
   expect(desk.find('.head .tag').text()).toBe('#13');
 });
 
-test('/run/99 for an issue that is not running shows the empty state', async () => {
+test('/run/99 for an issue that is not running says so and links to its history', async () => {
   const { desk } = await mountDesk([makeRun({ issue: 12 })], '/run/99');
-  expect(desk.find('.empty').text()).toContain('Nothing to do.');
+  expect(desk.find('.empty').text()).toContain('#99 is not running.');
+  expect(desk.find('.empty a').text()).toBe('See its history');
+  expect(desk.find('.empty a').attributes('href')).toBe('/history/99');
+  expect(desk.text()).not.toContain('Nothing to do.');
   expect(desk.find('.head .tag').exists()).toBe(false);
+});
+
+test('/run/13 for a run that has ended says it is not running, with the link to its history', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13, status: 'done', endedAt: NOW, end: 'merged' })], '/run/13');
+  expect(desk.find('.empty').text()).toContain('#13 is not running.');
+  expect(desk.find('.empty a').attributes('href')).toBe('/history/13');
+  expect(desk.text()).not.toContain('Nothing to do.');
+});
+
+test('while connecting, the desk says so in the loading card, not Nothing to do.', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/live');
+  const desk = mount(LiveDesk, { global: { plugins: [pinia, router] } });
+  expect(desk.find('[role=status] b').text()).toBe('Connecting to the factory…');
+  expect(desk.find('[aria-busy="true"]').find('[role=status]').exists()).toBe(true);
+  expect(desk.text()).not.toContain('Nothing to do.');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  await desk.vm.$nextTick();
+  expect(desk.find('[role=status]').exists()).toBe(false);
+  expect(desk.text()).toContain('Nothing to do.');
+});
+
+test('/run/99 while connecting shows the loading card, not that #99 is not running', async () => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/run/99');
+  const desk = mount(LiveDesk, { global: { plugins: [pinia, router] } });
+  expect(desk.find('[role=status] b').text()).toBe('Connecting to the factory…');
+  expect(desk.text()).not.toContain('is not running');
 });
 
 test('the header has the Stop button for the shown run', async () => {
