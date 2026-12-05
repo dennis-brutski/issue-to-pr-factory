@@ -75,7 +75,8 @@ defineProps<{ stats: Stats }>();
 <style scoped>
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem}
 .tile{padding:.85rem 1rem}
-.tile .v{font-family:var(--f-mono);font-size:var(--t-2xl);font-weight:500;line-height:1.05;margin-top:.3rem;letter-spacing:-.02em}
+.tile .v{font-family:var(--f-mono);font-size:var(--t-2xl);font-weight:500;line-height:1.05;margin-top:.3rem;letter-spacing:-.02em;white-space:nowrap}
+@media (max-width:600px){.tile .v{font-size:var(--t-xl)}}
 .done{color:var(--done)}
 .wait{color:var(--wait)}
 </style>

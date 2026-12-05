@@ -1,6 +1,6 @@
 <!-- prototype: statsH, statsSkelH -->
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { stats as readStats } from '../api';
 import BaseCard from '../components/base/BaseCard.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
@@ -19,13 +19,9 @@ const PERIODS: Days[] = [7, 30, 90];
 const days = ref<Days>(30);
 // Each period is kept apart, so an answer for another period never shows under the one chosen.
 const read = useCached<Stats>(() => `/api/stats?days=${days.value}`, (fresh) => readStats(days.value, fresh));
-/** The numbers shown last: they stay, marked busy, while a period not read before loads. */
-const before = shallowRef<Stats | null>(null);
-watch(read.data, (s) => { if (s) before.value = s; });
-const stats = computed(() => read.data.value ?? (read.loading.value ? before.value : null));
-const error = computed(() => (read.data.value || !read.error.value ? '' : `Could not load the stats: ${read.error.value}`));
-/** The period chosen has no numbers yet and its read is under way. */
-const loading = computed(() => read.loading.value && !read.data.value);
+const stats = read.data;
+/** Only for a period with no numbers, and not while it is read again: then the skeleton shows. */
+const error = computed(() => (stats.value || read.loading.value || !read.error.value ? '' : `Could not load the stats: ${read.error.value}`));
 
 const rework = computed(() => {
   const r = stats.value?.rework;
@@ -108,7 +104,6 @@ const weeks = computed(() => {
   <div
     v-if="stats"
     class="body"
-    :aria-busy="loading"
   >
     <StatsTiles :stats="stats" />
     <div class="grid6">
@@ -236,7 +231,7 @@ const weeks = computed(() => {
 .ch h2{margin:0;font-size:var(--t-sm);font-weight:600}
 .n{font-weight:400}
 .pc{font-size:var(--t-2xl);font-weight:500}
-.note{font-size:var(--t-sm)}
+.note{font-size:var(--t-sm);margin-left:.4rem}
 .xs{font-size:var(--t-xs)}
 .c{text-align:right}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
