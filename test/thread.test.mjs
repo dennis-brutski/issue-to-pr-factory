@@ -1,8 +1,8 @@
 // What the factory reads back from an item's comments: one module answers every question about them.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedOnPull, mergedByAutoMerge, reasons, usageLimitWait, ELSEWHERE, gateQuestions, checksFixed, ciFailed } from '../lib/comments.mjs';
-import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull } from '../lib/thread.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedOnPull, mergedByAutoMerge, reasons, usageLimitWait, ELSEWHERE, gateQuestions, checksFixed, ciFailed, approveSetup } from '../lib/comments.mjs';
+import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf } from '../lib/thread.mjs';
 import { outcomeOf } from '../lib/history.mjs';
 import { inbox } from '../lib/inbox.mjs';
 import { config } from '../config.mjs';
@@ -389,5 +389,31 @@ describe('the stage a stop heading names', () => {
     const entry = inbox({ candidates: [item], openIssues: [], cfg: { ...config, repo: 'me/web', owner: OWNER, runDir: '/f/runs/web' } }).stopped[0];
     assert.equal(outcome.kind === 'stopped' && outcome.stage, 'set-up');
     assert.equal(entry.stage, 'set-up');
+  });
+});
+
+describe('what a stop names for the owner to answer', () => {
+  const SHA = '0123456789abcdef0123456789abcdef01234567';
+
+  test('scoresOf reads the confidence and what it needs from a not-clear stop', () => {
+    assert.deepEqual(scoresOf(stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?']).text), LABEL)), { confidence: 55, needs: 70 });
+  });
+
+  test('scoresOf gives no scores for another stop, even when its output quotes them, or for none', () => {
+    const stop = stopped('implement', reasons.checkFailed('npm test', 'expected "(confidence 55 of 100, needs 70)"'), LABEL);
+    assert.deepEqual(scoresOf(stop), { confidence: null, needs: null });
+    assert.deepEqual(scoresOf(''), { confidence: null, needs: null });
+  });
+
+  test('shaOf reads the full sha of the approval line a stop quotes, with Windows line ends too', () => {
+    const stop = stopped('implement', `Approve with:\n\n\`\`\`\n${approveSetup(SHA)}\n\`\`\``, LABEL);
+    assert.equal(shaOf(stop), SHA);
+    assert.equal(shaOf(stop.replace(/\n/g, '\r\n')), SHA);
+  });
+
+  test('shaOf is null when no line is a whole approval with a full sha', () => {
+    assert.equal(shaOf(stopped('implement', 'approve it', LABEL)), null);
+    assert.equal(shaOf(`please ${approveSetup(SHA)}`), null);
+    assert.equal(shaOf(approveSetup(SHA.slice(0, 7))), null);
   });
 });
