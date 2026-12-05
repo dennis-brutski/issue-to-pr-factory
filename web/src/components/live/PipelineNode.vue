@@ -30,10 +30,17 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
         v-else-if="step.status === 'failed'"
         name="x"
       />
-      <span
+      <svg
         v-else-if="step.status === 'running'"
         class="live"
-      />
+        aria-hidden="true"
+      >
+        <circle
+          cx="50%"
+          cy="50%"
+          r=".3rem"
+        />
+      </svg>
     </div>
     <div class="nd-name">
       {{ step.name }}
@@ -61,6 +68,8 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
 .nd.st-next .nd-name{color:var(--text-3);font-weight:400}
 .nd-dur{font-size:var(--t-xs);color:var(--text-3)}
 .nd.st-running .nd-dur{color:var(--run);font-weight:600}
-.live{width:.6rem;height:.6rem;border-radius:50%;background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite;display:inline-block;flex:none}
+/* The dot fills the ring's inner box and is drawn at its centre: a box of its own would round to whole pixels apart from the ring and sit off-centre. */
+.live{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.live circle{fill:var(--run);transform-box:view-box;transform-origin:50% 50%;animation:pulse var(--d-pulse) ease-in-out infinite}
 .nd.compact{--sz:2rem;--nw:4.7rem}.nd.compact .nd-name{font-size:var(--t-xs)}
 </style>
