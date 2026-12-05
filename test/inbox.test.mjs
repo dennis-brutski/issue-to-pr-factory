@@ -53,6 +53,19 @@ test('not clear enough: its blockers, a list item over several lines counted onc
   assert.deepEqual(s.blockers, { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 });
 });
 
+test('not clear enough: an item with a blank line inside it does not end its section', () => {
+  const stop = stopped('gate', reasons.notClear(85, 70, gateQuestions(['Which page?\n\nThe home one?', 'X']).text,
+    list(['Title says rows.\n\nBody says columns.', 'Y']), '', null, false, list(['C\n\nmore', 'D'])), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.deepEqual(s.blockers, { contradictions: ['Title says rows.', 'Y'], wrongClaims: ['C', 'D'], low: [], questions: 2 });
+});
+
+test('not clear enough: the last questions end at the answer line, not taking in a Missing list', () => {
+  const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?\n\nThe home one?']).text, '', '- M\n- N'), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.equal(s.blockers?.questions, 1);
+});
+
 test('not clear enough without scores or lists: empty blockers', () => {
   const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?', 'Which width?']).text), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
