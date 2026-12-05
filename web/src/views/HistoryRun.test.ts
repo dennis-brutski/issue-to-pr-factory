@@ -188,3 +188,10 @@ test('the stage, the step kinds and the summary tiles explain themselves on hove
     'Agent sessions the run started', 'Tool calls the agent was denied',
   ]);
 });
+
+test('the run links and the pull request link say where they go on hover', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.findAll('[data-runs] a').map((a) => a.attributes('title'))).toEqual(['Show run 1 of #409', 'Show run 2 of #409']);
+  expect(page.find('[data-outcome] a').attributes('title')).toBe('Open the pull request on GitHub in a new tab');
+});

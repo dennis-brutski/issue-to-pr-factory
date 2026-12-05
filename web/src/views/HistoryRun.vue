@@ -100,6 +100,7 @@ const FITS = 12;
         :key="r.index"
         :to="{ path: `/history/${told.issue}`, query: { run: String(r.index) } }"
         :aria-current="r.index === run.index ? 'page' : undefined"
+        :title="`Show run ${r.index} of #${told.issue}`"
       >
         run {{ r.index }}
       </RouterLink>
@@ -268,6 +269,7 @@ const FITS = 12;
             :href="run.outcome.url"
             target="_blank"
             rel="noopener"
+            title="Open the pull request on GitHub in a new tab"
           >{{ run.outcome.url.replace(/^https:\/\//, '') }} ↗</a>
           <div
             v-else-if="outcome.note"

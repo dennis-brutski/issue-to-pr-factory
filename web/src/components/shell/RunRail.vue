@@ -82,6 +82,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           class="rrow"
           :class="{ active: r.issue === activeIssue }"
           :to="{ path: '/live', query: { run: String(r.issue) } }"
+          :title="`Show #${r.issue} on Live`"
         >
           <StatusDot tone="run" />
           <div class="rr-b">
@@ -97,6 +98,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           <span
             class="mono faint when"
             data-ago
+            title="How long ago the run started"
           >{{ ago(r.startedAt, now) }}</span>
         </RouterLink>
         <div
@@ -119,6 +121,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           :key="r.issue"
           class="rrow ended"
           :to="`/history/${r.issue}`"
+          :title="`Open the history of #${r.issue}`"
         >
           <StatusDot :tone="tones[r.status]" />
           <div class="rr-b">
@@ -131,7 +134,10 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
               </template>
             </div>
           </div>
-          <span class="mono faint when">{{ ago(endTime(r), now) }}</span>
+          <span
+            class="mono faint when"
+            title="How long ago the run ended"
+          >{{ ago(endTime(r), now) }}</span>
         </RouterLink>
         <div
           v-if="!s.runs.length"
