@@ -76,9 +76,12 @@ const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim()
 // Parallel runs take turns at their check runs, cfg.maxParallelChecks at a time.
 // stopping: once Ctrl-C or SIGTERM came, a poll starts no more runs.
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
-const deps = { cfg, root, log, gh, ws, run, runAgent, runSetup, runChecks, runTestFiles, runItem, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
-  downloadImage,
-  planUsage: () => planUsage({ url: cfg.planUsageUrl }), stopping: () => stopping };
+// runDeps is what one run needs (Deps in lib/stages.mjs). The loop gets its own, with runItem already given runDeps.
+const usage = () => planUsage({ url: cfg.planUsageUrl });
+const runDeps = { cfg, root, log, gh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
+  downloadImage, planUsage: usage };
+const loopDeps = { cfg, log, gh, ws, run, planUsage: usage, stopping: () => stopping,
+  runItem: (item, stage, port) => runItem(item, stage, runDeps, port) };
 
 let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
@@ -114,7 +117,7 @@ process.on('SIGTERM', () => process.emit('SIGINT'));
 try {
   // Copies a killed run left during its held-out checks. The lock is held, so none of them is in use (ADR 0009).
   ws.removeLeftoverCopies();
-  await preflight(deps);
+  await preflight(loopDeps);
   await ws.ensureClone();
   if (!(await ws.hasRemoteBranch())) throw new Error(`base branch "${cfg.baseBranch}" not found on ${cfg.repo}`);
   const onBase = await ws.pathsOnBase();
@@ -126,7 +129,7 @@ try {
   const labels = await gh.listLabels(cfg);
   for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states)])
     if (!labels.includes(l)) { await gh.createLabel(cfg, l); log(`created label ${l}`); }
-  await recover(deps);
+  await recover(loopDeps);
   log(factoryStarted(`for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`));
   if (cfg.webPort !== null) {
     try {
@@ -161,12 +164,12 @@ try {
   }
   while (!stopping) {
     await ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
-    await cleanup(deps, running);
-    await reportMerged(deps); // says on each auto-merged pull request GitHub merged that it did, once
-    await clearClosedStops(deps, running); // a closed issue or pull request needs nothing from the owner any more
-    const started = await tick(deps, running, state);
+    await cleanup(loopDeps, running);
+    await reportMerged(loopDeps); // says on each auto-merged pull request GitHub merged that it did, once
+    await clearClosedStops(loopDeps, running); // a closed issue or pull request needs nothing from the owner any more
+    const started = await tick(loopDeps, running, state);
     // After every poll, so the screen always says when the next one comes.
-    const line = await pollLine(deps, running.size, started.length, state);
+    const line = await pollLine(loopDeps, running.size, started.length, state);
     if (line) log(line);
     if (!stopping) await sleep(cfg.pollSec * 1000); // Ctrl-C during the poll: wake() had no sleep to end
   }
