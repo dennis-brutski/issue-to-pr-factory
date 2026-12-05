@@ -13,6 +13,8 @@ const store = useCockpitStore();
 const router = useRouter();
 
 const phase = computed(() => store.state?.phase);
+// The poll line starts with the loop's own count ("2 running" or "0 eligible"), which the bar already shows.
+const pollRest = computed(() => (store.state?.poll ?? '').replace(/^(?:\d+ running|0 eligible)(?: · |$)/, ''));
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 // Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
@@ -42,9 +44,9 @@ const settings = computed(() => hasSettings(router));
       class="sb-i run"
     ><StatusDot tone="run" />running · {{ store.running.length }}</span>
     <span
-      v-if="store.state?.poll"
+      v-if="pollRest"
       class="sb-i"
-    >{{ store.state.poll }}</span>
+    >{{ pollRest }}</span>
     <span
       v-if="warnings.length"
       class="anchor"

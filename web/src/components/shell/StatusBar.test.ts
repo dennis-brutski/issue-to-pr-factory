@@ -47,9 +47,24 @@ test('two running runs read "running · 2"', () => {
   expect(bar.text()).toContain('running · 2');
 });
 
-test('the poll line shows as it is', () => {
-  const poll = '2 running · plan 5h 54% (resets 14:30) · week 18%';
-  expect(mountBar(state({ poll })).text()).toContain(poll);
+test('the poll line shows without its leading count', () => {
+  const text = mountBar(state({ poll: '2 running · plan 5h 54% (resets 14:30) · week 18%' })).text();
+  expect(text).toContain('plan 5h 54% (resets 14:30) · week 18%');
+  expect(text).not.toContain('2 running');
+});
+
+test('a usage-limit wait in the poll line stays visible', () => {
+  const text = mountBar(state({ poll: '0 eligible · usage limit until 14:30 · plan 5h 100% (resets 14:30)' })).text();
+  expect(text).toContain('usage limit until 14:30 · plan 5h 100% (resets 14:30)');
+  expect(text).not.toContain('0 eligible');
+});
+
+test('a poll line that is only a count shows no poll text', () => {
+  for (const poll of ['0 eligible', '1 running']) {
+    const bar = mountBar(state({ poll }));
+    expect(bar.text()).not.toContain(poll);
+    expect(bar.findAll('.sb-i')).toHaveLength(1);
+  }
 });
 
 test('a stopped factory has the halted look', () => {
