@@ -150,6 +150,12 @@ test('a failed label posts no comment, so the next poll does not repeat it', asy
   assert.deepEqual(d.comments, []);
   assert.ok(d.logs.some((l) => l === '#3 could not be parked: GitHub is down'));
 });
+test('a failed label is not logged as parked', async () => {
+  const d = fakes({ candidates: [issue(3, { author: 'mallory', bodyEditedAt: T2 })] });
+  d.deps.gh.addLabel = async () => { throw new Error('GitHub is down'); };
+  await tick(d.deps, new Map());
+  assert.deepEqual(d.logs.filter((l) => /^#\d+ parked:/.test(l)), [], d.logs.join('\n'));
+});
 test('a failed comment after the label is logged', async () => {
   const d = fakes({ candidates: [issue(3, { author: 'mallory', bodyEditedAt: T2 })] });
   d.deps.gh.comment = async () => { throw new Error('GitHub is down'); };
