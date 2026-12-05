@@ -16,6 +16,8 @@ import * as prBody from './lib/pr-body.mjs';
 import { paint } from './lib/look.mjs';
 
 // Every section starts with its name at the left edge; a one-line section has its text after the name, in one column.
+/** @typedef {{ author: string, body: string, at: string, on: number }} OnComment `on`: the issue or pull request number */
+
 const heading = (name) => name.padEnd(16);
 const under = heading('');
 
@@ -38,6 +40,13 @@ export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · r
 // Merged factory pull requests opened since `since` ({ number, ref, repo, at, mergedAt }), and comments
 // with the number they are on: how many reworks and stops the owner had to answer on each pull request
 // or its issue, whenever they were made, and the median wait from opened to merged. Pure.
+/**
+ * How many reworks and stops each merged factory pull request needed, and the median wait to merge.
+ * @param {{ number: number, ref: string, repo: string, at: string, mergedAt: string }[]} merged
+ * @param {OnComment[]} comments
+ * @param {{ owner: string, repo?: string }} cfg
+ * @param {string | null} [since] YYYY-MM-DD; only pull requests opened from then count
+ */
 export function countReviewLoad(merged, comments, cfg, since = null) {
   const ours = merged.filter((p) => issueOfBranch(p.ref) !== null && same(p.repo, cfg.repo) && after(p.at, since));
   // Each comment counts once, even when two merged pull requests come from the same issue.
@@ -63,6 +72,15 @@ const gateGroup = (body) => {
   const n = prBody.parse(body).gateConfidence ?? -1;
   return n >= 90 ? '90+' : n >= 80 ? '80–89' : n >= 70 ? '70–79' : 'other';
 };
+/**
+ * Closed factory pull requests by gate confidence and outcome, and the "not clear enough" stops.
+ * @param {{ number: number, ref: string, repo: string, state: string, merged: boolean, at: string }[]} prs
+ * @param {{ number: number, body: string }[]} bodies
+ * @param {OnComment[]} commentsOn
+ * @param {OnComment[]} comments
+ * @param {{ owner: string, repo?: string }} cfg
+ * @param {string | null} [since] YYYY-MM-DD; only pull requests opened, and stops made, from then count
+ */
 export function countGate(prs, bodies, commentsOn, comments, cfg, since = null) {
   const groups = new Map(GATE_GROUPS.map((g) => [g, [0, 0, 0]]));
   const reworks = thread(commentsOn, cfg.owner).factory.filter((c) => isRework(c.body));
