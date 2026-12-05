@@ -49,3 +49,18 @@ test('keeps single line breaks', () => {
   const md = html('one\ntwo');
   expect(md.find('br').exists()).toBe(true);
 });
+
+test('shows folded command output as its summary line and the code, without the html tags', () => {
+  const md = html('<details><summary>Output (2 lines)</summary>\n\n```\nexpected 1\ngot 2\n```\n\n</details>');
+  expect(md.text()).not.toContain('details>');
+  expect(md.text()).not.toContain('summary>');
+  expect(md.find('p').text()).toBe('Output (2 lines)');
+  expect(md.find('pre code').text()).toBe('expected 1\ngot 2');
+});
+
+test('inline text joins its lines and drops list and fence markers', () => {
+  expect(html('one\ntwo', true).find('br').exists()).toBe(false);
+  expect(html('one\ntwo', true).text()).toBe('one two');
+  expect(html('files:\n- `a.yml`\n* b.yml\n1. c.yml', true).text()).toBe('files: a.yml b.yml c.yml');
+  expect(html('```\nfoo\n```', true).text()).toBe('foo');
+});

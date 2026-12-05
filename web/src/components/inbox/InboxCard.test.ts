@@ -73,6 +73,30 @@ test('a stop shows its markdown formatted, with code blocks kept as they are', a
   expect(card.find('details.more .log pre').text()).toBe('expected 1\ngot 2');
 });
 
+test('a failed check shows its folded output without the raw details tags', async () => {
+  // The shape folded() in lib/run.mjs writes into checkFailed stops.
+  const stop = '🏭 **Factory stopped (implement).**\n\n`npm test` failed when the factory ran the checks:\n\n'
+    + '<details><summary>Output (2 lines)</summary>\n\n```\n✖ scores survive\nexpected 1\n```\n\n</details>';
+  const card = await mountCard(stopped({ stop }));
+  const more = card.find('details.more .log');
+  expect(more.text()).not.toContain('<details>');
+  expect(more.text()).not.toContain('</details>');
+  expect(more.text()).not.toContain('<summary>');
+  expect(more.text()).toContain('Output (2 lines)');
+  expect(more.find('pre').text()).toBe('✖ scores survive\nexpected 1');
+});
+
+test('the line under the title stays one line, without breaks or list and fence markers', async () => {
+  const lines = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n✖ scores survive\nexpected 1\n✖ clearing\n\nmore' }));
+  expect(lines.find('.detail br').exists()).toBe(false);
+  expect(lines.find('.detail').text()).toBe('✖ scores survive expected 1 ✖ clearing');
+  const list = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\nThe branch changes CI workflow files:\n- `.github/workflows/ci.yml`\n\nmore' }));
+  expect(list.find('.detail').text()).toBe('The branch changes CI workflow files: .github/workflows/ci.yml');
+  expect(list.find('.detail code').text()).toBe('.github/workflows/ci.yml');
+  const fenced = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n```\nfoo\n```\n\nmore' }));
+  expect(fenced.find('.detail').text()).toBe('foo');
+});
+
 test('a stop that was not clear shows the confidence and puts Answer and retry first', async () => {
   const card = await mountCard(stopped({ label: 'not clear enough', confidence: 55, needs: 70 }));
   expect(card.findComponent(ConfidenceBar).props()).toEqual({ confidence: 55, needs: 70 });
