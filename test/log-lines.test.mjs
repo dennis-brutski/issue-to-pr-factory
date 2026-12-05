@@ -178,3 +178,17 @@ test('the terminal, its look and the cockpit hold no regex of their own for a li
     }
   }
 });
+
+test('the factory writes no step text of its own: each comes from FACTORY_STEPS, which the cockpit knows', async () => {
+  const { readFile } = await import('node:fs/promises');
+  // A step text written straight into a step call, rather than taken from the list, could be one the page does not know.
+  const call = /\b(?:step|factoryStep|inTurn)\(([^;]*?)\)/g;
+  for (const file of ['run', 'stages']) {
+    const src = await readFile(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8');
+    for (const [whole, args] of src.matchAll(call)) {
+      const text = whole.startsWith('factoryStep') ? args.split(',').slice(2).join(',') : args.split(',')[0];
+      assert.ok(!/['"`]/.test(text), `lib/${file}.mjs writes a step text of its own: ${whole}`);
+    }
+  }
+  assert.ok(Object.values(lines.FACTORY_STEPS).includes('waiting for a check slot'));
+});
