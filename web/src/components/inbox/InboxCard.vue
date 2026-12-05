@@ -33,6 +33,30 @@ const when = computed(() => {
 const stop = computed(() => (props.entry.kind === 'ready' ? null : props.entry.item));
 const detail = computed(() => detailOf(stop.value?.stop ?? null));
 const notClear = computed(() => stop.value?.confidence != null && stop.value?.needs != null);
+const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
+// What blocked a not-clear stop, in words; empty when the stop names nothing, and the card looks as it always did.
+const blockers = computed(() => {
+  const s = stop.value;
+  if (!s?.blockers) return [];
+  const { contradictions, wrongClaims, low } = s.blockers;
+  return [
+    ...(s.confidence != null && s.needs != null && s.confidence < s.needs ? [`confidence ${s.confidence}`] : []),
+    ...(contradictions.length ? [plural(contradictions.length, 'contradiction')] : []),
+    ...(wrongClaims.length ? [plural(wrongClaims.length, 'wrong claim')] : []),
+    ...low.map((name) => `${name} 1/3`),
+  ];
+});
+const blocked = computed(() => blockers.value.length > 0);
+const passed = computed(() => blocked.value && stop.value?.confidence != null && stop.value?.needs != null
+  && stop.value.confidence >= stop.value.needs);
+const questions = computed(() => stop.value?.blockers?.questions ?? 0);
+// A blocked card's detail is the first contradiction, else the first wrong claim; its Details hold the whole stop.
+const shown = computed(() => {
+  if (!blocked.value) return detail.value;
+  const b = stop.value?.blockers;
+  // A not-clear stop always has its Questions paragraph too, so detailOf's `more` is the whole stop after its heading.
+  return { detail: b?.contradictions[0] ?? b?.wrongClaims[0] ?? '', more: detail.value.more };
+});
 const open = computed(() => store.answering.includes(n.value));
 const progress = ref({ sha: '', read: 0, total: 0 });
 const allRead = computed(() => progress.value.total > 0 && progress.value.read === progress.value.total);
@@ -134,28 +158,43 @@ function approveCommit() {
       </div>
       <template v-if="entry.kind === 'stopped'">
         <div class="ic-reason">
-          {{ entry.item.label ?? 'waits for you' }}<BaseChip
+          {{ blocked ? `Blocked by: ${blockers.join(' · ')}` : entry.item.label ?? 'waits for you' }}<BaseChip
             v-if="entry.item.reworks"
             :title="`the issue has been round ${entry.item.reworks} times`"
           >
             ×{{ entry.item.reworks }}
           </BaseChip>
         </div>
+        <div
+          v-if="passed"
+          class="small passed"
+        >
+          ✓ confidence {{ entry.item.confidence }} (needs {{ entry.item.needs }})
+        </div>
         <ConfidenceBar
-          v-if="entry.item.confidence != null && entry.item.needs != null"
+          v-else-if="entry.item.confidence != null && entry.item.needs != null"
           :confidence="entry.item.confidence"
           :needs="entry.item.needs"
         />
-        <div class="dim small detail">
-          {{ detail.detail }}
+        <div
+          v-if="!blocked || shown.detail"
+          class="dim small detail"
+        >
+          {{ shown.detail }}
+        </div>
+        <div
+          v-if="blocked && questions > 0"
+          class="dim small questions"
+        >
+          {{ plural(questions, 'question') }}
         </div>
         <details
-          v-if="detail.more && !compact"
+          v-if="shown.more && !compact"
           class="more"
         >
           <summary><AppIcon name="chevR" />Details</summary>
           <div class="log">
-            {{ detail.more }}
+            {{ shown.more }}
           </div>
         </details>
       </template>
@@ -301,6 +340,7 @@ function approveCommit() {
 .grow{flex:1}
 .when,.hint{font-size:var(--t-xs)}
 .small{font-size:var(--t-sm)}
+.passed{color:var(--text-2);font-weight:600}
 .chips{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
 details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
 details.more summary::-webkit-details-marker{display:none}
