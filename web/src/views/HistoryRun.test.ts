@@ -143,3 +143,37 @@ test('while the run loads, the page shows the loading card', async () => {
   expect(page.find('[role=status]').exists()).toBe(false);
   expect(page.find('h1').text()).toBe('Show the history');
 });
+
+/** A fetch that answers the first read with `body`, keeps every later read waiting, and notes each URL. */
+function firstOnly(body: unknown) {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return urls.length === 1 ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 })) : new Promise<Response>(() => {});
+  });
+  return urls;
+}
+
+test('a second visit shows the kept run at once, and says how old it is', async () => {
+  firstOnly(issue);
+  const pinia = createPinia();
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/history/409');
+  vi.setSystemTime(min(197));
+  mount(HistoryRun, { global: { plugins: [pinia, router] } }).unmount();
+  await flushPromises();
+  vi.setSystemTime(min(200));
+  await router.push('/history/409'); // the router went back to its start when the last app unmounted
+  const page = mount(HistoryRun, { global: { plugins: [pinia, router] } });
+  expect(page.find('h1').text()).toBe('Show the history');
+  expect(page.find('.head').text()).toContain('updated 3 min ago');
+});
+
+test('Reload reads the run with fresh=1, and shows that it reads', async () => {
+  const urls = firstOnly(issue);
+  const { page } = await mountRun('/history/409');
+  await page.find('.head button[aria-label=Reload]').trigger('click');
+  expect(urls).toEqual(['/api/history/409', '/api/history/409?fresh=1']);
+  expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
+  expect(page.find('h1').text()).toBe('Show the history');
+});

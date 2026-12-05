@@ -146,10 +146,11 @@ export function approveSetup(n: number, sha: string): Promise<Result<{ approvedS
 /**
  * The Stats page's numbers over the last `days` days, today included. Never throws.
  * @param days the period
+ * @param fresh whether the server reads gh again instead of using what it kept (`?fresh=1`)
  * @returns the stats, or the status and the server's error (status 0 when the factory could not be reached)
  */
-export function stats(days: 7 | 30 | 90): Promise<Answer<'GET /api/stats'>> {
-  return send<'GET /api/stats'>(`/api/stats?days=${days}`, { method: 'GET' });
+export function stats(days: 7 | 30 | 90, fresh = false): Promise<Answer<'GET /api/stats'>> {
+  return send<'GET /api/stats'>(`/api/stats?days=${days}${fresh ? '&fresh=1' : ''}`, { method: 'GET' });
 }
 
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
@@ -201,17 +202,21 @@ export function access(): Promise<Answer<'GET /api/access'>> {
 
 /**
  * Every past run, newest first, with its title, stage and outcome.
+ * @param fresh whether the server reads gh again instead of using what it kept (`?fresh=1`)
  * @returns the runs, or why they could not be read
  */
-export function history(): Promise<Answer<'GET /api/history'>> {
+export function history(fresh = false): Promise<Answer<'GET /api/history'>> {
+  if (fresh) return send<'GET /api/history'>('/api/history?fresh=1', { method: 'GET' });
   return call('GET /api/history', {});
 }
 
 /**
  * One issue's runs in full, oldest first, with the owner's waits.
  * @param issue the issue's number
+ * @param fresh whether the server reads gh again instead of using what it kept (`?fresh=1`)
  * @returns the runs, or why they could not be read: a 404 when the issue has no run logs
  */
-export function historyRun(issue: number): Promise<Answer<'GET /api/history/:issue'>> {
+export function historyRun(issue: number, fresh = false): Promise<Answer<'GET /api/history/:issue'>> {
+  if (fresh) return send<'GET /api/history/:issue'>(`/api/history/${encodeURIComponent(issue)}?fresh=1`, { method: 'GET' });
   return call('GET /api/history/:issue', { issue });
 }
