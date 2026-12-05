@@ -9,7 +9,9 @@ Two hard guarantees:
 - **It runs only while you have started it.** No service, no schedule, no webhook.
 - **It never pushes to the base branch.** It pushes `factory/issue-<n>` branches only. It never merges either, unless you turn on `autoMerge` (see [*How a run works*](docs/how-a-run-works.md)).
 
-The factory has no dependencies: Node's standard library, `gh`, `git`, `bwrap` and `claude`. There is nothing to `npm install` to run it; `npm ci` only adds the tools for working on it (lint, type check).
+While it runs, the factory serves the [cockpit page](#cockpit-page) on this machine only (`127.0.0.1:4711` by default), opened with a token link; `webPort: null` turns it off, and `webHost` opens it to the home network.
+
+The factory has no dependencies: Node's standard library, `gh`, `git`, `bwrap` and `claude`. The factory itself needs nothing from `npm install`. Only the full cockpit page needs `npm --prefix web ci` once; without it the factory still runs and serves a bare page (see [Cockpit page](#cockpit-page)). `npm ci` adds the tools for working on the factory (lint, type check).
 
 ## A day with the factory
 ```mermaid
@@ -95,6 +97,7 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 - With several targets, name one (or it says `choose a target: <names>`); a second start of a target says `already running (pid <n>)` unless the process holding `runs/<target>/factory.lock` died.
 - **Ctrl-C** stops picking up work and lets running agents finish.
 - **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement, rework or merge run keeps their uncommitted changes as a commit, an explore run stops on them.
+- The [cockpit page](#cockpit-page) has Stop buttons too: one per run on Live stops that run, as `k` does, and one for the whole factory works like Ctrl-C (press once, then again).
 - If the factory itself hits an error it cannot go on from, it first parks every running issue (`agent:needs-human` and a comment with the error), then stops their sessions and exits.
 
 ## Cockpit page
