@@ -498,7 +498,7 @@ test('POST /api/factory/stop with another Origin is refused and the factory keep
   try {
     const f = w.start();
     await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
-    const { link, cookie } = await enter(f);
+    const { link, cookie, send } = await enter(f);
     const res = await fetch(new URL('/api/factory/stop', link), {
       method: 'POST', body: '{}', headers: { cookie, origin: 'http://evil.example', 'content-type': 'application/json' },
     });
@@ -506,6 +506,9 @@ test('POST /api/factory/stop with another Origin is refused and the factory keep
     const seen = polls(f);
     await w.until(() => polls(f) >= seen + 2, 20000, 'more polls');
     assert.doesNotMatch(f.output(), /cockpit: stop the factory|finishing|stopping/);
-    f.signal('SIGINT'); await f.exited;
+    const ok = await send('POST', '/api/factory/stop', {});
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.deepEqual(await ok.json(), { step: 'finish' });
+    assert.equal(await f.exited, 0, f.output());
   } finally { w.close(); }
 });

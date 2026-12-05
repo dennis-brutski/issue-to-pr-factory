@@ -64,6 +64,15 @@ test('stop the factory logs it, then takes the step the factory gives: finish fi
   assert.deepEqual(lines, ['cockpit: stop the factory', '(stop)', 'cockpit: stop the factory', '(stop)']);
 });
 
+test('stop the factory without a stopFactory is not found and logs nothing', async () => {
+  /** @type {string[]} */
+  const lines = [];
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board: {}, log: (m) => lines.push(m), ws: {} }));
+  const req = { params: {}, body: {}, query: new URLSearchParams() };
+  assert.deepEqual(await routes['POST /api/factory/stop'](req), { status: 404, body: { error: 'not found' } });
+  assert.deepEqual(lines, []);
+});
+
 /** The inbox route with fake `gh` lists, a clock the test moves, and how often each list was read. */
 function inboxSetup({ fail = null } = {}) {
   const calls = { candidates: 0, open: 0 };
