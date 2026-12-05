@@ -4,7 +4,8 @@ import { writeFileSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node
 import { join } from 'node:path';
 import { config } from './fixtures/config.mjs';
 import scorePad from './fixtures/web-app-target.mjs';
-import { runItem, lastStopReason, testsThatChange, protectedThatChangeOf, implementModel, gateDecision, gateKey, reviewOutcome } from '../lib/stages.mjs';
+import { runItem, lastStopReason, implementModel, gateDecision, gateKey, reviewOutcome } from '../lib/stages.mjs';
+import { testsThatChange, protectedThatChangeOf } from '../lib/run.mjs';
 import { renderPrompt, schemas } from '../lib/prompts.mjs';
 import { agentText } from '../lib/text.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
