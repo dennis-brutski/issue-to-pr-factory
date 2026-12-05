@@ -15,7 +15,7 @@ import { runItem } from './lib/stages.mjs';
 import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tick, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine } from './lib/loop.mjs';
+import { recover, tick, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine, loopState } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, pollText, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -84,6 +84,7 @@ let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
 
 const running = new Map();
+const state = loopState(); // the usage-limit wait and the issues that waited, kept between polls
 let stopping = false, wake = () => {};
 // After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
 const WRAP_UP_MS = 15_000;
@@ -155,9 +156,9 @@ try {
     await cleanup(deps, running);
     await reportMerged(deps); // says on each auto-merged pull request GitHub merged that it did, once
     await clearClosedStops(deps, running); // a closed issue or pull request needs nothing from the owner any more
-    const started = await tick(deps, running);
+    const started = await tick(deps, running, state);
     // After every poll, so the screen always says when the next one comes.
-    const line = await pollLine(deps, running.size, started.length);
+    const line = await pollLine(deps, running.size, started.length, state);
     if (line) log(line);
     if (!stopping) await sleep(cfg.pollSec * 1000); // Ctrl-C during the poll: wake() had no sleep to end
   }

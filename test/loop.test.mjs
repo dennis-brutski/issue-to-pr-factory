@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, config as defaults } from './fixtures/config.mjs';
-import { recover, tick, cleanup, acquireLock, preflight, freePort, shortTitle, pollLine } from '../lib/loop.mjs';
+import { recover, tick, cleanup, acquireLock, preflight, freePort, shortTitle, pollLine, loopState } from '../lib/loop.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
 import { fakeGh } from './fakes/gh.mjs';
 import { createServer } from 'node:net';
@@ -664,30 +664,30 @@ describe('check line', () => {
   const pause = () => ({ until: at(3, 40), told: new Set() });
 
   test('during a usage-limit wait, nothing running: 0 eligible, then the wait and its reset time', async () => {
-    const line = await pollLine({ cfg: config, planUsage: plan, pause: pause(), now: () => at(3, 35) }, 0, 0);
+    const line = await pollLine({ cfg: config, planUsage: plan, now: () => at(3, 35) }, 0, 0, { ...loopState(), pause: pause() });
     assert.equal(line, '0 eligible · usage limit until 03:40 · plan 5h 54% · week 92%');
   });
 
   test('during a usage-limit wait with runs going: the running count, then the wait', async () => {
-    const line = await pollLine({ cfg: config, planUsage: plan, pause: pause(), now: () => at(3, 35) }, 1, 0);
+    const line = await pollLine({ cfg: config, planUsage: plan, now: () => at(3, 35) }, 1, 0, { ...loopState(), pause: pause() });
     assert.equal(line, '1 running · usage limit until 03:40 · plan 5h 54% · week 92%');
   });
 
   test('during a usage-limit wait that resets on another day: the date and the time', async () => {
-    const line = await pollLine({ cfg: config, pause: { until: new Date(2026, 11, 3, 9, 5).getTime() }, now: () => at(3, 35) }, 0, 0);
+    const line = await pollLine({ cfg: config, now: () => at(3, 35) }, 0, 0, { ...loopState(), pause: { until: new Date(2026, 11, 3, 9, 5).getTime(), told: new Set() } });
     assert.equal(line, '0 eligible · usage limit until 2026-12-03 09:05');
   });
 
   test('after the wait ends, the line is 0 eligible again', async () => {
-    assert.equal(await pollLine({ cfg: config, pause: pause(), now: () => at(3, 41) }, 0, 0), '0 eligible');
-    assert.equal(await pollLine({ cfg: config, pause: null, now: () => at(3, 35) }, 0, 0), '0 eligible');
+    assert.equal(await pollLine({ cfg: config, now: () => at(3, 41) }, 0, 0, { ...loopState(), pause: pause() }), '0 eligible');
+    assert.equal(await pollLine({ cfg: config, now: () => at(3, 35) }, 0, 0, loopState()), '0 eligible');
   });
 });
 
 describe('issues that depend on others', () => {
   const waiting = issue(160, { body: '## Depends on\n\n- #151\n- #152\n' });
   function deps(open) {
-    const d = { started: [], logs: [] };
+    const d = { started: [], logs: [], state: loopState() };
     d.deps = {
       cfg: config, log: (m) => d.logs.push(m),
       runItem: async (item) => { d.started.push(item.number); return { outcome: 'done' }; },
@@ -695,7 +695,7 @@ describe('issues that depend on others', () => {
     };
     return d;
   }
-  const ticked = async (d, running = new Map()) => { const s = await tick(d.deps, running); await Promise.all(running.values()); return s; };
+  const ticked = async (d, running = new Map()) => { const s = await tick(d.deps, running, d.state); await Promise.all(running.values()); return s; };
 
   test('an issue waits while an issue it depends on is open, then runs', async () => {
     let open = [151, 152, 160];
@@ -729,10 +729,10 @@ describe('issues that depend on others', () => {
 // A run that stops at the Claude plan's usage limit: no new runs until the reset, then the waiting items run again.
 describe('usage limit', () => {
   const NOW = Date.parse('2026-11-30T12:00:00Z');
-  const ticked = async (d, running) => { const s = await tick(d.deps, running); await Promise.all(running.values()); return s; };
+  const ticked = async (d, running) => { const s = await tick(d.deps, running, d.state); await Promise.all(running.values()); return s; };
   // fakes() whose runItem answers from `answers` (one per run, then 'done'), with a clock the test moves.
   function limited(answers, o = {}) {
-    const d = fakes(o), clock = { now: NOW };
+    const d = Object.assign(fakes(o), { state: loopState() }), clock = { now: NOW };
     d.deps.now = () => clock.now;
     d.deps.runItem = async (item, stage) => { d.started.push({ n: item.number, stage }); await (o.hold?.(item.number) ?? null); return answers.shift() ?? { outcome: 'done' }; };
     return { d, clock };
@@ -810,6 +810,22 @@ describe('usage limit', () => {
     assert.deepEqual(await ticked(d, running), []);
     clock.now = later;
     assert.deepEqual(await ticked(d, running), [3, 5]);
+  });
+
+  test('loopState starts with no wait and no waiting issues', () => {
+    assert.deepEqual(loopState(), { pause: null, waiting: new Set() });
+  });
+
+  test('the wait and the waiting issues are kept in the loop state, never in deps', async () => {
+    const reset = NOW + 3600_000;
+    const { d } = limited([at('five_hour', reset)], { candidates: [issue(3), issue(160, { body: '## Depends on\n\n- #151\n' })] });
+    d.deps.gh.openIssueNumbers = async () => [151, 3, 160];
+    const keys = Object.keys(d.deps).sort();
+    await ticked(d, new Map());
+    assert.deepEqual(Object.keys(d.deps).sort(), keys);
+    assert.equal(d.state.pause.until, reset);
+    assert.deepEqual([...d.state.pause.told], [3]);
+    assert.deepEqual([...d.state.waiting], [160]);
   });
 
   test('parks still happen while it waits', async () => {
