@@ -59,6 +59,22 @@ test('a usage-limit wait in the poll line stays visible', () => {
   expect(text).not.toContain('0 eligible');
 });
 
+test('a usage-limit wait in the poll line has its own look', () => {
+  const bar = mountBar(state({ poll: '2 running · usage limit until 14:30 · plan 5h 100% (resets 14:30)' }));
+  expect(bar.find('.sb-wait').text()).toBe('usage limit until 14:30');
+});
+
+test('a poll line without a wait has no wait part', () => {
+  const bar = mountBar(state({ poll: '2 running · plan 5h 54%' }));
+  expect(bar.find('.sb-wait').exists()).toBe(false);
+  expect(bar.findAll('.sb-i')[1].text()).toBe('plan 5h 54%');
+});
+
+test('a poll line that is only a wait has no stray separator', () => {
+  const bar = mountBar(state({ poll: '0 eligible · usage limit until 14:30' }));
+  expect(bar.findAll('.sb-i')[1].text()).toBe('usage limit until 14:30');
+});
+
 test('a poll line that is only a count shows no poll text', () => {
   for (const poll of ['0 eligible', '1 running']) {
     const bar = mountBar(state({ poll }));
