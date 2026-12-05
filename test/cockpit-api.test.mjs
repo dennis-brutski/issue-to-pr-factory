@@ -816,7 +816,7 @@ test('the settings route lists every setting with its value, source, whether the
   assert.deepEqual(entry(r, 'maxParallel'), { key: 'maxParallel', value: 4, source: 'page', editable: true, applies: 'now', fileValue: 2 });
   assert.deepEqual(entry(r, 'maxParallelChecks'), { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, applies: 'restart', fileValue: 1 });
   assert.deepEqual(entry(r, 'model').applies, 'next session');
-  assert.deepEqual(entry(r, 'maxBudgetUsd').applies, 'next run');
+  assert.deepEqual(entry(r, 'maxBudgetUsd').applies, 'next session');
   assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, applies: 'restart' });
   assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart' });
   assert.deepEqual(r.body.restartNeeded, []);
@@ -903,7 +903,7 @@ test('with --local the settings route shows the local model and budget, from loc
   const { get } = await settingsSetup({ page: { model: 'opus', maxBudgetUsd: 5 }, local: true });
   const r = await get();
   assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'm', source: 'local', editable: false, applies: 'next session', fileValue: 'm' });
-  assert.deepEqual(entry(r, 'maxBudgetUsd'), { key: 'maxBudgetUsd', value: null, source: 'local', editable: false, applies: 'next run', fileValue: null });
+  assert.deepEqual(entry(r, 'maxBudgetUsd'), { key: 'maxBudgetUsd', value: null, source: 'local', editable: false, applies: 'next session', fileValue: null });
 });
 
 test('a value of the wrong type is 400 with what is allowed, and nothing is saved', async () => {
@@ -921,6 +921,18 @@ test('a change that breaks sessionIdleMin > commandMaxMin is 400 with the startu
   assert.match(r.body.error, /^sessionIdleMin \(20\) must be above commandMaxMin \(20\): a command that runs prints no new step/);
   assert.equal(saved(), null);
   assert.equal(cfg.sessionIdleMin, config.sessionIdleMin);
+});
+
+test('a page change of sessionIdleMin that is too low names local.web.json', async () => {
+  const { patch } = await settingsSetup();
+  assert.match((await patch({ sessionIdleMin: 20 })).body.error, /Raise sessionIdleMin in local\.web\.json$/);
+});
+
+test('resetting a page change to a target sessionIdleMin that is too low names the target file', async () => {
+  const { reset } = await settingsSetup({ page: { sessionIdleMin: 30 }, target: { sessionIdleMin: 20 } });
+  const r = await reset('sessionIdleMin');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Raise sessionIdleMin in targets\/web\.mjs$/);
 });
 
 test('a change body that is not an object with at least one setting is 400', async () => {
