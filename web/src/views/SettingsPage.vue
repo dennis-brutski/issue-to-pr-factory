@@ -6,7 +6,7 @@ import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import AccessCard from '../components/settings/AccessCard.vue';
 import SettingRow from '../components/settings/SettingRow.vue';
-import { trustText, whereToChange } from '../model/settings';
+import { sourceTitle, trustText, whereToChange } from '../model/settings';
 import { useSettingsStore } from '../stores/settings';
 
 const store = useSettingsStore();
@@ -27,7 +27,13 @@ const target = computed(() => String(store.settings?.settings.find((s) => s.key 
     <div class="sec-c-h">
       <h2>Operating settings</h2><span class="dim sub">change them here; the file keeps its own value underneath</span>
       <span class="grow" />
-      <span class="smeta"><BaseChip>default</BaseChip><BaseChip>target</BaseChip><BaseChip class="src-local">local.mjs</BaseChip><BaseChip class="src-page">page</BaseChip></span>
+      <span class="smeta"><BaseChip :title="sourceTitle('default')">default</BaseChip><BaseChip :title="sourceTitle('target')">target</BaseChip><BaseChip
+        class="src-local"
+        :title="sourceTitle('local')"
+      >local.mjs</BaseChip><BaseChip
+        class="src-page"
+        :title="sourceTitle('page')"
+      >page</BaseChip></span>
     </div>
     <div
       v-if="store.error && !store.settings"
@@ -43,7 +49,10 @@ const target = computed(() => String(store.settings?.settings.find((s) => s.key 
   </BaseCard>
   <BaseCard aria-label="Trust settings">
     <div class="sec-c-h">
-      <h2>Trust settings</h2><BaseChip class="ro">
+      <h2>Trust settings</h2><BaseChip
+        class="ro"
+        title="These change only in the file"
+      >
         <AppIcon name="lock" />read-only
       </BaseChip>
     </div>

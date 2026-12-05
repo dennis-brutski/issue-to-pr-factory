@@ -78,6 +78,7 @@ onMounted(async () => {
           class="df-h"
           type="button"
           :aria-expanded="file.open"
+          title="Show or hide this file's change; scroll it to the end to mark it read"
           @click="toggle(i)"
         >
           <AppIcon
@@ -86,7 +87,13 @@ onMounted(async () => {
           /><span class="mono">{{ file.name }}</span><span
             v-if="file.read"
             class="readmark"
-          >✔ read</span><span class="grow" /><span class="mono add-n">+{{ file.add }}</span><span class="mono del-n">−{{ file.del }}</span>
+          >✔ read</span><span class="grow" /><span
+            class="mono add-n"
+            title="Lines added"
+          >+{{ file.add }}</span><span
+            class="mono del-n"
+            title="Lines removed"
+          >−{{ file.del }}</span>
         </button>
         <div
           v-if="file.open"

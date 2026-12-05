@@ -63,6 +63,17 @@ export function sourceText(source: Setting['source']): string {
   return { default: 'default', config: 'default', local: 'local.mjs', target: 'target', page: 'page' }[source];
 }
 
+/** The source chip's hover text: where the value comes from. */
+export function sourceTitle(source: Setting['source']): string {
+  return {
+    default: 'The built-in default',
+    config: 'The built-in default',
+    local: "Set in local.mjs, this computer's own file",
+    target: "Set in the target's file",
+    page: 'Set on this page; the file keeps its own value underneath',
+  }[source];
+}
+
 /**
  * The file a trust setting is changed in.
  * @param source the layer that set it
