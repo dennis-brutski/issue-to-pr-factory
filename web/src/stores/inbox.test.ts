@@ -80,3 +80,29 @@ test('a refused action shows its error and loads the inbox again', async () => {
   expect(useToasts().toasts.value.at(-1)?.text).toBe('#7 is not waiting for you');
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+test('only the last started load counts, so an older answer does not bring a handled item back', async () => {
+  const answers: ((r: Awaited<ReturnType<typeof inbox>>) => void)[] = [];
+  read.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+  const store = useInboxStore();
+  const older = store.load();
+  const newer = store.load();
+  answers[1]({ ok: true, inbox: makeInbox() });
+  await newer;
+  answers[0]({ ok: true, inbox: makeInbox({ stopped: [makeStopped({ number: 7 })] }) });
+  await older;
+  expect(store.count).toBe(0);
+});
+
+test('an older failed load does not set the error over a newer answer', async () => {
+  const answers: ((r: Awaited<ReturnType<typeof inbox>>) => void)[] = [];
+  read.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+  const store = useInboxStore();
+  const older = store.load();
+  const newer = store.load();
+  answers[1]({ ok: true, inbox: makeInbox() });
+  await newer;
+  answers[0]({ ok: false, error: 'gh failed' });
+  await older;
+  expect(store.error).toBeNull();
+});
