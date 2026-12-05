@@ -160,7 +160,13 @@ async function send<K extends keyof CockpitApi>(path: string, init: RequestInit)
   } catch {
     return { ok: false, status: 0, error: 'could not reach the factory' };
   }
-  if (res.ok) return { ok: true, answer: await res.json() };
+  if (res.ok) {
+    try {
+      return { ok: true, answer: await res.json() };
+    } catch {
+      return { ok: false, status: res.status, error: 'The factory did not answer with JSON.' };
+    }
+  }
   let error = `the factory answered ${res.status}`;
   try {
     const told = await res.json();
