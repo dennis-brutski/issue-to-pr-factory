@@ -490,7 +490,7 @@ test('the history route filters by stage and by outcome, and refuses a value tha
   assert.deepEqual(keys(await list('stage=implement&outcome=pull+request')), [[7, 1]]);
   assert.deepEqual(keys(await list('stage=merge')), []);
   assert.deepEqual(await list('stage=deploy'), { status: 400, body: { error: 'the stage must be implement, explore, review or merge' } });
-  assert.deepEqual(await list('outcome=merged'), { status: 400, body: { error: 'the outcome must be pull request, stopped, write-up, pushed or unknown' } });
+  assert.deepEqual(await list('outcome=merged'), { status: 400, body: { error: 'the outcome must be pull request, stopped, write-up, pushed, usage limit or unknown' } });
 });
 
 test('the history routes share one read of each gh list for 60 s', async () => {

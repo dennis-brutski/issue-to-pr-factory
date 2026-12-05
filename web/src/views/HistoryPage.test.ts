@@ -11,7 +11,7 @@ const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, t
 
 function item(issue: number, over: Partial<HistoryItem> = {}): HistoryItem {
   return {
-    issue, index: 1, title: `Issue ${issue}`, startedAt: NOW - 3_600_000, endedAt: NOW - 3_000_000, nextAt: null, stage: 'implement',
+    issue, index: 1, title: `Issue ${issue}`, startedAt: NOW - 3_600_000, endedAt: NOW - 3_000_000, nextAt: null, stage: 'implement', limited: false,
     outcome: { kind: 'pull request', url: `https://github.com/acme/web/pull/${issue + 1}` }, usage, sessionCount: 2, stepCount: 3, ...over,
   };
 }
@@ -80,10 +80,10 @@ test('the stage and outcome filters combine with each other and the search', asy
   expect(shown(page)).toEqual([]);
 });
 
-test('the outcome filter offers the five outcomes of the API', async () => {
+test('the outcome filter offers the six outcomes of the API', async () => {
   answer(200, { runs });
   const { page } = await mountPage();
-  expect(page.findAll('select[data-filter=outcome] option').map((o) => o.attributes('value'))).toEqual(['all', 'pull request', 'stopped', 'write-up', 'pushed', 'unknown']);
+  expect(page.findAll('select[data-filter=outcome] option').map((o) => o.attributes('value'))).toEqual(['all', 'pull request', 'stopped', 'write-up', 'pushed', 'usage limit', 'unknown']);
 });
 
 test("a stop shows its label as a note, a pull request its number", async () => {
@@ -131,7 +131,7 @@ test('a run that ended under a minute ago shows "now", not "now ago"', async () 
 test('the outcome filter shows each outcome with its mark', async () => {
   answer(200, { runs });
   const { page } = await mountPage();
-  expect(page.findAll('select[data-filter=outcome] option').map((o) => o.text())).toEqual(['All outcomes', '✔ pull request', '⏸ stopped', '✔ write-up', '✔ pushed', '? unknown']);
+  expect(page.findAll('select[data-filter=outcome] option').map((o) => o.text())).toEqual(['All outcomes', '✔ pull request', '⏸ stopped', '✔ write-up', '✔ pushed', '⏳ usage limit', '? unknown']);
 });
 
 test('while the history loads, the page shows the loading card and no totals or run count', async () => {

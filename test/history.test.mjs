@@ -5,14 +5,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath } from '../lib/sessions.mjs';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const OWNER = 'dennis-brutski';
 const H = Date.parse('2026-11-01T10:00:00Z'); // the first run starts here
 const iso = (ms) => new Date(ms).toISOString();
 const usage = (turns, costUsd, durationMs = 1000) => ({ turns, durationMs, costUsd, tokensIn: 100, cachedIn: 50, tokensOut: 10, models: ['m'], denials: 0, reason: 'completed' });
-const session = (name, seq, at, u = usage(1, 0.1)) => ({ name, seq, at, usage: u, confidence: null });
+const session = (name, seq, at, u = usage(1, 0.1)) => ({ name, seq, at, usage: u, confidence: null, limited: false });
 const step = (name, at, extra = {}) => ({ step: name, start: iso(at), ms: 500, ok: true, ...extra });
 
 describe('runsOf', () => {
@@ -71,6 +71,14 @@ describe('runsOf', () => {
     assert.equal(stage([]), null); // decided by the outcome: stageOf
   });
 
+  test('a run is limited when its last session hit the usage limit', () => {
+    const limited = (name, seq, at, hit) => ({ ...session(name, seq, at), limited: hit });
+    const runs = runsOf(7, { steps: [step('setup', H), step('setup', H + 59_000)],
+      sessions: [limited('gate', 1, H + 1000, true), limited('implement', 2, H + 2000, false), limited('rework', 1, H + 60_000, true)] });
+    assert.deepEqual(runs.map((r) => r.limited), [false, true]);
+    assert.equal(runsOf(7, { steps: [step('setup', H)], sessions: [] })[0].limited, false);
+  });
+
   test('an empty log has no runs', () => {
     assert.deepEqual(runsOf(1, { sessions: [], steps: [] }), []);
   });
@@ -112,8 +120,21 @@ describe('outcomeOf', () => {
   });
 
   test('a comment by someone else is ignored, and so is a factory comment of no listed kind', () => {
-    const comments = [c(stopped('implement', reasons.noChanges(), 'n'), 2, 'mallory'), c(usageLimitWait(H), 3), c(rework('Done.'), 4)];
+    const comments = [c(stopped('implement', reasons.noChanges(), 'n'), 2, 'mallory'), c(autoMergedOnPull({ reviewed: 'clean', lines: 3 }), 3), c(rework('Done.'), 4)];
     assert.deepEqual(outcomeOf(run, comments, OWNER), { kind: 'pushed' });
+  });
+
+  test('a run that waited for the usage limit ended in usage limit', () => {
+    assert.deepEqual(outcomeOf(run, [c(usageLimitWait(H + 5 * 3_600_000), 5)], OWNER), { kind: 'usage limit' });
+  });
+
+  test('without a comment that tells, a run whose last session hit the usage limit ended in usage limit', () => {
+    assert.deepEqual(outcomeOf({ ...run, limited: true }, [c('a plain comment', 5)], OWNER), { kind: 'usage limit' });
+    assert.deepEqual(outcomeOf({ ...run, limited: false }, [], OWNER), { kind: 'unknown' });
+  });
+
+  test('a comment that tells more wins over the usage limit', () => {
+    assert.deepEqual(outcomeOf({ ...run, limited: true }, [c(pullRequest('https://github.com/me/web/pull/12'), 5)], OWNER).kind, 'pull request');
   });
 
   test('the first factory comment wins, whatever order the comments come in', () => {
@@ -173,6 +194,7 @@ describe('historyList', () => {
       [5, 1, 'explore', 1, 0, 3],
       [3, 1, 'implement', 2, 1, 6],
     ]);
+    assert.deepEqual(list.map((r) => r.limited), [false, false, false]);
     for (const r of list) assert.ok(!('sessions' in r) && !('steps' in r));
   });
 
