@@ -8,7 +8,8 @@
     "test": "vitest run",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "vue-tsc --noEmit",
-    "shots": "vite build && node scripts/shots.ts"
+    "shots": "vite build && node scripts/shots.ts",
+    "e2e": "vite build && node --test scripts/e2e.ts"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.0",
