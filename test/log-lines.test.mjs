@@ -158,3 +158,17 @@ describe('usage', () => {
     assert.deepEqual(readUsage(''), []);
   });
 });
+
+test('the terminal, its look and the cockpit hold no regex of their own for a line kind', async () => {
+  const { readFileSync } = await import('node:fs');
+  // What only a line kind's own grammar says: a reader with a regex holding one of these has its own copy.
+  const owned = ['step: ', 'session', 'started', 'eligible', 'running', 'usage limit', 'plan ', 'on PR', 'done', 'parked', 'promoted',
+    'crashed', 'failed', 're-queued', 'worktree removed', 'turns?', ' in', ' out', '≈', 'denied', 'local', ' {10}', '[hms]', '⏳', 'warning'];
+  for (const file of ['look', 'screen', 'cockpit']) {
+    const source = readFileSync(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8');
+    const regexes = [...source.matchAll(/(?<=[(=,[!&|?:]\s*)\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])+\/[dgimsuy]*/g)].map((m) => m[0]);
+    for (const re of regexes) {
+      for (const word of owned) assert.ok(!re.includes(word), `lib/${file}.mjs has its own regex ${re} for "${word}"`);
+    }
+  }
+});
