@@ -49,7 +49,7 @@ function reload() {
 .fresh.fail{color:var(--fail)}
 .btn-re{width:1.75rem;height:1.75rem;display:inline-grid;place-items:center;padding:0;border:0;border-radius:var(--r-md);background:transparent;color:var(--text-3);cursor:pointer;transition:background var(--d-fast),color var(--d-fast)}
 .btn-re:hover{background:var(--surface-2);color:var(--text)}
-:global(.phone) .btn-re{width:2.75rem;height:2.75rem}
+:global(.phone .btn-re){width:2.75rem;height:2.75rem}
 .busy .btn-re{cursor:default}
 .busy .btn-re .ico{animation:turn var(--d-pulse) linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
