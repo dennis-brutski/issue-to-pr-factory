@@ -46,3 +46,11 @@ test('after switching runs, a change of the same run flashes again', async () =>
   await card.setProps({ run: makeRun({ issue: 2, costUsd: 3 }) });
   expect(card.find('.u-cost').classes()).toContain('flash');
 });
+
+test('the cost and the cached share explain themselves on hover', () => {
+  const card = mount(UsageCard, { props: { run: makeRun() } });
+  expect(card.find('[data-u=cost]').attributes('title')).toBe('What the run has cost so far, estimated');
+  expect(card.findAll('.u-grid > div').map((d) => d.attributes('title'))).toEqual([
+    'Input tokens', 'Share of input tokens read from the cache', 'Output tokens', 'Agent sessions started',
+  ]);
+});

@@ -39,6 +39,7 @@ const idlePercent = computed(() => {
         v-if="idleLimit"
         class="mono faint limit"
         data-idle-limit
+        title="A session that has been quiet this long is stopped"
       >of {{ idleLimit }} idle limit</span>
     </div>
     <div

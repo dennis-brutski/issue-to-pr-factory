@@ -60,3 +60,9 @@ test('fill makes it as wide as its place, else it is at least 11rem and grows wi
   expect(mountIdle(makeRun(), true).classes()).toContain('fill');
   expect(mountIdle(makeRun()).classes()).not.toContain('fill');
 });
+
+test('the idle limit says what it does on hover', () => {
+  useSettingsStore().settings = IDLE_25;
+  const idle = mountIdle(makeRun({ lastStepAt: NOW - 60_000 }));
+  expect(idle.find('[data-idle-limit]').attributes('title')).toBe('A session that has been quiet this long is stopped');
+});

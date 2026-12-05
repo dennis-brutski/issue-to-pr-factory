@@ -64,14 +64,21 @@ if (!settings.settings) void settings.load();
           </h1>
         </div>
         <div class="meta">
-          <BaseChip kind="running">
+          <BaseChip
+            kind="running"
+            title="The stage this run is in"
+          >
             {{ run.stage }}
           </BaseChip>
-          <span class="branch"><AppIcon name="branch" /><span class="mono ell">factory/issue-{{ run.issue }}</span></span>
+          <span
+            class="branch"
+            title="The branch the run works on"
+          ><AppIcon name="branch" /><span class="mono ell">factory/issue-{{ run.issue }}</span></span>
           <a
             :href="`https://github.com/${store.state?.repo}/issues/${run.issue}`"
             target="_blank"
             rel="noopener"
+            title="Open the issue on GitHub in a new tab"
           >Issue<AppIcon name="open" /></a>
         </div>
       </div>
@@ -107,7 +114,10 @@ if (!settings.settings) void settings.load();
           <h2 class="h2">
             Activity
           </h2>
-          <BaseChip v-if="run.session">
+          <BaseChip
+            v-if="run.session"
+            title="The agent session that runs now"
+          >
             {{ run.session }}
           </BaseChip>
           <span class="grow" />

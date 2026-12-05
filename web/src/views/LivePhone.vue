@@ -76,6 +76,7 @@ const head = computed(() => {
             class="linkbtn"
             type="button"
             data-warnings
+            title="Show the warnings"
             :aria-expanded="warnOpen"
             @click="warnOpen = !warnOpen"
           >
