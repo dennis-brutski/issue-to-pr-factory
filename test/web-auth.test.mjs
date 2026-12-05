@@ -18,6 +18,8 @@ test('a new token is 64 hex characters and differs each time', () => {
 test('the cookie is called cockpit with the port of the listener', () => {
   assert.equal(cookieName('http://127.0.0.1:4711'), 'cockpit-4711');
   assert.equal(cookieName('https://192.168.1.20:4712'), 'cockpit-4712');
+  assert.equal(cookieName('http://127.0.0.1:80'), 'cockpit-80');
+  assert.equal(cookieName('https://192.168.1.20:443'), 'cockpit-443');
 });
 
 test('a cookie set by the factory on 4711 does not let a request into the factory on 4712', () => {
