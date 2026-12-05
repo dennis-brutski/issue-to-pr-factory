@@ -96,7 +96,7 @@ describe('rounds', () => {
     expect(nexts(rs).map((s) => s.name)).toEqual(['push', 'pull request']);
   });
 
-  it.each(Object.values(FACTORY_STEPS))('knows the factory step "%s"', (name) => {
+  it.each(FACTORY_STEPS)('knows the factory step "%s"', (name) => {
     expect(knowsStep(name)).toBe(true);
   });
 

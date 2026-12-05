@@ -184,16 +184,20 @@ test('the terminal, its look and the cockpit hold no regex of their own for a li
   }
 });
 
-test('the factory writes no step text of its own: each comes from FACTORY_STEPS, which the cockpit knows', async () => {
+test('the factory writes each step text in FACTORY_STEPS, the list the cockpit knows, and the list holds no other', async () => {
   const { readFile } = await import('node:fs/promises');
-  // A step text written straight into a step call, rather than taken from the list, could be one the page does not know.
+  // The text argument of each step call: a step written that is not in the list could be one the page does not know.
   const call = /\b(?:step|factoryStep|inTurn)\(([^;]*?)\)/g;
+  const written = new Set();
   for (const file of ['run', 'stages']) {
     const src = await readFile(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8');
     for (const [whole, args] of src.matchAll(call)) {
       const text = whole.startsWith('factoryStep') ? args.split(',').slice(2).join(',') : args.split(',')[0];
-      assert.ok(!/['"`]/.test(text), `lib/${file}.mjs writes a step text of its own: ${whole}`);
+      for (const [, quoted] of text.matchAll(/'([^']*)'/g)) {
+        assert.ok(lines.FACTORY_STEPS.includes(quoted), `lib/${file}.mjs writes the step "${quoted}", which FACTORY_STEPS does not list`);
+        written.add(quoted);
+      }
     }
   }
-  assert.ok(Object.values(lines.FACTORY_STEPS).includes('waiting for a check slot'));
+  assert.deepEqual([...written].sort(), [...lines.FACTORY_STEPS].sort());
 });

@@ -1,5 +1,4 @@
 // A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
-import { FACTORY_STEPS as STEP } from '../../../lib/log-lines.mjs';
 import type { Run, RunStep } from '../types';
 
 export type ShownStep = {
@@ -18,12 +17,12 @@ const FACTORY = 'factory';
 /** Each stage's usual steps. Steps that happen only sometimes (fix, merge on a conflict, auto-merge) are left out. */
 const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
   implement: [
-    [STEP.setup, FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
-    [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY], [STEP.pullRequest, FACTORY],
+    ['setup', FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
+    ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY], ['pull request', FACTORY],
   ],
-  review: [[STEP.setup, FACTORY], ['rework', AGENT], [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY]],
-  merge: [[STEP.setup, FACTORY], [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY]],
-  explore: [[STEP.setup, FACTORY], ['explore', AGENT]],
+  review: [['setup', FACTORY], ['rework', AGENT], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
+  merge: [['setup', FACTORY], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
+  explore: [['setup', FACTORY], ['explore', AGENT]],
 };
 
 /**
@@ -31,10 +30,10 @@ const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
  * come. null for a wait: the step before it keeps its place. Auto-merge is last, after the pull request.
  */
 const PLACES: Record<string, string | null> = {
-  [STEP.heldOutChecks]: STEP.checks,
-  [STEP.slotWait]: null,
-  [STEP.testsOnBase]: STEP.checks,
-  [STEP.autoMerge]: STEP.autoMerge,
+  'checks and held-out checks': 'checks',
+  'waiting for a check slot': null,
+  'tests on the base': 'checks',
+  'auto-merge': 'auto-merge',
 };
 
 /**
