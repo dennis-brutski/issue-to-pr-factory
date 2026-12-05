@@ -60,8 +60,41 @@ test('a stopped card shows the issue, its stage, the reason, when, the detail an
 
 test('a stop that says more shows it under Details', async () => {
   const card = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n`npm test` failed:\n\nexpected 1, got 2' }));
-  expect(card.find('.detail').text()).toBe('`npm test` failed:');
-  expect(card.find('details.more .log').text()).toBe('`npm test` failed:\n\nexpected 1, got 2');
+  expect(card.find('.detail').text()).toBe('npm test failed:');
+  expect(card.find('.detail code').text()).toBe('npm test');
+  expect(card.findAll('details.more .log p').map((p) => p.text())).toEqual(['npm test failed:', 'expected 1, got 2']);
+});
+
+test('a stop shows its markdown formatted, with code blocks kept as they are', async () => {
+  const stop = '🏭 **Factory stopped (implement).**\n\n**A check failed.**\n\n- `npm test`\n\n```\nexpected 1\ngot 2\n```';
+  const card = await mountCard(stopped({ stop }));
+  expect(card.find('.detail strong').text()).toBe('A check failed.');
+  expect(card.find('details.more .log li code').text()).toBe('npm test');
+  expect(card.find('details.more .log pre').text()).toBe('expected 1\ngot 2');
+});
+
+test('a failed check shows its folded output without the raw details tags', async () => {
+  // The shape folded() in lib/run.mjs writes into checkFailed stops.
+  const stop = '🏭 **Factory stopped (implement).**\n\n`npm test` failed when the factory ran the checks:\n\n'
+    + '<details><summary>Output (2 lines)</summary>\n\n```\n✖ scores survive\nexpected 1\n```\n\n</details>';
+  const card = await mountCard(stopped({ stop }));
+  const more = card.find('details.more .log');
+  expect(more.text()).not.toContain('<details>');
+  expect(more.text()).not.toContain('</details>');
+  expect(more.text()).not.toContain('<summary>');
+  expect(more.text()).toContain('Output (2 lines)');
+  expect(more.find('pre').text()).toBe('✖ scores survive\nexpected 1');
+});
+
+test('the line under the title stays one line, without breaks or list and fence markers', async () => {
+  const lines = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n✖ scores survive\nexpected 1\n✖ clearing\n\nmore' }));
+  expect(lines.find('.detail br').exists()).toBe(false);
+  expect(lines.find('.detail').text()).toBe('✖ scores survive expected 1 ✖ clearing');
+  const list = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\nThe branch changes CI workflow files:\n- `.github/workflows/ci.yml`\n\nmore' }));
+  expect(list.find('.detail').text()).toBe('The branch changes CI workflow files: .github/workflows/ci.yml');
+  expect(list.find('.detail code').text()).toBe('.github/workflows/ci.yml');
+  const fenced = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n```\nfoo\n```\n\nmore' }));
+  expect(fenced.find('.detail').text()).toBe('foo');
 });
 
 test('a stop that was not clear shows the confidence and puts Answer and retry first', async () => {
@@ -123,7 +156,12 @@ test('a blocked card counts its questions', async () => {
 
 test('a blocked card holds the whole stop text after its heading under Details', async () => {
   const card = await mountCard(blocked());
-  expect(card.find('details.more .log').text()).toBe(NOT_CLEAR.split('\n\n').slice(1).join('\n\n'));
+  const log = card.find('details.more .log');
+  expect(log.findAll('p').map((p) => p.text())).toEqual([
+    'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).',
+    'Contradictions:', 'Claims the code does not support:', 'Questions:', 'Answer in a comment, then remove the label.',
+  ]);
+  expect(log.findAll('li').map((li) => li.text())).toEqual(['Title says rows, body says columns', 'B', 'C: d', 'Which page?']);
 });
 
 test('a compact blocked card shows the same, without Details', async () => {
@@ -192,6 +230,14 @@ test('Post and retry with an empty answer refuses and marks the field', async ()
   await flushPromises();
   expect(retry).not.toHaveBeenCalled();
   expect(card.find('textarea').attributes('aria-invalid')).toBe('true');
+});
+
+test('a ready card shows the issue body formatted, and never its raw html', async () => {
+  const body = '## Goal\n\nFollow the **system** setting.\n\n<img src=x onerror=alert(1)>';
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { body }) });
+  expect(card.find('.detail h2').text()).toBe('Goal');
+  expect(card.find('.detail strong').text()).toBe('system');
+  expect(card.find('.detail img').exists()).toBe(false);
 });
 
 test('a ready card approves for implement or explore', async () => {

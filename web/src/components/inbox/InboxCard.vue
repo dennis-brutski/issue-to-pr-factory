@@ -9,6 +9,7 @@ import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import BasePill from '../base/BasePill.vue';
 import IssueTag from '../base/IssueTag.vue';
+import MarkdownText from '../base/MarkdownText.vue';
 import { useNow } from '../../composables/useNow';
 import { ago } from '../../model/format';
 import { detailOf, type Item } from '../../model/inbox';
@@ -180,7 +181,10 @@ function approveCommit() {
           v-if="!blocked || shown.detail"
           class="dim small detail"
         >
-          {{ shown.detail }}
+          <MarkdownText
+            :text="shown.detail"
+            inline
+          />
         </div>
         <div
           v-if="blocked && questions > 0"
@@ -193,15 +197,17 @@ function approveCommit() {
           class="more"
         >
           <summary><AppIcon name="chevR" />Details</summary>
-          <div class="log">
-            {{ shown.more }}
-          </div>
+          <MarkdownText
+            class="log"
+            :text="shown.more"
+          />
         </details>
       </template>
       <template v-else-if="entry.kind === 'ready'">
-        <div class="dim small detail">
-          {{ entry.item.body }}
-        </div>
+        <MarkdownText
+          class="dim small detail"
+          :text="entry.item.body"
+        />
         <div
           v-if="entry.item.priority || entry.item.effort"
           class="chips"
@@ -345,7 +351,7 @@ function approveCommit() {
 details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
 details.more summary::-webkit-details-marker{display:none}
 details.more[open] summary .ico{transform:rotate(90deg)}
-.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);white-space:pre-wrap;line-height:1.6}
+.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);line-height:1.6}
 .gh{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid transparent;color:var(--text-2);text-decoration:none;white-space:nowrap}
 .gh:hover{background:var(--surface-2);color:var(--text)}
 :global(.phone) .gh{min-height:2.95rem;font-size:var(--t-md)}

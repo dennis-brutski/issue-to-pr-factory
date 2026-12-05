@@ -21,6 +21,7 @@ import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
+import { factoryStarted, stopping as stoppingLine, stopped, warning } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
 import { cockpitRoutes } from './lib/cockpit-api.mjs';
 import { newToken } from './lib/web-auth.mjs';
@@ -102,7 +103,7 @@ process.on('SIGINT', () => {
     killNow(130);
   }
   stopping = true;
-  log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : 'stopping');
+  log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : stoppingLine());
   wake();
 });
 process.on('SIGTERM', () => process.emit('SIGINT'));
@@ -116,22 +117,22 @@ try {
   const onBase = await ws.pathsOnBase();
   // A path the base branch ignores is meant to be missing, like targets/ in the factory itself.
   const ignored = await ws.ignoredOnBase(configuredPaths(cfg).filter((p) => !onBase.has(p)));
-  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) log(`warning: ${w}`);
+  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) log(warning(w));
   const network = setupNetworkWarning(cfg);
-  if (network) log(`warning: ${network}`);
+  if (network) log(warning(network));
   const labels = await gh.listLabels(cfg);
   for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states)])
     if (!labels.includes(l)) { await gh.createLabel(cfg, l); log(`created label ${l}`); }
   await recover(deps);
-  log(`factory started for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`);
+  log(factoryStarted(`for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`));
   if (cfg.webPort !== null) {
     try {
       const stale = staleBuildWarning(changedAt(join(webDir, 'dist', 'index.html')), sourceChangedAt());
-      if (stale) log(`warning: ${stale}`);
+      if (stale) log(warning(stale));
       // With webHost set, the page also goes over HTTPS in the home network; without an address or certificate
       // there, a warning, and it stays on 127.0.0.1.
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
-      if (home?.error) log(`warning: cockpit not on the home network: ${home.error}`);
+      if (home?.error) log(warning(`cockpit not on the home network: ${home.error}`));
       const token = newToken();
       const routes = cockpitRoutes({ cfg, gh, board, log, ws, settings,
         access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } });
@@ -139,15 +140,15 @@ try {
       // One factory runs per target, so a second one finds the port taken: it takes a free port instead.
       web = await start(cfg.webPort).catch((e) => {
         if (e.code !== 'EADDRINUSE' || cfg.webPort === 0) throw e;
-        log(`warning: cockpit port ${cfg.webPort} is in use: it runs on a free port instead`);
+        log(warning(`cockpit port ${cfg.webPort} is in use: it runs on a free port instead`));
         return start(0);
       });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);
         out.print(`certificate fingerprint: ${home?.fingerprint}`);
-      } else if (web.lanError !== null) log(`warning: cockpit not on the home network: ${web.lanError}`);
-    } catch (e) { log(`warning: ${e.message}`); }
+      } else if (web.lanError !== null) log(warning(`cockpit not on the home network: ${web.lanError}`));
+    } catch (e) { log(warning(e.message)); }
   }
   while (!stopping) {
     await ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
@@ -161,7 +162,7 @@ try {
     if (!stopping) await sleep(cfg.pollSec * 1000); // Ctrl-C during the poll: wake() had no sleep to end
   }
   await Promise.all(running.values());
-  log('stopped');
+  log(stopped());
 } catch (e) {
   out.close();
   cannotRun(e.message);
