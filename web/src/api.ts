@@ -84,14 +84,9 @@ export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false
 /** An inbox call's answer: ok with what the server sent, or the error to show. */
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
-/** Turns a route's answer into a Result; a lost factory and a body that is not JSON get their own words. */
+/** Turns a route's answer into a Result; a lost factory gets its own words. */
 async function result<K extends keyof CockpitApi, T>(sent: Promise<Answer<K>>, ok: (a: CockpitApi[K]['answer']) => T): Promise<Result<T>> {
-  let r: Answer<K>;
-  try {
-    r = await sent;
-  } catch {
-    return { ok: false, error: 'The factory did not answer with JSON.' };
-  }
+  const r = await sent;
   if (r.ok) return { ok: true, ...ok(r.answer) };
   return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
 }
