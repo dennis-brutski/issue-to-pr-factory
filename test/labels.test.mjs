@@ -24,7 +24,7 @@ function recording(fails = []) {
 }
 
 const pr = { kind: 'pr', number: 10, headRef: 'factory/issue-3' };
-const issue = { kind: 'issue', number: 7 };
+const issue = { kind: 'issue', number: 7, headRef: null };
 
 describe('start', () => {
   test('adds in-progress', async () => {
