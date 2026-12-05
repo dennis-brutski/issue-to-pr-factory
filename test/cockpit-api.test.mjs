@@ -778,13 +778,13 @@ test('the stats route answers with no run logs yet: no cost and no machine time'
  * The settings routes over a real factory folder: a target with a secret in env, local.mjs with a local block and,
  * when given, a local.web.json. `writeFile` replaces the file write, to make it fail.
  */
-async function settingsSetup({ page = null, writeFile = undefined, target = {} } = {}) {
+async function settingsSetup({ page = null, writeFile = undefined, target = {}, local = false } = {}) {
   const dir = tempDir('cockpit-settings-');
   mkdirSync(join(dir, 'targets'));
   writeFileSync(join(dir, 'targets', 'web.mjs'), `export default ${JSON.stringify({ repo: 'me/web', baseBranch: 'main', pollSec: 120, env: { GH_TOKEN: 'secret-1', PORT: '{port}' }, ...target })};\n`);
   writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', local: { baseUrl: 'http://127.0.0.1:1', model: 'm', env: { KEY: 'secret-2' } } };\n");
   if (page) writeFileSync(join(dir, 'local.web.json'), JSON.stringify(page));
-  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
+  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir, local });
   /** @type {string[]} */
   const lines = [];
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, settings: { dir, file, layers }, writeFile }));
@@ -857,6 +857,40 @@ test('a setting that decides what runs, what the sandbox reaches or what merges 
     assert.equal(cfg.pollSec, 120, key);
     assert.deepEqual(lines, [], key);
   }
+});
+
+test('with --local a change of the model or budget is 400, as the local block sets them, and nothing is saved', async () => {
+  for (const key of ['model', 'gateModel', 'simpleModel', 'maxBudgetUsd']) {
+    const { cfg, patch, saved, lines } = await settingsSetup({ page: { maxParallel: 4 }, local: true });
+    const before = saved();
+    const r = await patch({ pollSec: 60, [key]: key === 'maxBudgetUsd' ? 5 : 'opus' });
+    assert.deepEqual(r, { status: 400, body: { error: `${key} is set by the local block in local.mjs while the factory runs with --local` } }, key);
+    assert.equal(saved(), before, key);
+    assert.deepEqual([cfg.pollSec, cfg.model, cfg.maxBudgetUsd], [120, 'm', null], key);
+    assert.deepEqual(lines, [], key);
+  }
+});
+
+test('with --local the page may still change the other settings', async () => {
+  const { cfg, patch, saved } = await settingsSetup({ page: { model: 'opus' }, local: true });
+  const r = await patch({ pollSec: 60 });
+  assert.equal(r.status, 200);
+  assert.deepEqual([cfg.pollSec, cfg.model], [60, 'm']);
+  assert.deepEqual(JSON.parse(saved()), { model: 'opus', pollSec: 60 });
+});
+
+test('with --local a reset of the model is 400, and local.web.json keeps it for the next Claude run', async () => {
+  const { reset, saved } = await settingsSetup({ page: { model: 'opus' }, local: true });
+  const before = saved();
+  assert.deepEqual(await reset('model'), { status: 400, body: { error: 'model is set by the local block in local.mjs while the factory runs with --local' } });
+  assert.equal(saved(), before);
+});
+
+test('with --local the settings route shows the local model and budget, from local.mjs and not editable', async () => {
+  const { get } = await settingsSetup({ page: { model: 'opus', maxBudgetUsd: 5 }, local: true });
+  const r = await get();
+  assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'm', source: 'local', editable: false, applies: 'next session', fileValue: 'm' });
+  assert.deepEqual(entry(r, 'maxBudgetUsd'), { key: 'maxBudgetUsd', value: null, source: 'local', editable: false, applies: 'next run', fileValue: null });
 });
 
 test('a value of the wrong type is 400 with what is allowed, and nothing is saved', async () => {
