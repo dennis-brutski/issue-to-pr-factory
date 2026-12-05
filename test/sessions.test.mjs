@@ -96,7 +96,8 @@ describe('issueLog', () => {
     write(logPath(dir, 1, 'explore', 2000), `${limit('allowed')}\n${result()}\n--- stderr ---\n\n`);
     write(logPath(dir, 1, 'gate', 3000), 'crashed');
     write(logPath(dir, 1, 'implement', 4000), `${limit('rejected')}\n${result()}\n--- stderr ---\n\n`); // went on and finished fine
-    assert.deepEqual(issueLog(dir).sessions.map((s) => s.limited), [true, false, false, false]);
+    mkdirSync(logPath(dir, 2, 'fix', 5000)); // named like a log, but cannot be read
+    assert.deepEqual(issueLog(dir).sessions.map((s) => s.limited), [true, false, false, false, false]);
   });
 
   test('a folder without steps.jsonl has no steps; no folder has no log', () => {

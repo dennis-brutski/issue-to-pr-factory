@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath } from '../lib/sessions.mjs';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const OWNER = 'dennis-brutski';
@@ -120,7 +120,7 @@ describe('outcomeOf', () => {
   });
 
   test('a comment by someone else is ignored, and so is a factory comment of no listed kind', () => {
-    const comments = [c(stopped('implement', reasons.noChanges(), 'n'), 2, 'mallory'), c(usageLimitWait(H), 3), c(rework('Done.'), 4)];
+    const comments = [c(stopped('implement', reasons.noChanges(), 'n'), 2, 'mallory'), c(autoMergedOnPull({ reviewed: 'clean', lines: 3 }), 3), c(rework('Done.'), 4)];
     assert.deepEqual(outcomeOf(run, comments, OWNER), { kind: 'pushed' });
   });
 
