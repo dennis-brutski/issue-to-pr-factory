@@ -49,6 +49,49 @@ describe('phase and warnings', () => {
     assert.equal(c.feed('0 eligible', 3), false);
   });
 
+  test('the usage-limit wait line puts the wait into the poll line at once', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['2 running · plan 5h 100% (resets 06:30) · week 75%', at]]);
+    assert.equal(c.feed('usage limit reached; waiting until 2026-12-05 06:30', at), true);
+    assert.equal(c.state().poll, '2 running · usage limit until 06:30 · plan 5h 100% (resets 06:30) · week 75%');
+  });
+
+  test('a usage-limit wait line before any poll line counts as 0 eligible', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh();
+    assert.equal(c.feed('usage limit reached; waiting until 2026-12-05 06:30', at), true);
+    assert.equal(c.state().poll, '0 eligible · usage limit until 06:30');
+  });
+
+  test('a usage-limit wait that ends on another day keeps its date', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['0 eligible · plan week 100%', at]]);
+    c.feed('usage limit reached; waiting until 2026-12-08 09:00', at);
+    assert.equal(c.state().poll, '0 eligible · usage limit until 2026-12-08 09:00 · plan week 100%');
+  });
+
+  test('the same usage-limit wait line again changes nothing', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['2 running · plan 5h 100%', at], ['usage limit reached; waiting until 2026-12-05 06:30', at]]);
+    assert.equal(c.feed('usage limit reached; waiting until 2026-12-05 06:30', at + 1), false);
+    assert.equal(c.state().poll, '2 running · usage limit until 06:30 · plan 5h 100%');
+  });
+
+  test('a later usage-limit wait line replaces the earlier wait', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['1 running · usage limit until 06:30 · plan 5h 100%', at]]);
+    c.feed('usage limit reached; waiting until 2026-12-05 07:00', at);
+    assert.equal(c.state().poll, '1 running · usage limit until 07:00 · plan 5h 100%');
+  });
+
+  test('a poll line without a wait replaces the wait', () => {
+    const at = new Date(2026, 11, 5, 2, 53).getTime();
+    const c = fresh([['2 running · plan 5h 100%', at], ['usage limit reached; waiting until 2026-12-05 06:30', at]]);
+    assert.equal(c.state().poll, '2 running · usage limit until 06:30 · plan 5h 100%');
+    assert.equal(c.feed('0 eligible · plan 5h 3%', at + 1), true);
+    assert.equal(c.state().poll, '0 eligible · plan 5h 3%');
+  });
+
   test('a line that matches nothing changes nothing', () => {
     const c = fresh();
     assert.equal(c.feed('something else entirely', 1), false);

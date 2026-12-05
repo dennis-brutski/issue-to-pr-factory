@@ -6,7 +6,7 @@ const {
   factoryStarted, stopping, stopped, readPhase, warning, readWarning, check, readCheck, runStarted, readRunStarted,
   sessionStarted, sessionEnded, readSession, step, readStep, longStep, readLongStep, checksFailed, readChecksFailed,
   runEnded, readRunEnd, RUN_ENDS, indented, unindented, requeued, readRequeued, worktreeRemoved, readWorktreeRemoved,
-  usageLine, readUsage,
+  usageLine, readUsage, waitStarted, readWait,
 } = lines;
 
 // One line of each kind, as its writer makes it, and what its reader gets back.
@@ -14,6 +14,7 @@ const samples = {
   phase: factoryStarted('for o/r (demo) at abc — polling every 60s, up to 2 at a time'),
   warning: warning('base branch lacks x'),
   check: check({ running: 2, until: '03:40', plan: 'plan 5h 54% · week 92%' }),
+  wait: waitStarted('2026-12-05 06:30'),
   started: runStarted(12, 'review', { pr: 40, title: 'Fix the thing' }),
   session: sessionEnded(12, 'gate', '3 turns · 41s'),
   step: step(12, 'gate', 'Read lib/a.mjs'),
@@ -24,7 +25,7 @@ const samples = {
   removed: worktreeRemoved(12),
 };
 const readers = {
-  phase: readPhase, warning: readWarning, check: readCheck, started: readRunStarted, session: readSession, step: readStep,
+  phase: readPhase, warning: readWarning, check: readCheck, wait: readWait, started: readRunStarted, session: readSession, step: readStep,
   longStep: readLongStep, checksFailed: readChecksFailed, end: readRunEnd, requeued: readRequeued, removed: readWorktreeRemoved,
 };
 
@@ -104,6 +105,11 @@ describe('each line kind reads back what its writer made', () => {
     const line = runEnded(12, 'implement', 'parked', indented('checks failed\nnpm test exited 1'));
     assert.equal(line, '#12 implement parked: checks failed\n          npm test exited 1');
     assert.equal(unindented(line.split('\n')[1]), 'npm test exited 1');
+  });
+
+  test('a usage-limit wait', () => {
+    assert.equal(samples.wait, 'usage limit reached; waiting until 2026-12-05 06:30');
+    assert.deepEqual(readWait(samples.wait), { date: '2026-12-05', time: '06:30' });
   });
 
   test('a re-queued run and a removed worktree', () => {
