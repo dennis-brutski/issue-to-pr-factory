@@ -11,7 +11,7 @@ import RefreshStatus from '../components/base/RefreshStatus.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
-import { duration, money } from '../model/format';
+import { duration, kindTitle, money } from '../model/format';
 import { lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
 import type { HistoryIssue } from '../types';
 
@@ -76,7 +76,9 @@ const FITS = 12;
       >
         {{ told.title ?? `#${told.issue}` }}
       </h1>
-      <BaseChip>{{ run.stage }}</BaseChip>
+      <BaseChip title="The stage this run did">
+        {{ run.stage }}
+      </BaseChip>
       <span :class="['oc', outcome.tone]">{{ outcome.mark }} {{ outcome.label }}</span>
       <span class="grow" />
       <RefreshStatus
@@ -103,7 +105,10 @@ const FITS = 12;
       </RouterLink>
     </nav>
     <div class="sum">
-      <BaseCard as="div">
+      <BaseCard
+        as="div"
+        title="How long the factory and its agents worked"
+      >
         <div class="lbl">
           machine time
         </div>
@@ -115,6 +120,7 @@ const FITS = 12;
         v-if="waited !== null"
         as="div"
         class="waited"
+        title="How long the run waited for you"
       >
         <div class="lbl">
           waited for you
@@ -123,7 +129,10 @@ const FITS = 12;
           {{ duration(waited / 1000) }}
         </div>
       </BaseCard>
-      <BaseCard as="div">
+      <BaseCard
+        as="div"
+        title="What the run cost, estimated"
+      >
         <div class="lbl">
           cost
         </div>
@@ -131,7 +140,10 @@ const FITS = 12;
           {{ money(run.usage.costUsd ?? 0) }}
         </div>
       </BaseCard>
-      <BaseCard as="div">
+      <BaseCard
+        as="div"
+        title="Agent sessions the run started"
+      >
         <div class="lbl">
           sessions
         </div>
@@ -139,7 +151,10 @@ const FITS = 12;
           {{ run.sessions.length }}
         </div>
       </BaseCard>
-      <BaseCard as="div">
+      <BaseCard
+        as="div"
+        title="Tool calls the agent was denied"
+      >
         <div class="lbl">
           denied
         </div>
@@ -185,7 +200,10 @@ const FITS = 12;
               <span :class="['vs', r.kind === 'agent' ? 'a' : 'f', state(r)]"><AppIcon :name="icon(state(r))" /></span>
               <div>
                 <div class="tn">
-                  {{ r.name }} <BaseChip :kind="r.kind === 'factory' ? 'factory' : 'default'">
+                  {{ r.name }} <BaseChip
+                    :kind="r.kind === 'factory' ? 'factory' : 'default'"
+                    :title="kindTitle(r.kind)"
+                  >
                     {{ r.kind }}
                   </BaseChip><span
                     v-if="r.note"

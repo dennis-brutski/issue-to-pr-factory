@@ -54,6 +54,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
     <label><span class="sr">Stage</span><select
       v-model="filter.stage"
       data-filter="stage"
+      title="Show only runs of this stage"
     >
       <option value="all">All stages</option>
       <option
@@ -65,6 +66,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
     <label><span class="sr">Outcome</span><select
       v-model="filter.outcome"
       data-filter="outcome"
+      title="Show only runs that ended this way"
     >
       <option value="all">All outcomes</option>
       <option
@@ -78,6 +80,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
       v-if="runs"
       class="faint total"
       data-totals
+      title="What the runs shown cost, and how long they ran"
     >total <b class="mono">{{ money(sum.costUsd) }}</b> · <b class="mono">{{ duration(sum.seconds) }}</b> machine</span>
   </div>
   <BaseCard
@@ -108,24 +111,28 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
           <th
             scope="col"
             class="r"
+            title="Agent sessions the run started"
           >
             Sessions
           </th>
           <th
             scope="col"
             class="r"
+            title="How long the run took"
           >
             Duration
           </th>
           <th
             scope="col"
             class="r"
+            title="What the run cost, estimated"
           >
             Cost
           </th>
           <th
             scope="col"
             class="r"
+            title="Tool calls the agent was denied"
           >
             Denied
           </th>
@@ -153,7 +160,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
               </RouterLink>
             </div>
           </td>
-          <td><BaseChip>{{ r.stage }}</BaseChip></td>
+          <td><BaseChip title="The stage this run did">{{ r.stage }}</BaseChip></td>
           <td>
             <span :class="['oc', outcomeShown(r.outcome).tone]">{{ outcomeShown(r.outcome).mark }} {{ outcomeShown(r.outcome).label }} <small v-if="outcomeShown(r.outcome).note">{{ outcomeShown(r.outcome).note }}</small></span>
           </td>

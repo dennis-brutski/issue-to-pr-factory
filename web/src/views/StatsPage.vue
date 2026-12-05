@@ -87,6 +87,7 @@ const weeks = computed(() => {
         :key="p"
         type="button"
         :aria-pressed="days === p"
+        :title="`Show the last ${p} days`"
         @click="days = p"
       >
         {{ p }} days

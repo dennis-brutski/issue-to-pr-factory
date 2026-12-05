@@ -52,3 +52,12 @@ test('with no pull request opened, the median time to PR is a dash', () => {
   const tiles = mount(StatsTiles, { props: { stats: { ...stats, totals: { ...stats.totals, medianToPrMs: null } } } });
   expect(tiles.findAll('.tile .v')[4].text()).toBe('—');
 });
+
+test('each tile says what it counts on hover', () => {
+  const tiles = mount(StatsTiles, { props: { stats: makeStats() } });
+  expect(tiles.findAll('.tile').map((t) => t.attributes('title'))).toEqual([
+    'Pull requests the factory opened in this period', 'Of those, how many are merged',
+    'Times a run stopped and waited for you', 'What the runs cost in this period, estimated',
+    'From the start of a run to its pull request: half took longer, half less',
+  ]);
+});

@@ -206,3 +206,16 @@ test('a failed reload keeps the runs and shows the error in the header', async (
   expect(shown(page)).toEqual(['#409', '#410', '#409', '#12']);
   expect(page.find('.head [role=alert]').text()).toBe('could not refresh: gh failed');
 });
+
+test('the filters, the stage chip and the column heads explain themselves on hover', async () => {
+  answer(200, { runs });
+  const { page } = await mountPage();
+  expect(page.find('[data-filter=stage]').attributes('title')).toBe('Show only runs of this stage');
+  expect(page.find('[data-filter=outcome]').attributes('title')).toBe('Show only runs that ended this way');
+  expect(page.find('tbody tr .chip').attributes('title')).toBe('The stage this run did');
+  expect(page.find('[data-totals]').attributes('title')).toBe('What the runs shown cost, and how long they ran');
+  expect(page.findAll('thead th').map((th) => th.attributes('title'))).toEqual([
+    undefined, undefined, undefined, 'Agent sessions the run started', 'How long the run took', 'What the run cost, estimated',
+    'Tool calls the agent was denied', undefined,
+  ]);
+});
