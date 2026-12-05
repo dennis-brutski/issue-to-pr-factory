@@ -82,7 +82,10 @@ if (!settings.settings) void settings.load();
           >Issue<AppIcon name="open" /></a>
         </div>
       </div>
-      <StopButton :issue="run.issue" />
+      <StopButton
+        :key="run.issue"
+        :issue="run.issue"
+      />
     </div>
     <BaseCard aria-label="Run pipeline">
       <div class="hero-h">
