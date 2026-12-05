@@ -105,6 +105,8 @@ const settings = computed(() => hasSettings(router));
 .sb-btn{display:inline-flex;align-items:center;gap:.4rem;background:transparent;border:1px solid transparent;border-radius:var(--r-sm);padding:.15rem .45rem;color:var(--text-2);cursor:pointer;text-decoration:none}
 .sb-btn:hover{background:var(--surface-2);color:var(--text)}
 .sb-btn.warn{color:var(--wait)}
+/* The stop buttons as tall as the theme switch beside them, so they don't fill the bar. */
+.sb :deep(.fs .btn){min-height:1.5rem;padding:0 .5rem;gap:.3rem}
 .anchor{position:relative}
 .grow{flex:1}
 .sb.halted{background:var(--halt-bg);border-color:transparent}
