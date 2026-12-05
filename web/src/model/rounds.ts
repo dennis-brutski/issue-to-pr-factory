@@ -1,4 +1,5 @@
 // A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
+import { FACTORY_STEPS as STEP } from '../../../lib/log-lines.mjs';
 import type { Run, RunStep } from '../types';
 
 export type ShownStep = {
@@ -17,27 +18,45 @@ const FACTORY = 'factory';
 /** Each stage's usual steps. Steps that happen only sometimes (fix, merge on a conflict, auto-merge) are left out. */
 const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
   implement: [
-    ['setup', FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
-    ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY], ['pull request', FACTORY],
+    [STEP.setup, FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
+    [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY], [STEP.pullRequest, FACTORY],
   ],
-  review: [['setup', FACTORY], ['rework', AGENT], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
-  merge: [['setup', FACTORY], ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY]],
-  explore: [['setup', FACTORY], ['explore', AGENT]],
+  review: [[STEP.setup, FACTORY], ['rework', AGENT], [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY]],
+  merge: [[STEP.setup, FACTORY], [STEP.brakes, FACTORY], [STEP.checks, FACTORY], [STEP.push, FACTORY]],
+  explore: [[STEP.setup, FACTORY], ['explore', AGENT]],
 };
 
-/** A factory step counts by its first word: "checks and held-out checks" is `checks`. */
-const key = (name: string, kind: ShownStep['kind']): string => (kind === FACTORY ? name.split(' ')[0] : name);
+/**
+ * Factory steps not in the orders, each with the step whose place it takes: the steps after that one are still to
+ * come. null for a wait: the step before it keeps its place. Auto-merge is last, after the pull request.
+ */
+const PLACES: Record<string, string | null> = {
+  [STEP.heldOutChecks]: STEP.checks,
+  [STEP.slotWait]: null,
+  [STEP.testsOnBase]: STEP.checks,
+  [STEP.autoMerge]: STEP.autoMerge,
+};
+
+/**
+ * Whether the pipeline can place a factory step.
+ *
+ * @param {string} name the step's text, as the factory writes it
+ * @returns {boolean}
+ */
+export const knowsStep = (name: string): boolean =>
+  name in PLACES || Object.values(ORDERS).some((order) => order.some(([n, kind]) => kind === FACTORY && n === name));
 
 /** Seconds from one `Date.now()` time to another; never negative. */
 const secondsBetween = (from: number, to: number): number => Math.max(0, (to - from) / 1000);
 
-/** The steps still to come after the last real step, or the whole order when there is none. */
-function nextSteps(stage: string, last: RunStep | undefined): ShownStep[] {
+/** The steps still to come after the last step with a place (a wait has none), or the whole order when there is none. */
+function nextSteps(stage: string, steps: RunStep[]): ShownStep[] {
   const order = ORDERS[stage] ?? [];
+  const place = (s: RunStep): string | null => (s.kind === FACTORY && s.name in PLACES ? PLACES[s.name] : s.name);
+  const last = steps.findLast((s) => place(s) !== null);
   let from = 0;
   if (last) {
-    const k = key(last.name, last.kind);
-    const at = order.findLastIndex(([name, kind]) => key(name, kind) === k);
+    const at = order.findLastIndex(([name, kind]) => kind === last.kind && name === place(last));
     if (at < 0) return [];
     from = at + 1;
   }
@@ -79,7 +98,7 @@ export function rounds(run: Run, now: number): Round[] {
     });
   });
   if (running) {
-    const next = nextSteps(run.stage, run.steps.at(-1));
+    const next = nextSteps(run.stage, run.steps);
     if (result.length) result[result.length - 1].steps.push(...next);
     else if (next.length) result.push({ steps: next, loop: null });
   }
