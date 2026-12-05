@@ -46,6 +46,38 @@ test('not clear enough: its confidence and what it needs', () => {
   assert.equal(s.needs, 70);
 });
 
+test('not clear enough: its blockers, a list item over several lines counted once', () => {
+  const stop = stopped('gate', reasons.notClear(85, 70, gateQuestions(['Which page?']).text, '- A\n  more\n- B', '',
+    { clarity: 2, size: 3, checkable: 1 }, false, '- C: d'), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.deepEqual(s.blockers, { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 });
+});
+
+test('not clear enough without scores or lists: empty blockers', () => {
+  const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?', 'Which width?']).text), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: [], questions: 2 });
+});
+
+test('not clear enough with no questions given: zero questions', () => {
+  const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions([]).text), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.equal(s.blockers?.questions, 0);
+});
+
+test('not clear enough with coded questions: each question counted once, not its options', () => {
+  const { text, coded } = gateQuestions([{ question: 'Which page?', options: ['home', 'about'], recommended: 0 }, 'Why?']);
+  const stop = stopped('gate', reasons.notClear(55, 70, text, '', '', { clarity: 1, size: 1, checkable: 3 }, coded), NEEDS);
+  const s = one([item(8, [says(stop, 1)])]);
+  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: ['clarity', 'size'], questions: 2 });
+});
+
+test('a stop of another kind has no blockers, even when its output quotes the sections', () => {
+  const stop = stopped('implement', reasons.checkFailed('npm test', 'Contradictions:\n\n- A\n\nQuestions:\n\n- q'), NEEDS);
+  const s = one([item(13, [says(stop, 1)])]);
+  assert.equal(s.blockers, null);
+});
+
 test('a stop of another kind has no scores, even when its output quotes them', () => {
   const stop = stopped('implement', reasons.checkFailed('npm test', 'expected "(confidence 55 of 100, needs 70)"'), NEEDS);
   const s = one([item(13, [says(stop, 1)])]);

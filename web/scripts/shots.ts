@@ -136,7 +136,7 @@ function inboxAt(now: number): Inbox {
   const url = (n: number) => `https://github.com/dennis-brutski/score-pad/issues/${n}`;
   const stopped = (n: number, title: string, over: Partial<Inbox['stopped'][number]>): Inbox['stopped'][number] => ({
     number: n, kind: 'issue', title, url: url(n), body: '', stop: null, answers: [], worktree: null, label: null, at: null,
-    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, ...over,
+    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, blockers: null, ...over,
   });
   return {
     stopped: [
