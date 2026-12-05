@@ -21,7 +21,7 @@ import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
-import { factoryStarted, stopping as stoppingLine, stopped, warning } from './lib/log-lines.mjs';
+import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
 import { cockpitRoutes } from './lib/cockpit-api.mjs';
 import { newToken } from './lib/web-auth.mjs';
@@ -105,7 +105,7 @@ const interrupt = () => {
     killNow(130);
   }
   stopping = true;
-  log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : stoppingLine());
+  log(running.size ? finishing(running.size) : stoppingLine());
   wake();
 };
 process.on('SIGINT', interrupt);
