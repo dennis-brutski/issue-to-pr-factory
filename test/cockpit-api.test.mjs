@@ -430,9 +430,12 @@ test('retry and approve answer 502 when gh cannot read the items, and change not
 
 /**
  * The history routes over a log folder with three runs: #7 implement (pull request #12) and review (pushed on #12),
- * #9 explore from older logs (stopped). A clock the test moves, and how often each gh list was read.
+ * #9 explore from older logs (stopped). A clock the test moves, and how often each gh list was read. `reads` has each
+ * read of one item, like `comments 7`, in the order they were made. `gone` maps an item, or one read like `comments 7`, to the error it throws;
+ * `repo` is read as `repo`, and fails with `fail` too.
+ * @param {{ fail?: string | null, gone?: Map<number | string, string> }} [opts]
  */
-function historySetup({ fail = null } = {}) {
+function historySetup({ fail = null, gone = new Map() } = {}) {
   const runDir = tempDir('cockpit-history-');
   const cfg = { ...config, repo: 'me/web', runDir };
   const H = Date.parse('2026-11-01T10:00:00Z'), iso = (ms) => new Date(ms).toISOString(), min = (m) => H + m * 60_000;
@@ -459,16 +462,29 @@ function historySetup({ fail = null } = {}) {
   ];
   const calls = { comments: 0, events: 0 };
   const titleReads = { count: 0 };
+  /** @type {string[]} */
+  const reads = [];
+  const titles = new Map([[7, 'Add a'], [8, 'No runs']]);
+  const read = (what, n) => {
+    reads.push(`${what} ${n}`);
+    if (fail) throw new Error(fail);
+    const error = gone.get(n) ?? gone.get(`${what} ${n}`);
+    if (error) throw new Error(error);
+  };
   let time = 1_000_000;
   const gh = {
     listAllIssueComments: async () => { calls.comments++; if (fail) throw new Error(fail); return comments; },
     listLabelEvents: async () => { calls.events++; return events; },
-    listIssueTitles: async () => { titleReads.count++; return [{ number: 7, title: 'Add a' }, { number: 8, title: 'No runs' }]; },
+    listIssueTitles: async () => { titleReads.count++; return [...titles].map(([number, title]) => ({ number, title })); },
+    listIssueComments: async (_, n) => { read('comments', n); return comments.filter((c) => c.on === n); },
+    listIssueLabelEvents: async (_, n) => { read('events', n); return events.filter((e) => e.issue === n); },
+    issueTitle: async (_, n) => { read('title', n); return titles.get(n) ?? null; },
+    repoName: async () => { reads.push('repo'); if (fail) throw new Error(fail); return cfg.repo; },
   };
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
   const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
   const one = async (n, q = '') => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams(q) }));
-  return { list, one, calls, titleReads, min, pr, later: (ms) => { time += ms; } };
+  return { list, one, calls, titleReads, reads, min, pr, later: (ms) => { time += ms; } };
 }
 
 test("the history routes give each run its issue's title, null for an issue gh does not list", async () => {
@@ -478,7 +494,7 @@ test("the history routes give each run its issue's title, null for an issue gh d
   assert.equal((await one(9)).body.title, null);
 });
 
-test('the history routes share one read of the issue titles for 60 s', async () => {
+test('the history list shares one read of the issue titles for 60 s', async () => {
   const { list, one, titleReads, later } = historySetup();
   await list();
   await one(7);
@@ -486,7 +502,7 @@ test('the history routes share one read of the issue titles for 60 s', async () 
   await list();
   assert.equal(titleReads.count, 1);
   later(2_000);
-  await one(7);
+  await list();
   assert.equal(titleReads.count, 2);
 });
 
@@ -516,17 +532,19 @@ test('the history route filters by stage and by outcome, and refuses a value tha
 });
 
 test('the history routes share one read of each gh list for 60 s', async () => {
-  const { list, one, calls, later } = historySetup();
+  const { list, one, calls, reads, later } = historySetup();
   await list();
   await one(7);
   later(59_000);
   await list();
-  await one(9);
-  assert.deepEqual(calls, { comments: 1, events: 1 });
+  await one(7);
+  assert.deepEqual(calls, { comments: 1, events: 0 });
+  assert.equal(reads.filter((r) => r === 'comments 7').length, 1);
   later(2_000);
   await list();
   await one(7);
-  assert.deepEqual(calls, { comments: 2, events: 2 });
+  assert.deepEqual(calls, { comments: 2, events: 0 });
+  assert.equal(reads.filter((r) => r === 'comments 7').length, 2);
 });
 
 test("one issue's history has its runs in full, with outcome, waits and its pull request", async () => {
@@ -542,10 +560,40 @@ test("one issue's history has its runs in full, with outcome, waits and its pull
   assert.deepEqual([second.stage, second.outcome, second.waits], ['review', { kind: 'pushed' }, [{ from: min(66), to: null }]]);
 });
 
+test("one issue's history reads only that issue and its pull request from GitHub, none of the repo-wide lists", async () => {
+  const { one, calls, titleReads, reads } = historySetup();
+  assert.equal((await one(7)).status, 200);
+  assert.deepEqual([calls.comments, calls.events, titleReads.count], [0, 0, 0]);
+  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 7', 'events 12', 'events 7', 'title 7']);
+});
+
+test("one issue's history without a pull request reads only the issue", async () => {
+  const { one, reads } = historySetup();
+  const r = await one(9);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.pullRequest, null);
+  assert.deepEqual([...reads].sort(), ['comments 9', 'events 9', 'title 9']);
+  assert.deepEqual(r.body.runs[0].waits.map((w) => w.to), [null]);
+});
+
+test("one issue's history keeps its reads for 60 s, apart from another issue's", async () => {
+  const { one, reads, later } = historySetup();
+  await one(7);
+  later(59_000);
+  await one(7);
+  await one(9);
+  assert.equal(reads.filter((r) => r === 'comments 7').length, 1);
+  assert.equal(reads.filter((r) => r === 'comments 9').length, 1);
+  later(2_000);
+  await one(7);
+  assert.equal(reads.filter((r) => r === 'comments 7').length, 2);
+});
+
 test('an issue with no logs is a 404', async () => {
-  const { one, calls } = historySetup();
+  const { one, calls, reads } = historySetup();
   assert.deepEqual(await one(8), { status: 404, body: { error: '#8 has no run logs' } });
   assert.deepEqual(calls, { comments: 0, events: 0 });
+  assert.deepEqual(reads, []);
 });
 
 test('within the 60 s, ?fresh=1 on the history list reads its gh lists again', async () => {
@@ -559,29 +607,68 @@ test('within the 60 s, ?fresh=1 on the history list reads its gh lists again', a
 });
 
 test("within the 60 s, ?fresh=1 on one issue's history reads its gh lists again", async () => {
-  const { one, calls, titleReads, later } = historySetup();
+  const { one, reads, later } = historySetup();
   await one(7);
   later(10_000);
   assert.equal((await one(7, 'fresh=1')).status, 200);
-  assert.deepEqual([calls.comments, calls.events, titleReads.count], [2, 2, 2]);
+  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 12', 'comments 7', 'comments 7', 'events 12', 'events 12', 'events 7', 'events 7', 'title 7', 'title 7']);
 });
 
 test('another value of fresh on the history routes is 400 and calls no gh', async () => {
-  const { list, one, calls, titleReads } = historySetup();
+  const { list, one, calls, titleReads, reads } = historySetup();
   for (const fresh of ['0', 'true', 'yes', '']) {
     assert.deepEqual(await list(`fresh=${fresh}`), { status: 400, body: { error: 'fresh must be 1' } }, fresh);
     assert.deepEqual(await one(7, `fresh=${fresh}`), { status: 400, body: { error: 'fresh must be 1' } }, fresh);
   }
   assert.deepEqual([calls.comments, calls.events, titleReads.count], [0, 0, 0]);
+  assert.deepEqual(reads, []);
 });
 
 test('the history routes answer 502 when gh fails, cut to 300 characters, and do not keep the failure', async () => {
-  const { list, one, calls } = historySetup({ fail: `gh failed: ${'x'.repeat(400)}` });
+  const { list, one, calls, reads } = historySetup({ fail: `gh failed: ${'x'.repeat(400)}` });
   const r = await list();
   assert.equal(r.status, 502);
   assert.equal(r.body.error.length, 300);
+  assert.equal(calls.comments, 1);
+  const first = await one(7);
+  assert.equal(first.status, 502);
+  assert.equal(first.body.error.length, 300);
+  const before = reads.filter((x) => x === 'comments 7').length;
   assert.equal((await one(7)).status, 502);
-  assert.equal(calls.comments, 2);
+  assert.equal(reads.filter((x) => x === 'comments 7').length, before + 1);
+});
+
+test("one issue's history answers 200 with no title and outcome unknown when GitHub no longer has the issue", async () => {
+  for (const error of ['gh api repos/me/web/issues/9 failed: gh: Not Found (HTTP 404)', 'gh api repos/me/web/issues/9 failed: gh: This issue was deleted (HTTP 410)']) {
+    const { one } = historySetup({ gone: new Map([[9, error]]) });
+    const r = await one(9);
+    assert.equal(r.status, 200, error);
+    assert.equal(r.body.title, null);
+    assert.equal(r.body.pullRequest, null);
+    assert.deepEqual(r.body.runs.map((x) => [x.outcome, x.waits]), [[{ kind: 'unknown' }, []]]);
+  }
+});
+
+test("one issue's history still answers 502 when a read of the issue fails another way, or its pull request is not found", async () => {
+  const other = historySetup({ gone: new Map([[9, 'gh api repos/me/web/issues/9 failed: gh: Server Error (HTTP 500)']]) });
+  assert.equal((await other.one(9)).status, 502);
+  const pr = historySetup({ gone: new Map([[12, 'gh api repos/me/web/issues/12 failed: gh: Not Found (HTTP 404)']]) });
+  assert.equal((await pr.one(7)).status, 502);
+});
+
+test("one issue's history answers 502 when every read is a 404 because GitHub has no such repo, or the token cannot see it", async () => {
+  const { one, reads } = historySetup({ fail: 'gh api repos/me/web/issues/9 failed: gh: Not Found (HTTP 404)' });
+  const r = await one(9);
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /HTTP 404/);
+  assert.ok(reads.includes('repo'));
+});
+
+test("one issue's history is 502 when only its comments or events are not found: the issue's title decides it is gone", async () => {
+  for (const what of ['comments 9', 'events 9']) {
+    const { one } = historySetup({ gone: new Map([[what, 'gh api repos/me/web/issues/9/x failed: gh: Not Found (HTTP 404)']]) });
+    assert.equal((await one(9)).status, 502, what);
+  }
 });
 
 /**

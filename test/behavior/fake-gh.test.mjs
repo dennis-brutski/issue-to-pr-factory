@@ -483,3 +483,73 @@ describe('issue titles', () => {
     assert.deepEqual(s.calls, [['issue', 'list', '--repo', 'dennis-brutski/demo', '--state', 'all', '--json', 'number,title', '--limit', '1000']]);
   });
 });
+
+// One run's History page: the comments, needs-human events and title of one issue or pull request; checked against the real adapter.
+describe("one item's history", () => {
+  beforeEach(() => {
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    const it = (number, kind, title, extra = {}) => ({ number, kind, title, body: '', author: 'dennis-brutski', state: 'OPEN', labels: [], labelEvents: [], comments: [], ...extra });
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 4, calls: [],
+      items: [
+        it(1, 'issue', 'Fix a', { labels: ['agent:needs-human'],
+          labelEvents: [{ label: 'agent:implement', actor: 'dennis-brutski', at: T }, { label: 'agent:needs-human', actor: 'dennis-brutski', at: '2026-11-01T11:00:00Z' }],
+          comments: [{ author: 'dennis-brutski', body: 'first\nline', at: T }, { author: 'mallory', body: 'hi', at: '2026-11-02T10:00:00Z' }] }),
+        it(2, 'pr', 'A pull request', { headRefName: 'factory/issue-1', headRepo: 'dennis-brutski/demo',
+          comments: [{ author: 'dennis-brutski', body: 'on the pr', at: T }, { author: 'dennis-brutski', body: 'review note', at: T, path: 'a.js' }] }),
+        it(3, 'issue', 'Other', { comments: [{ author: 'dennis-brutski', body: 'elsewhere', at: T }],
+          labelEvents: [{ label: 'agent:needs-human', actor: 'dennis-brutski', at: T }] }),
+      ] }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test('listIssueComments returns the comments of one issue or pull request with its number, not review comments', async () => {
+    assert.deepEqual(await gh.listIssueComments(cfg, 1), [
+      { author: 'dennis-brutski', body: 'first\nline', at: T, on: 1 },
+      { author: 'mallory', body: 'hi', at: '2026-11-02T10:00:00Z', on: 1 },
+    ]);
+    assert.deepEqual(await gh.listIssueComments(cfg, 2), [{ author: 'dennis-brutski', body: 'on the pr', at: T, on: 2 }]);
+  });
+
+  test('listIssueLabelEvents returns when needs-human was added and removed on one item, and no other label', async () => {
+    await gh.removeLabel(cfg, 1, 'agent:needs-human');
+    await gh.addLabel(cfg, 2, 'agent:needs-human');
+    const events = await gh.listIssueLabelEvents(cfg, 1);
+    assert.deepEqual(events.map((e) => [e.issue, e.event]), [[1, 'labeled'], [1, 'unlabeled']]);
+    assert.equal(events[0].at, '2026-11-01T11:00:00Z');
+    assert.ok(!Number.isNaN(Date.parse(events[1].at)));
+    assert.deepEqual((await gh.listIssueLabelEvents(cfg, 2)).map((e) => [e.issue, e.event]), [[2, 'labeled']]);
+  });
+
+  test("issueTitle returns an issue's title, and null for a pull request", async () => {
+    assert.equal(await gh.issueTitle(cfg, 1), 'Fix a');
+    assert.equal(await gh.issueTitle(cfg, 2), null);
+  });
+
+  test('the calls only read, one item each, comments and events all pages', async () => {
+    const before = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).items;
+    await gh.listIssueComments(cfg, 1);
+    await gh.listIssueLabelEvents(cfg, 1);
+    await gh.issueTitle(cfg, 1);
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(s.items, before);
+    assert.ok(s.calls.every((c) => c[0] === 'api' && !c.includes('-X')));
+    assert.deepEqual(s.calls.map((c) => c.find((a) => a.startsWith('repos/'))), [
+      'repos/dennis-brutski/demo/issues/1/comments?per_page=100', 'repos/dennis-brutski/demo/issues/1/events?per_page=100', 'repos/dennis-brutski/demo/issues/1']);
+    assert.ok(s.calls.slice(0, 2).every((c) => c.includes('--paginate')));
+  });
+
+  test('a read of an item GitHub does not have fails', async () => {
+    await assert.rejects(gh.listIssueComments(cfg, 9), /404/);
+    await assert.rejects(gh.listIssueLabelEvents(cfg, 9), /404/);
+    await assert.rejects(gh.issueTitle(cfg, 9), /404/);
+  });
+
+  test("repoName returns the repo's full name with one read, and fails with 404 when GitHub has no such repo", async () => {
+    assert.equal(await gh.repoName(cfg), 'dennis-brutski/demo');
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(s.calls, [['api', 'repos/dennis-brutski/demo', '--jq', '.full_name']]);
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify({ ...s, repoMissing: true }));
+    await assert.rejects(gh.repoName(cfg), (e) => gh.notFound(e));
+  });
+});

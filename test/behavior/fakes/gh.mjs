@@ -6,6 +6,7 @@ import { acquireLock } from './lock.mjs';
 import { PULLS_JQ, COMMENTS_JQ } from '../../../lib/github.mjs';
 import { OPEN_ISSUES_JQ } from '../../../lib/github.mjs';
 import { labelEventsJq } from '../../../lib/github.mjs';
+import { issueLabelEventsJq, ISSUE_TITLE_JQ } from '../../../lib/github.mjs';
 
 const argv = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
@@ -131,6 +132,27 @@ try {
       ...i.labelEvents.filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'labeled', at: e.at })),
       ...(i.labelRemovals ?? []).filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'unlabeled', at: e.at })),
     ]).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => JSON.stringify(e)).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.paginate && opt.jq === COMMENTS_JQ && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments\?per_page=100$/)) {
+    // One item's comments; review comments (with a path) live elsewhere on GitHub.
+    const i = item(m[1]);
+    out = i.comments.filter((c) => !c.path).map((c) => JSON.stringify({ author: c.author, body: c.body, at: c.at, on: i.number })).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.paginate && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/events\?per_page=100$/)) {
+    // One item's events of one label, oldest first; the jq must be exactly what listIssueLabelEvents sends.
+    const q = /\.label\.name == ("(?:[^"\\]|\\.)*")\)/.exec(opt.jq ?? '');
+    if (!q || opt.jq !== issueLabelEventsJq(JSON.parse(q[1]))) unsupported();
+    const label = JSON.parse(q[1]), i = item(m[1]);
+    out = [
+      ...i.labelEvents.filter((e) => e.label === label).map((e) => ({ event: 'labeled', at: e.at })),
+      ...(i.labelRemovals ?? []).filter((e) => e.label === label).map((e) => ({ event: 'unlabeled', at: e.at })),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => JSON.stringify(e)).join('\n');
+  } else if (pos[0] === 'api' && !opt.method && opt.jq === ISSUE_TITLE_JQ && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)$/)) {
+    // GitHub's issues API gives pull requests too; the jq leaves them out.
+    const i = item(m[1]);
+    out = i.kind === 'issue' ? JSON.stringify(i.title) : '';
+  } else if (pos[0] === 'api' && !opt.method && opt.jq === '.full_name' && apiPath(/^repos\/([^/]+\/[^/]+)$/)) {
+    // The repo's full name; `repoMissing: true` in the state is a repo GitHub does not have or the token cannot see.
+    if (s.repoMissing) die('gh: Not Found (HTTP 404)');
+    out = m[1];
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
     // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
     const limit = Number(argv[argv.indexOf('--limit') + 1]);
