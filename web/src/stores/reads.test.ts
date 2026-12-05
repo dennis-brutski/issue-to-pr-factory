@@ -7,7 +7,7 @@ import { useCockpitStore } from './cockpit';
 import { useReadsStore } from './reads';
 
 const state = (runs: Run[]): CockpitState => ({ repo: 'acme/web', phase: 'running', warnings: [], poll: null, runs });
-const good = (answer: string) => vi.fn((_fresh: boolean) => Promise.resolve({ ok: true as const, answer }));
+const good = (answer: string) => vi.fn((fresh: boolean) => Promise.resolve({ ok: true as const, answer: fresh ? `${answer} fresh` : answer }));
 
 beforeEach(() => setActivePinia(createPinia()));
 
