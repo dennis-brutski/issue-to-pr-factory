@@ -162,7 +162,9 @@ a{color:inherit}
 .denied small{display:block;font-weight:400;font-size:var(--t-xs);color:var(--text-2)}
 .flash{animation:flash .6s ease-out}
 /* wide */
-.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(30rem,1fr));gap:1.25rem}
+/* A card keeps its share of the width however many run: a half, and a third on a 4K screen. */
+.runs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+@media (min-width:3200px){.runs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .rc{display:flex;flex-direction:column;min-width:0}
 .rc .nd{--sz:2rem;--nw:4.7rem}.rc .nd-name{font-size:var(--t-xs)}
 .rc .round{grid-template-columns:minmax(0,1fr)}.rc .rnd-l{flex-direction:row;gap:.6rem;padding:0;grid-column:1}.rc .trk,.rc .loop,.rc .fold{grid-column:1}.rc .loop{margin:0}
