@@ -28,7 +28,7 @@ function fakes(o = {}) {
   const d = { started: [], comments: [], labelsAdded: [], labelsRemoved: [], removed: [], logs: [] };
   d.deps = {
     cfg: config, root: '/f', log: (m) => d.logs.push(m),
-    runItem: async (item, stage, deps, port) => { d.started.push({ n: item.number, stage, port }); await (o.hold ?? Promise.resolve()); return { outcome: 'done' }; },
+    runItem: async (item, stage, port) => { d.started.push({ n: item.number, stage, port }); await (o.hold ?? Promise.resolve()); return { outcome: 'done' }; },
     gh: {
       listCandidates: async () => { if (o.listFails) throw new Error('GitHub is down'); return o.candidates ?? []; },
       openIssueNumbers: async () => [],
@@ -460,7 +460,7 @@ describe('free port', () => {
     const deps = {
       cfg: { ...config, maxParallel: 2 }, log: () => {},
       gh: { listCandidates: async () => [issue(3), issue(503)], openIssueNumbers: async () => [] },
-      runItem: async (item, stage, d, port) => { started.push({ n: item.number, port, free: await canBind(port) }); return { outcome: 'done' }; },
+      runItem: async (item, stage, port) => { started.push({ n: item.number, port, free: await canBind(port) }); return { outcome: 'done' }; },
     };
     const running = new Map();
     assert.deepEqual(await tick(deps, running), [3, 503]);
