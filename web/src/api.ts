@@ -97,6 +97,15 @@ async function result<K extends keyof CockpitApi, T>(sent: Promise<Answer<K>>, o
 }
 
 /**
+ * Stops the factory, as Ctrl-C does in the terminal: the first time it starts no new runs and lets the running agents
+ * finish; once it is stopping (also after Ctrl-C), it kills every agent and exits. Never throws.
+ * @returns the step the factory took, or the server's error
+ */
+export function stopFactory(): Promise<Result<{ step: 'finish' | 'kill' }>> {
+  return result(call('POST /api/factory/stop', {}), (a) => a);
+}
+
+/**
  * Everything that waits for the owner. Never throws.
  * @returns the inbox, or the error to show
  */

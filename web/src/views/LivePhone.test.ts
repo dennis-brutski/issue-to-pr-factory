@@ -49,6 +49,11 @@ test('a stopped factory says Halted', async () => {
   expect(phone.find('[aria-label="Factory state"]').text()).not.toContain('All fine');
 });
 
+test('the state card offers Stop factory, and Kill all now while the factory stops', async () => {
+  expect((await mountPhone()).find('[aria-label="Factory state"] [data-stop-factory]').text()).toBe('Stop factory');
+  expect((await mountPhone({ phase: 'stopping' })).find('[aria-label="Factory state"] [data-kill-all]').text()).toBe('Kill all now');
+});
+
 test('offline says Factory offline', async () => {
   const phone = await mountPhone({}, true);
   expect(phone.find('[aria-label="Factory state"]').text()).toContain('Factory offline');

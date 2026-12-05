@@ -6,6 +6,7 @@ import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
+import FactoryStop from './FactoryStop.vue';
 import ThemeSwitch from './ThemeSwitch.vue';
 import WarningsPopover from './WarningsPopover.vue';
 
@@ -75,6 +76,7 @@ const settings = computed(() => hasSettings(router));
       ><AppIcon name="warn" />{{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}</button>
     </span>
     <span class="grow" />
+    <FactoryStop />
     <RouterLink
       v-if="settings"
       class="sb-btn"
@@ -106,5 +108,5 @@ const settings = computed(() => hasSettings(router));
 .anchor{position:relative}
 .grow{flex:1}
 .sb.halted{background:var(--halt-bg);border-color:transparent}
-.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn,.sb.halted .fac{color:var(--on-fail)}
+.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn,.sb.halted .fac,.sb.halted :deep(.fs-t){color:var(--on-fail)}
 </style>

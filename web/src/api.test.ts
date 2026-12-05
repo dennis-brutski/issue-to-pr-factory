@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   access, approveIssue, approveSetup, call, changeSetting, connect, history, historyRun, inbox, resetSetting, retry, settings,
-  setupDiff, stats, stopRun,
+  setupDiff, stats, stopFactory, stopRun,
 } from './api';
 
 class FakeEventSource {
@@ -230,6 +230,17 @@ test('stopRun answers the server\'s error', async () => {
 test('stopRun says the factory did not answer when fetch fails', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
   expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
+});
+
+test('stopFactory() posts to the factory\'s stop route as JSON and answers the step taken', async () => {
+  answers(200, '{"step":"finish"}');
+  expect(await stopFactory()).toEqual({ ok: true, step: 'finish' });
+  expect(sent).toEqual([{ url: '/api/factory/stop', method: 'POST', headers: { 'content-type': 'application/json' } }]);
+});
+
+test('stopFactory says the factory did not answer when fetch fails', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
+  expect(await stopFactory()).toEqual({ ok: false, error: 'The factory did not answer.' });
 });
 
 test('inbox() reads /api/inbox', async () => {
