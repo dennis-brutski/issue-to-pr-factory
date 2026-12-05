@@ -165,3 +165,78 @@ test('a History run opens from the list, and the page switches between its runs'
   assert.match(await page.locator('[data-outcome]').textContent() ?? '', /stopped/);
   assert.deepEqual(writes(), []);
 });
+
+/** The running pipeline node's ring and its pulsing dot on Live, in the normal or the compact size. */
+const runningNode = (compact: boolean) => page.locator(`.nd.st-running${compact ? '.compact' : ':not(.compact)'}`).first();
+
+for (const [width, compact] of [[1440, false], [2560, true], [3840, true]] as const) {
+  test(`the running ${compact ? 'compact' : 'normal'} node's dot fills its ring's inner box at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open('#/live');
+    const node = runningNode(compact);
+    await node.locator('.live').waitFor(WAIT);
+    const { ring, dot } = await node.evaluate((nd) => {
+      const shape = nd.querySelector('.shape') as HTMLElement;
+      const r = shape.getBoundingClientRect();
+      const s = getComputedStyle(shape);
+      const [top, right, bottom, left] = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat);
+      const d = (nd.querySelector('.live') as Element).getBoundingClientRect();
+      return {
+        ring: { x: r.x + left, y: r.y + top, width: r.width - left - right, height: r.height - top - bottom },
+        dot: { x: d.x, y: d.y, width: d.width, height: d.height },
+      };
+    });
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      assert.ok(Math.abs(dot[key] - ring[key]) < 0.01, `dot ${key} ${dot[key]} should be the ring's inner ${key} ${ring[key]}`);
+    }
+  });
+}
+
+test('the running node\'s dot is drawn in the centre of its ring at 1440px', async () => {
+  await open('#/live');
+  const node = runningNode(false);
+  await node.locator('.live').waitFor(WAIT);
+  const box = await node.locator('.shape').boundingBox();
+  assert.ok(box);
+  const clip = { x: Math.floor(box.x) - 2, y: Math.floor(box.y) - 2, width: Math.ceil(box.width) + 4, height: Math.ceil(box.height) + 4 };
+  const shot = async () => (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+  const style = (css: string) => node.evaluate((nd, text) => {
+    let tag = document.getElementById('e2e-centre');
+    if (!tag) { tag = document.createElement('style'); tag.id = 'e2e-centre'; document.head.append(tag); }
+    tag.textContent = text;
+  }, css);
+  // The dot's pixels are what hiding it changes; the ring's are what clearing the border colour changes.
+  await style('.nd.st-running .shape{box-shadow:none!important}');
+  const full = await shot();
+  await style('.nd.st-running .shape{box-shadow:none!important}.nd.st-running .live{visibility:hidden}');
+  const noDot = await shot();
+  await style('.nd.st-running .shape{box-shadow:none!important;border-color:transparent!important}.nd.st-running .live{visibility:hidden}');
+  const noRing = await shot();
+  const centres = await page.evaluate(async (pngs) => {
+    const pixels = async (png: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, img.width, img.height);
+    };
+    const [a, b, c] = await Promise.all(pngs.map(pixels));
+    const centre = (p: ImageData, q: ImageData) => {
+      let sum = 0, sx = 0, sy = 0;
+      for (let i = 0; i < p.data.length; i += 4) {
+        const w = Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]);
+        const px = (i / 4) % p.width, py = Math.floor(i / 4 / p.width);
+        sum += w; sx += w * (px + 0.5); sy += w * (py + 0.5);
+      }
+      return { x: sx / sum, y: sy / sum, sum };
+    };
+    return { dot: centre(a, b), ring: centre(b, c) };
+  }, [full, noDot, noRing]);
+  assert.ok(centres.dot.sum > 0 && centres.ring.sum > 0, 'the dot and the ring should both show');
+  const off = Math.hypot(centres.dot.x - centres.ring.x, centres.dot.y - centres.ring.y);
+  assert.ok(off < 1, `the dot's centre should be under 1px from the ring's; it is ${off.toFixed(2)}px off (${JSON.stringify(centres)})`);
+});
