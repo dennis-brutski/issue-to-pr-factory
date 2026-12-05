@@ -87,6 +87,7 @@ describe('phase and warnings', () => {
   test('a poll line without a wait replaces the wait', () => {
     const at = new Date(2026, 11, 5, 2, 53).getTime();
     const c = fresh([['2 running · plan 5h 100%', at], ['usage limit reached; waiting until 2026-12-05 06:30', at]]);
+    assert.equal(c.state().poll, '2 running · usage limit until 06:30 · plan 5h 100%');
     assert.equal(c.feed('0 eligible · plan 5h 3%', at + 1), true);
     assert.equal(c.state().poll, '0 eligible · plan 5h 3%');
   });
