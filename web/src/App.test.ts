@@ -300,3 +300,51 @@ test('on a phone, the offline pill and the home link explain themselves on hover
   expect(app.find('.top .p-idle').attributes('title')).toBe('The cockpit lost the factory and tries again');
   expect(app.find('.top .home').attributes('title')).toBe('The home network link and its QR code are in Settings');
 });
+
+test('on a phone, the scroll area is the page main', async () => {
+  width(390);
+  const app = mountApp();
+  receive();
+  await app.vm.$nextTick();
+  expect(app.find('main#main').classes()).toContain('scroll');
+  expect(app.find('main').text()).toContain('All fine');
+});
+
+test.each([[1440], [390]])('at %ipx, a skip link comes first and moves focus to main without changing the route', async (px) => {
+  width(px);
+  const app = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+  const skip = app.find('a.skip');
+  expect(skip.text()).toBe('Skip to content');
+  expect(app.find('.app').element.firstElementChild).toBe(skip.element);
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+  skip.element.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(app.find('main').element);
+  expect(router.currentRoute.value.fullPath).toBe('/live');
+  app.unmount();
+});
+
+test('a change of page moves focus to main', async () => {
+  const app = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+  expect(document.activeElement).not.toBe(app.find('main').element);
+  await router.push('/inbox');
+  await app.vm.$nextTick();
+  expect(document.activeElement).toBe(app.find('main').element);
+  app.unmount();
+});
+
+test('the first load and a change of query leave focus where it is', async () => {
+  router = createAppRouter(createMemoryHistory());
+  const app = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+  await router.push('/live');
+  await app.vm.$nextTick();
+  expect(document.activeElement).not.toBe(app.find('main').element);
+  const button = document.createElement('button');
+  document.body.append(button);
+  button.focus();
+  await router.push('/live?run=13');
+  await app.vm.$nextTick();
+  expect(document.activeElement).toBe(button);
+  button.remove();
+  app.unmount();
+});
