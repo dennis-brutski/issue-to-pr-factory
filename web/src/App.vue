@@ -77,7 +77,7 @@ onUnmounted(() => close?.());
         v-if="settings"
         to="/settings"
         class="faint home"
-        title="Open the cockpit on your phone: its home network link is in Settings"
+        title="The home network link and its QR code are in Settings"
       >
         <AppIcon name="lock" />home
       </RouterLink>

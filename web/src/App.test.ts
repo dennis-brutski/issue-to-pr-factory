@@ -298,5 +298,5 @@ test('on a phone, the offline pill and the home link explain themselves on hover
   useCockpitStore().lost();
   await app.vm.$nextTick();
   expect(app.find('.top .p-idle').attributes('title')).toBe('The cockpit lost the factory and tries again');
-  expect(app.find('.top .home').attributes('title')).toBe('Open the cockpit on your phone: its home network link is in Settings');
+  expect(app.find('.top .home').attributes('title')).toBe('The home network link and its QR code are in Settings');
 });
