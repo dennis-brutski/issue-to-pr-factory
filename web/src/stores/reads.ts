@@ -38,6 +38,8 @@ export const useReadsStore = defineStore('reads', () => {
   const shown = new Map<string, { read: Reader<unknown>; users: number }>();
   /** The number of the last read started for each key: only its answer counts. */
   const last = new Map<string, number>();
+  /** How many times each key was marked out of date: a read sent before the last mark cannot clear it. */
+  const marks = new Map<string, number>();
 
   const entry = (key: string): Entry => (entries.value[key] ??= empty());
 
@@ -51,11 +53,14 @@ export const useReadsStore = defineStore('reads', () => {
     const n = (last.get(key) ?? 0) + 1;
     last.set(key, n);
     entry(key).loading = true;
+    const marked = marks.get(key) ?? 0;
     const told = await read(fresh || entry(key).stale);
     if (last.get(key) !== n) return; // a later read of this key answers instead
     const e = entry(key);
     e.loading = false;
-    if (told.ok) Object.assign(e, { data: told.answer, at: Date.now(), error: null, status: null, stale: false });
+    // An answer to a read sent before the key was last marked out of date is still out of date.
+    const stale = e.stale && (marks.get(key) ?? 0) !== marked;
+    if (told.ok) Object.assign(e, { data: told.answer, at: Date.now(), error: null, status: null, stale });
     else Object.assign(e, { error: told.error, status: told.status });
   }
 
@@ -87,6 +92,7 @@ export const useReadsStore = defineStore('reads', () => {
   function invalidate(keys: string[]) {
     for (const key of keys) {
       entry(key).stale = true;
+      marks.set(key, (marks.get(key) ?? 0) + 1);
       const on = shown.get(key);
       if (on) void read(key, on.read);
     }

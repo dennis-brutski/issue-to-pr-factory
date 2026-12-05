@@ -89,3 +89,21 @@ test('a read of a key that is not out of date does not ask for fresh', async () 
   await reads.read('/api/history', list);
   expect(list.mock.calls).toEqual([[false], [false]]);
 });
+
+test('a read sent before a run ended does not clear the out-of-date mark', async () => {
+  const reads = useReadsStore();
+  const live = useCockpitStore();
+  let answer: (told: { ok: true; answer: string }) => void = () => {};
+  const slow = vi.fn(() => new Promise<{ ok: true; answer: string }>((resolve) => { answer = resolve; }));
+  reads.watch('/api/history', slow);
+  const pending = reads.read('/api/history', slow);
+  reads.unwatch('/api/history');
+  live.receive(state([makeRun({ issue: 5 })]));
+  live.receive(state([makeRun({ issue: 5, status: 'done' })]));
+  answer({ ok: true, answer: 'old list' });
+  await pending;
+  expect(reads.entries['/api/history'].stale).toBe(true);
+  const list = good('list');
+  await reads.read('/api/history', list);
+  expect(list).toHaveBeenLastCalledWith(true);
+});
