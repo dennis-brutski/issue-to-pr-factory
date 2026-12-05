@@ -69,7 +69,7 @@ const settings = computed(() => hasSettings(router));
         class="sb-btn warn"
         type="button"
         data-warnings
-        title="Show the warnings"
+        title="Show or hide the warnings"
         :aria-expanded="warnOpen"
         @click="warnOpen = !warnOpen"
       ><AppIcon name="warn" />{{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}</button>
