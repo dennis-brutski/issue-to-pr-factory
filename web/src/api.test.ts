@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   access, approveIssue, approveSetup, call, changeSetting, connect, history, historyRun, inbox, resetSetting, retry, settings,
-  setupDiff, stats, stopRun,
+  setupDiff, stats, stopFactory, stopRun,
 } from './api';
 
 class FakeEventSource {
@@ -232,6 +232,17 @@ test('stopRun says the factory did not answer when fetch fails', async () => {
   expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
 });
 
+test('stopFactory() posts to the factory\'s stop route as JSON and answers the step taken', async () => {
+  answers(200, '{"step":"finish"}');
+  expect(await stopFactory()).toEqual({ ok: true, step: 'finish' });
+  expect(sent).toEqual([{ url: '/api/factory/stop', method: 'POST', headers: { 'content-type': 'application/json' } }]);
+});
+
+test('stopFactory says the factory did not answer when fetch fails', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
+  expect(await stopFactory()).toEqual({ ok: false, error: 'The factory did not answer.' });
+});
+
 test('inbox() reads /api/inbox', async () => {
   answers(200, '{"stopped":[],"ready":[],"setup":[]}');
   expect(await inbox()).toEqual({ ok: true, inbox: { stopped: [], ready: [], setup: [] } });
@@ -295,4 +306,11 @@ test('history, historyRun and stats ask the server to read gh again with fresh',
   await historyRun(8, true);
   await stats(7, true);
   expect(sent.map((s) => s.url)).toEqual(['/api/history?fresh=1', '/api/history/8?fresh=1', '/api/stats?days=7&fresh=1']);
+});
+
+test('an ok answer that is not JSON answers its status and does not throw', async () => {
+  answers(200, '{"runs":[');
+  expect(await history()).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
+  expect(await stats(7)).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
+  expect(await stopRun(7)).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
 });

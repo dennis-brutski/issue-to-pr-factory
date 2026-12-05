@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as lines from '../lib/log-lines.mjs';
 
 const {
-  factoryStarted, stopping, stopped, readPhase, warning, readWarning, check, readCheck, runStarted, readRunStarted,
+  factoryStarted, stopping, finishing, stopped, readPhase, warning, readWarning, check, readCheck, runStarted, readRunStarted,
   sessionStarted, sessionEnded, readSession, step, readStep, longStep, readLongStep, checksFailed, readChecksFailed,
   runEnded, readRunEnd, RUN_ENDS, indented, unindented, requeued, readRequeued, worktreeRemoved, readWorktreeRemoved,
   usageLine, readUsage, waitStarted, readWait,
@@ -37,6 +37,11 @@ describe('each line kind reads back what its writer made', () => {
     assert.equal(readPhase(stopping()), 'stopping');
     assert.equal(stopped(), 'stopped');
     assert.equal(readPhase(stopped()), 'stopped');
+  });
+
+  test('finishing the running work is the stopping phase', () => {
+    assert.equal(finishing(2), 'finishing 2 running — Ctrl-C again to kill');
+    assert.equal(readPhase(finishing(2)), 'stopping');
   });
 
   test('a warning', () => {

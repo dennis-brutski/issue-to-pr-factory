@@ -1,6 +1,6 @@
 # 11. A local page shows and steers the factory
 
-Date: 2026-12-03 · Status: accepted, home network added 2026-12-03 · Amends [ADR 0006](0006-development-tools-may-be-dev-dependencies.md)
+Date: 2026-12-03 · Status: accepted, home network added 2026-12-03, stopping the factory added 2026-12-05 · Amends [ADR 0006](0006-development-tools-may-be-dev-dependencies.md)
 
 ## Context
 
@@ -19,6 +19,7 @@ A page that can steer the factory is a way in. "It comes from this machine" does
 - **Cookie.** The first load with a valid token gets `cockpit=<token>; HttpOnly; SameSite=Strict; Path=/` and a redirect without the token, so it leaves the address bar and the history. Every request needs the cookie, reads included: logs and diffs can hold what the sandbox must not see. Tokens are compared in constant time.
 - **Origin.** Every write (POST, PATCH, DELETE) also needs an `Origin` equal to the server's own address.
 - **Actions do what the owner does by hand**, with the same labels and comments, so GitHub stays the record: stop (as `k`), retry, answer and retry, approve an issue, approve setup. The setup approval shows the protected diff before it posts `approve protected setup <sha>` (ADR 0007).
+- **Stopping the factory** works as Ctrl-C does and shares its state: the first stop starts no new runs and lets the running agents finish, then the factory exits; the next stop (also after one Ctrl-C) kills every agent at once, and their commits resume on the next start. The page shows the factory stopping, and stopped once the connection is gone. Starting the factory again from the page is not an action: it needs the terminal.
 - **Settings.** Only operating settings can be changed on the page (`pollSec`, `maxParallel`, `maxParallelChecks`, the models, `turns`, the time limits, `maxBudgetUsd`, `confidenceThreshold`). They are saved in a gitignored `local.web.json`, applied after `local.mjs`. Settings that decide what runs, what the sandbox reaches and what merges (`setup`, `checks`, `setupHosts`, `env`, the read and write folders, the protected lists, `owner`, `triggers`, `autoMerge`, …) are shown only. The server refuses them, whatever the page sends.
 - The page is Vue 3, built with Vite in `web/` (ADR 0006 as amended). `lib/` and `factory.mjs` still import only Node's standard library.
 - Its state comes from the same log lines the terminal reads (ADR 0002), not from a second event system.

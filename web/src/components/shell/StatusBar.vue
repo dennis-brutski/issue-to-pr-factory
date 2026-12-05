@@ -6,6 +6,7 @@ import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
+import FactoryStop from './FactoryStop.vue';
 import ThemeSwitch from './ThemeSwitch.vue';
 import WarningsPopover from './WarningsPopover.vue';
 
@@ -75,6 +76,7 @@ const settings = computed(() => hasSettings(router));
       ><AppIcon name="warn" />{{ warnings.length }} warning{{ warnings.length > 1 ? 's' : '' }}</button>
     </span>
     <span class="grow" />
+    <FactoryStop />
     <RouterLink
       v-if="settings"
       class="sb-btn"
@@ -103,8 +105,10 @@ const settings = computed(() => hasSettings(router));
 .sb-btn{display:inline-flex;align-items:center;gap:.4rem;background:transparent;border:1px solid transparent;border-radius:var(--r-sm);padding:.15rem .45rem;color:var(--text-2);cursor:pointer;text-decoration:none}
 .sb-btn:hover{background:var(--surface-2);color:var(--text)}
 .sb-btn.warn{color:var(--wait)}
+/* The stop buttons as tall as the theme switch beside them, so they don't fill the bar. */
+.sb :deep(.fs .btn){min-height:1.5rem;padding:0 .5rem;gap:.3rem}
 .anchor{position:relative}
 .grow{flex:1}
 .sb.halted{background:var(--halt-bg);border-color:transparent}
-.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn,.sb.halted .fac{color:var(--on-fail)}
+.sb.halted .sb-i,.sb.halted .sb-repo,.sb.halted .sb-btn,.sb.halted .fac,.sb.halted :deep(.fs-t){color:var(--on-fail)}
 </style>

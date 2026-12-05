@@ -10,6 +10,7 @@ import InboxSkeleton from '../components/inbox/InboxSkeleton.vue';
 import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveEmpty from '../components/live/LiveEmpty.vue';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
+import FactoryStop from '../components/shell/FactoryStop.vue';
 import WarningsPopover from '../components/shell/WarningsPopover.vue';
 import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
@@ -43,6 +44,8 @@ const head = computed(() => {
     >
       <div class="head">
         <StatusDot :tone="head.tone" /><span :class="['head-t', head.tone]">{{ head.text }}</span>
+        <span class="grow" />
+        <FactoryStop />
       </div>
       <div
         v-if="head.sub"
@@ -140,6 +143,7 @@ const head = computed(() => {
 <style scoped>
 .state{padding:1rem;display:flex;flex-direction:column;gap:.75rem}
 .head{display:flex;align-items:center;gap:.6rem}
+.grow{flex:1}
 .head-t{font-size:1.375rem;font-weight:600;color:var(--text)}
 .head-t.fail{color:var(--fail)}.head-t.idle{color:var(--text-2)}
 .head-sub{font-size:var(--t-sm);margin-top:-.4rem}

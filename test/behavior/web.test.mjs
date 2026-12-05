@@ -431,3 +431,84 @@ test('without webPort an old cockpit page build is no warning', async () => {
     f.signal('SIGINT'); await f.exited;
   } finally { delete process.env.FACTORY_WEB_DIR; w.close(); }
 });
+
+const aliveProcess = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+test('POST /api/factory/stop once lets the running session finish, starts no other run, and the factory exits, as Ctrl-C does', async () => {
+  const w = await world({ settings: { webPort: 0, maxParallel: 1 } });
+  try {
+    const a = w.issue({ labels: ['agent:implement'] }), b = w.issue({ labels: ['agent:implement'] });
+    for (const n of [a, b]) w.script(n, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), delayMs: 3000 }, clean]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(() => w.claudeCalls().some((c) => c.session === 'implement'), 20000, 'an implement session');
+    const { send } = await enter(f);
+    const res = await send('POST', '/api/factory/stop', {});
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { step: 'finish' });
+    assert.equal(await f.exited, 0, f.output());
+    const first = w.claudeCalls()[0].issue;
+    assert.ok(w.item(first).labels.includes('agent:done'), JSON.stringify(w.item(first).labels));
+    assert.deepEqual([...new Set(w.claudeCalls().map((c) => c.issue))], [first], 'no other run started');
+    assert.match(f.output(), /cockpit: stop the factory/);
+    assert.match(f.output(), /finishing 1 running/);
+    assert.match(f.output(), /stopped/);
+  } finally { w.close(); }
+});
+
+test('POST /api/factory/stop twice kills the running session and the factory exits, as a second Ctrl-C does', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { session: 'implement', placeholders: true, hang: true, output: ok('x') }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(() => w.claudeCalls().some((c) => c.session === 'implement'), 20000, 'the implement session');
+    const { send } = await enter(f);
+    assert.deepEqual(await (await send('POST', '/api/factory/stop', {})).json(), { step: 'finish' });
+    const second = await send('POST', '/api/factory/stop', {});
+    assert.equal(second.status, 200);
+    assert.deepEqual(await second.json(), { step: 'kill' });
+    assert.equal(await f.exited, 130, f.output());
+    const hung = w.claudeCalls().find((c) => c.session === 'implement');
+    await w.until(() => !aliveProcess(hung.pid), 5000, 'the agent to die');
+    assert.ok(w.item(n).labels.includes('agent:in-progress'), 'kept for the next start');
+    assert.match(f.output(), /killing running agents/);
+  } finally { w.close(); }
+});
+
+test('after one Ctrl-C, POST /api/factory/stop is the second step: it kills at once', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { session: 'implement', placeholders: true, hang: true, output: ok('x') }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(() => w.claudeCalls().some((c) => c.session === 'implement'), 20000, 'the implement session');
+    const { send } = await enter(f);
+    f.signal('SIGINT');
+    await w.until(() => f.output().includes('Ctrl-C again'), 5000, 'the first Ctrl-C');
+    assert.deepEqual(await (await send('POST', '/api/factory/stop', {})).json(), { step: 'kill' });
+    assert.equal(await f.exited, 130, f.output());
+  } finally { w.close(); }
+});
+
+test('POST /api/factory/stop with another Origin is refused and the factory keeps running', async () => {
+  const w = await world({ settings: { webPort: 0, pollSec: 0.2 } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const { link, cookie, send } = await enter(f);
+    const res = await fetch(new URL('/api/factory/stop', link), {
+      method: 'POST', body: '{}', headers: { cookie, origin: 'http://evil.example', 'content-type': 'application/json' },
+    });
+    assert.equal(res.status, 403, await res.clone().text());
+    const seen = polls(f);
+    await w.until(() => polls(f) >= seen + 2, 20000, 'more polls');
+    assert.doesNotMatch(f.output(), /cockpit: stop the factory|finishing|stopping/);
+    const ok = await send('POST', '/api/factory/stop', {});
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.deepEqual(await ok.json(), { step: 'finish' });
+    assert.equal(await f.exited, 0, f.output());
+  } finally { w.close(); }
+});

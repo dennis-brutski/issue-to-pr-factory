@@ -51,6 +51,28 @@ test('CockpitRoutes types each route by its answer: a wrong shape fails the type
   assert.equal(typeof wrong, 'function');
 });
 
+test('stop the factory logs it, then takes the step the factory gives: finish first, then kill', async () => {
+  /** @type {string[]} */
+  const lines = [];
+  const steps = ['finish', 'kill'];
+  const stopFactory = () => { lines.push('(stop)'); return steps.shift(); };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, stopFactory }));
+  const stop = routes['POST /api/factory/stop'];
+  const req = { params: {}, body: {}, query: new URLSearchParams() };
+  assert.deepEqual(await stop(req), { status: 200, body: { step: 'finish' } });
+  assert.deepEqual(await stop(req), { status: 200, body: { step: 'kill' } });
+  assert.deepEqual(lines, ['cockpit: stop the factory', '(stop)', 'cockpit: stop the factory', '(stop)']);
+});
+
+test('stop the factory without a stopFactory is not found and logs nothing', async () => {
+  /** @type {string[]} */
+  const lines = [];
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board: {}, log: (m) => lines.push(m), ws: {} }));
+  const req = { params: {}, body: {}, query: new URLSearchParams() };
+  assert.deepEqual(await routes['POST /api/factory/stop'](req), { status: 404, body: { error: 'not found' } });
+  assert.deepEqual(lines, []);
+});
+
 /** The inbox route with fake `gh` lists, a clock the test moves, and how often each list was read. */
 function inboxSetup({ fail = null } = {}) {
   const calls = { candidates: 0, open: 0 };

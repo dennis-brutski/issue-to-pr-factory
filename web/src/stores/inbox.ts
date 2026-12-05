@@ -28,13 +28,17 @@ export const useInboxStore = defineStore('inbox', () => {
   const { toast } = useToasts();
   let lastAt = -Infinity;
   let later: ReturnType<typeof setTimeout> | undefined;
+  /** The number of the last read started: only its answer counts. */
+  let last = 0;
 
-  /** Reads the inbox now. A failure keeps the last inbox and sets `error`. */
+  /** Reads the inbox now. A failure keeps the last inbox and sets `error`. Only the last started read's answer counts. */
   async function load() {
     clearTimeout(later);
     later = undefined;
     lastAt = Date.now();
+    const n = ++last;
     const r = await readInbox();
+    if (n !== last) return; // a later read answers instead
     if (r.ok) {
       inbox.value = r.inbox;
       error.value = null;
