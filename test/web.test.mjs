@@ -10,7 +10,8 @@ import { startWeb } from '../lib/web.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const token = 'b'.repeat(64);
-const cookie = `cockpit=${token}`;
+/** The cookie the cockpit at `url` sets: its name holds the port. */
+const cookieFor = (url) => `cockpit-${new URL(url).port}=${token}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @returns {import('../lib/cockpit-types.mjs').CockpitState} */
@@ -67,7 +68,7 @@ function events(res) {
 function raw(url, path) {
   const { port } = new URL(url);
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, headers: { cookie } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: { cookie: cookieFor(url) } }, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
       res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], body }));
@@ -89,8 +90,8 @@ test('the link redirects and sets the cookie; the cookie then opens the page', a
   const res = await fetch(web.link, { redirect: 'manual' });
   assert.equal(res.status, 302);
   assert.equal(res.headers.get('location'), '/');
-  assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`cockpit=${token}`));
-  const page = await fetch(`${web.url}/`, { headers: { cookie } });
+  assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`^${cookieFor(web.url)};`));
+  const page = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type') ?? '', /text\/html/);
 });
@@ -106,7 +107,7 @@ test('the page without the cookie is 401 JSON', async (t) => {
 
 test('a built index.html is served', async (t) => {
   const { web } = await serve(t, { index: '<p>built</p>' });
-  const res = await fetch(`${web.url}/`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(await res.text(), '<p>built</p>');
 });
 
@@ -114,7 +115,7 @@ test('other built files are served with their type', async (t) => {
   const { web, dist } = await serve(t, { index: '<p>built</p>' });
   mkdirSync(join(dist, 'assets'));
   writeFileSync(join(dist, 'assets', 'app.js'), 'console.log(1)');
-  const res = await fetch(`${web.url}/assets/app.js`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/assets/app.js`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type') ?? '', /javascript/);
   assert.equal(await res.text(), 'console.log(1)');
@@ -122,7 +123,7 @@ test('other built files are served with their type', async (t) => {
 
 test('without a build the bare page is served', async (t) => {
   const { web } = await serve(t);
-  const res = await fetch(`${web.url}/`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /EventSource\('\/api\/events'\)/);
@@ -133,7 +134,7 @@ test('a built file under assets/ is kept for good', async (t) => {
   const { web, dist } = await serve(t, { index: '<p>built</p>' });
   mkdirSync(join(dist, 'assets'));
   writeFileSync(join(dist, 'assets', 'app-1a2b.js'), 'console.log(1)');
-  const res = await fetch(`${web.url}/assets/app-1a2b.js`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/assets/app-1a2b.js`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 });
@@ -142,7 +143,7 @@ test('index.html and other built files outside assets/ are checked again on ever
   const { web, dist } = await serve(t, { index: '<p>built</p>' });
   writeFileSync(join(dist, 'icon.svg'), '<svg/>');
   for (const path of ['/', '/index.html', '/icon.svg']) {
-    const res = await fetch(`${web.url}${path}`, { headers: { cookie } });
+    const res = await fetch(`${web.url}${path}`, { headers: { cookie: cookieFor(web.url) } });
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get('cache-control'), 'no-cache', path);
   }
@@ -150,7 +151,7 @@ test('index.html and other built files outside assets/ are checked again on ever
 
 test('the bare page is checked again on every load', async (t) => {
   const { web } = await serve(t);
-  const res = await fetch(`${web.url}/`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'no-cache');
 });
@@ -165,7 +166,7 @@ test('icons, fonts and the manifest are served with their type', async (t) => {
   };
   for (const [name, type] of Object.entries(files)) {
     writeFileSync(join(dist, name), 'x');
-    const res = await fetch(`${web.url}/${name}`, { headers: { cookie } });
+    const res = await fetch(`${web.url}/${name}`, { headers: { cookie: cookieFor(web.url) } });
     assert.equal(res.status, 200, name);
     assert.equal(res.headers.get('content-type'), type, name);
   }
@@ -174,7 +175,7 @@ test('icons, fonts and the manifest are served with their type', async (t) => {
 test('anything else is 404 JSON', async (t) => {
   const { web } = await serve(t);
   for (const path of ['/nope.js', '/api/nope', '/assets']) {
-    const res = await fetch(`${web.url}${path}`, { headers: { cookie } });
+    const res = await fetch(`${web.url}${path}`, { headers: { cookie: cookieFor(web.url) } });
     assert.equal(res.status, 404, path);
     assert.match(res.headers.get('content-type') ?? '', /application\/json/);
     assert.deepEqual(await res.json(), { error: 'not found' });
@@ -183,7 +184,7 @@ test('anything else is 404 JSON', async (t) => {
 
 test('the stream sends the state on connect and one event for a burst of changes', async (t) => {
   const { web, set, state } = await serve(t);
-  const res = await fetch(`${web.url}/api/events`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
   const stream = events(res);
@@ -197,7 +198,7 @@ test('the stream sends the state on connect and one event for a burst of changes
 
 test('the last change is always sent, even inside the wait', async (t) => {
   const { web, set, state } = await serve(t);
-  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } }));
   t.after(() => stream.cancel());
   await stream.next();
   web.changed();
@@ -210,14 +211,14 @@ test('the last change is always sent, even inside the wait', async (t) => {
 test('a stream closed by the browser does not break the server', async (t) => {
   const { web } = await serve(t);
   const abort = new AbortController();
-  const res = await fetch(`${web.url}/api/events`, { headers: { cookie }, signal: abort.signal });
+  const res = await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) }, signal: abort.signal });
   const stream = events(res);
   await stream.next();
   abort.abort();
   await sleep(50);
   web.changed();
   await sleep(400);
-  const page = await fetch(`${web.url}/`, { headers: { cookie } });
+  const page = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(page.status, 200);
 });
 
@@ -248,7 +249,7 @@ test('a port already in use rejects with code EADDRINUSE, so the factory can tak
 test('close ends open streams and frees the port', async (t) => {
   const { web } = await serve(t);
   const port = Number(new URL(web.url).port);
-  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } }));
   await stream.next();
   await web.close();
   assert.equal(await stream.next(1000), null);
@@ -293,8 +294,8 @@ test('over HTTPS the link sets a Secure cookie, and the cookie then opens the pa
   const res = await secure(web.lanLink ?? '');
   assert.equal(res.status, 302);
   assert.equal(res.headers.location, '/');
-  assert.deepEqual(res.headers['set-cookie'], [`cockpit=${token}; HttpOnly; SameSite=Strict; Path=/; Secure`]);
-  const page = await secure(`${web.lanUrl}/`, { headers: { cookie } });
+  assert.deepEqual(res.headers['set-cookie'], [`${cookieFor(web.url)}; HttpOnly; SameSite=Strict; Path=/; Secure`]);
+  const page = await secure(`${web.lanUrl}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(page.status, 200);
   assert.match(page.body, /EventSource/);
 });
@@ -302,14 +303,14 @@ test('over HTTPS the link sets a Secure cookie, and the cookie then opens the pa
 test('a write on the home network listener needs its own https origin', async (t) => {
   const web = await serveLan(t);
   const port = new URL(web.url).port;
-  const write = (origin) => secure(`${web.lanUrl}/api/runs/1/stop`, { method: 'POST', headers: { cookie, origin } });
+  const write = (origin) => secure(`${web.lanUrl}/api/runs/1/stop`, { method: 'POST', headers: { cookie: cookieFor(web.url), origin } });
   assert.equal((await write(`https://${LAN}:${port}`)).status, 404); // past the origin check; no such endpoint yet
   assert.equal((await write(`http://127.0.0.1:${port}`)).status, 403);
 });
 
 test('a sender that is not allowed is cut off before any answer', async (t) => {
   /** A real TLS request: its status, or the socket error that ended it. */
-  const attempt = (/** @type {string} */ url) => secure(url, { headers: { cookie } }).then(
+  const attempt = (/** @type {string} */ url) => secure(url, { headers: { cookie: cookieFor(url) } }).then(
     (res) => ({ status: res.status, error: null }),
     (/** @type {NodeJS.ErrnoException} */ err) => ({ status: null, error: err.code === 'ECONNRESET' ? 'ECONNRESET' : err.message }));
   const allowed = await serveLan(t, { allow: () => true });
@@ -324,7 +325,7 @@ test('the allow check gets the sender address', async (t) => {
   /** @type {string[]} */
   const seen = [];
   const web = await serveLan(t, { allow: (/** @type {string} */ ip) => { seen.push(ip); return true; } });
-  assert.equal((await secure(`${web.lanUrl}/`, { headers: { cookie } })).status, 200);
+  assert.equal((await secure(`${web.lanUrl}/`, { headers: { cookie: cookieFor(web.url) } })).status, 200);
   assert.ok(seen.length > 0 && seen.every((ip) => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1'), seen.join());
 });
 
@@ -333,10 +334,10 @@ test('with the home network on, the plain listener works as before', async (t) =
   assert.match(web.url, /^http:\/\/127\.0\.0\.1:\d+$/);
   const res = await fetch(web.link, { redirect: 'manual' });
   assert.equal(res.status, 302);
-  assert.equal(res.headers.get('set-cookie'), `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/`);
-  const page = await fetch(`${web.url}/`, { headers: { cookie } });
+  assert.equal(res.headers.get('set-cookie'), `${cookieFor(web.url)}; HttpOnly; SameSite=Strict; Path=/`);
+  const page = await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(page.status, 200);
-  const write = await fetch(`${web.url}/api/runs/1/stop`, { method: 'POST', headers: { cookie, origin: `https://${LAN}:${new URL(web.url).port}` } });
+  const write = await fetch(`${web.url}/api/runs/1/stop`, { method: 'POST', headers: { cookie: cookieFor(web.url), origin: `https://${LAN}:${new URL(web.url).port}` } });
   assert.equal(write.status, 403);
 });
 
@@ -350,7 +351,7 @@ test('without lan there is no home network link', async (t) => {
 test('close frees both listeners', async (t) => {
   const web = await serveLan(t);
   const port = Number(new URL(web.url).port);
-  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } }));
   await stream.next();
   await web.close();
   assert.equal(await stream.next(1000), null);
@@ -372,7 +373,7 @@ test('a home network port already in use keeps the plain listener and says why',
   assert.equal(web.lanError, `port ${port} is in use on ${LAN}`);
   assert.equal(web.lanUrl, null);
   assert.equal(web.lanLink, null);
-  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } })).status, 200);
 });
 
 test('a home network certificate that cannot be used keeps the plain listener and says why', async (t) => {
@@ -383,7 +384,7 @@ test('a home network certificate that cannot be used keeps the plain listener an
   assert.notEqual(web.lanError, '');
   assert.equal(web.lanUrl, null);
   assert.equal(web.lanLink, null);
-  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } })).status, 200);
 });
 
 test('a home network address this machine does not have keeps the plain listener and says why', async (t) => {
@@ -391,7 +392,7 @@ test('a home network address this machine does not have keeps the plain listener
   assert.match(web.lanError ?? '', /EADDRNOTAVAIL/);
   assert.equal(web.lanUrl, null);
   assert.equal(web.lanLink, null);
-  assert.equal((await fetch(`${web.url}/`, { headers: { cookie } })).status, 200);
+  assert.equal((await fetch(`${web.url}/`, { headers: { cookie: cookieFor(web.url) } })).status, 200);
 });
 
 /** A server with `routes`, and what its handlers were called with. */
@@ -417,7 +418,7 @@ function recorder(answer = { status: 200, body: { done: true } }) {
 function post(web, path, body, headers = {}) {
   return fetch(`${web.url}${path}`, {
     method: 'POST', body,
-    headers: { cookie, origin: web.url, 'content-type': 'application/json', ...headers },
+    headers: { cookie: cookieFor(web.url), origin: web.url, 'content-type': 'application/json', ...headers },
   });
 }
 
@@ -446,7 +447,7 @@ test('a route answer of another status is sent as it is', async (t) => {
 test('a matching GET reaches its route with an empty body', async (t) => {
   const list = recorder({ status: 200, body: [1] });
   const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
-  const res = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), [1]);
   assert.deepEqual(list.calls[0].body, {});
@@ -455,7 +456,7 @@ test('a matching GET reaches its route with an empty body', async (t) => {
 test('a write without Origin is 403 and never reaches the route', async (t) => {
   const stop = recorder();
   const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': stop.handler });
-  const res = await fetch(`${web.url}/api/runs/12/stop`, { method: 'POST', body: '{}', headers: { cookie, 'content-type': 'application/json' } });
+  const res = await fetch(`${web.url}/api/runs/12/stop`, { method: 'POST', body: '{}', headers: { cookie: cookieFor(web.url), 'content-type': 'application/json' } });
   assert.equal(res.status, 403);
   assert.equal(stop.calls.length, 0);
 });
@@ -517,12 +518,12 @@ test('a route that answers no { status, body } is 500 with a plain message, and 
 
 test('with routes, an unknown /api/ path is still 404 and the stream still works', async (t) => {
   const { web } = await serveRoutes(t, { 'POST /api/runs/:issue/stop': recorder().handler });
-  const res = await fetch(`${web.url}/api/x`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/api/x`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 404);
   assert.deepEqual(await res.json(), { error: 'not found' });
   const write = await post(web, '/api/x', '{}');
   assert.equal(write.status, 404);
-  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie } }));
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } }));
   t.after(() => stream.cancel());
   assert.deepEqual(await stream.next(), { event: 'state', data: fresh() });
 });
@@ -537,7 +538,7 @@ test('a body over 64 KB sent without a length is 400 too', async (t) => {
   });
   const res = await fetch(`${web.url}/api/runs/12/stop`, /** @type {RequestInit} */ ({
     method: 'POST', body, duplex: 'half',
-    headers: { cookie, origin: web.url, 'content-type': 'application/json' },
+    headers: { cookie: cookieFor(web.url), origin: web.url, 'content-type': 'application/json' },
   }));
   assert.equal(res.status, 400);
   assert.equal(stop.calls.length, 0);
@@ -546,7 +547,7 @@ test('a body over 64 KB sent without a length is 400 too', async (t) => {
 test('a GET route answer has an ETag and is checked again on every use', async (t) => {
   const list = recorder({ status: 200, body: [1] });
   const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
-  const res = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const res = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('etag') ?? '', /^"[0-9a-f]+"$/);
   assert.equal(res.headers.get('cache-control'), 'no-cache');
@@ -555,7 +556,7 @@ test('a GET route answer has an ETag and is checked again on every use', async (
 test('a GET with the ETag it was given gets 304 and no body', async (t) => {
   const list = recorder({ status: 200, body: [1] });
   const { web } = await serveRoutes(t, { 'GET /api/list': list.handler });
-  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   const etag = first.headers.get('etag') ?? '';
   const again = await raw304(web.url, '/api/list', etag);
   assert.equal(again.status, 304);
@@ -565,7 +566,7 @@ test('a GET with the ETag it was given gets 304 and no body', async (t) => {
 
 test('a GET whose If-None-Match lists the ETag among others gets 304', async (t) => {
   const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
-  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   const etag = first.headers.get('etag') ?? '';
   const again = await raw304(web.url, '/api/list', `"x", ${etag}`);
   assert.equal(again.status, 304);
@@ -574,7 +575,7 @@ test('a GET whose If-None-Match lists the ETag among others gets 304', async (t)
 
 test('a GET whose If-None-Match holds the weak form of the ETag gets 304', async (t) => {
   const { web } = await serveRoutes(t, { 'GET /api/list': recorder({ status: 200, body: [1] }).handler });
-  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   const etag = first.headers.get('etag') ?? '';
   const again = await raw304(web.url, '/api/list', `W/${etag}`);
   assert.equal(again.status, 304);
@@ -598,7 +599,7 @@ test('a GET whose If-None-Match holds only other ETags gets 200', async (t) => {
 test('a GET whose answer changed gets 200 and a new ETag, even with the old one', async (t) => {
   let body = [1];
   const { web } = await serveRoutes(t, { 'GET /api/list': () => ({ status: 200, body }) });
-  const first = await fetch(`${web.url}/api/list`, { headers: { cookie } });
+  const first = await fetch(`${web.url}/api/list`, { headers: { cookie: cookieFor(web.url) } });
   const etag = first.headers.get('etag') ?? '';
   body = [1, 2];
   const again = await raw304(web.url, '/api/list', etag);
@@ -616,7 +617,7 @@ test('writes and error answers get no ETag', async (t) => {
   const write = await post(web, '/api/runs/12/stop', '{}');
   assert.equal(write.status, 200);
   assert.equal(write.headers.get('etag'), null);
-  const missing = await fetch(`${web.url}/api/missing`, { headers: { cookie } });
+  const missing = await fetch(`${web.url}/api/missing`, { headers: { cookie: cookieFor(web.url) } });
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get('etag'), null);
 });
@@ -625,7 +626,7 @@ test('writes and error answers get no ETag', async (t) => {
 function raw304(url, path, etag) {
   const { port } = new URL(url);
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, headers: { cookie, 'if-none-match': etag } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: { cookie: cookieFor(url), 'if-none-match': etag } }, (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
       res.on('end', () => resolve({ status: res.statusCode, etag: res.headers.etag, body }));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COOKIE, gate, isPrivateAddress, lanAddress, newToken } from '../lib/web-auth.mjs';
+import { cookieName, gate, isPrivateAddress, lanAddress, newToken } from '../lib/web-auth.mjs';
 
 const token = 'a'.repeat(64);
 const self = 'http://127.0.0.1:4100';
@@ -15,11 +15,31 @@ test('a new token is 64 hex characters and differs each time', () => {
   assert.notEqual(a, newToken());
 });
 
-test('the cookie is called cockpit', () => assert.equal(COOKIE, 'cockpit'));
+test('the cookie is called cockpit with the port of the listener', () => {
+  assert.equal(cookieName('http://127.0.0.1:4711'), 'cockpit-4711');
+  assert.equal(cookieName('https://192.168.1.20:4712'), 'cockpit-4712');
+  assert.equal(cookieName('http://127.0.0.1:80'), 'cockpit-80');
+  assert.equal(cookieName('https://192.168.1.20:443'), 'cockpit-443');
+});
+
+test('a cookie set by the factory on 4711 does not let a request into the factory on 4712', () => {
+  const first = gate({ method: 'GET', url: `/?t=${token}` }, { token, self: 'http://127.0.0.1:4711' });
+  const setCookie = 'setCookie' in first ? first.setCookie : '';
+  assert.match(setCookie, /^[^=;]*4711[^=;]*=/);
+  const cookie = setCookie.split(';')[0];
+  assert.equal(gate({ method: 'GET', url: '/api/events', cookie }, { token, self: 'http://127.0.0.1:4712' }).status, 401);
+});
+
+test('a Cookie header holding both factories\' cookies passes the gate of each', () => {
+  const other = 'b'.repeat(64);
+  const cookie = `cockpit-4711=${token}; cockpit-4712=${other}`;
+  assert.deepEqual(gate({ method: 'GET', url: '/api/events', cookie }, { token, self: 'http://127.0.0.1:4711' }), { status: 200 });
+  assert.deepEqual(gate({ method: 'GET', url: '/api/events', cookie }, { token: other, self: 'http://127.0.0.1:4712' }), { status: 200 });
+});
 
 test('the right token in the link sets the cookie and drops it from the address', () => {
   assert.deepEqual(get(`/?t=${token}`), {
-    status: 302, location: '/', setCookie: `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/`,
+    status: 302, location: '/', setCookie: `cockpit-4100=${token}; HttpOnly; SameSite=Strict; Path=/`,
   });
 });
 
@@ -38,27 +58,27 @@ test('no cookie is refused and says to open the link', () => {
 });
 
 test('the right cookie lets a read in, alone or among others', () => {
-  assert.deepEqual(get('/api/events', { cookie: `cockpit=${token}` }), { status: 200 });
-  assert.deepEqual(get('/api/events', { cookie: `a=1; cockpit=${token}; b=2` }), { status: 200 });
+  assert.deepEqual(get('/api/events', { cookie: `cockpit-4100=${token}` }), { status: 200 });
+  assert.deepEqual(get('/api/events', { cookie: `a=1; cockpit-4100=${token}; b=2` }), { status: 200 });
 });
 
 test('a strange cookie is refused and never throws', () => {
-  for (const cookie of ['cockpit=wrong', 'cockpit', 'cockpit=', `xcockpit=${token}`, `cockpit=${token.slice(1)}`]) {
+  for (const cookie of ['cockpit-4100=wrong', 'cockpit-4100', 'cockpit-4100=', `xcockpit-4100=${token}`, `cockpit-4100=${token.slice(1)}`, `cockpit=${token}`]) {
     assert.equal(get('/api/events', { cookie }).status, 401, cookie);
   }
 });
 
 test('a write with the right cookie from the page itself is let in', () =>
-  assert.deepEqual(post({ cookie: `cockpit=${token}`, origin: self }), { status: 200 }));
+  assert.deepEqual(post({ cookie: `cockpit-4100=${token}`, origin: self }), { status: 200 }));
 
 test('a write from no origin or another origin is forbidden', () => {
   for (const origin of [undefined, 'http://localhost:4100', 'http://evil.example']) {
-    const v = post({ cookie: `cockpit=${token}`, origin });
+    const v = post({ cookie: `cockpit-4100=${token}`, origin });
     assert.equal(v.status, 403, String(origin));
     assert.equal(typeof errorOf(v), 'string');
   }
-  assert.equal(gate({ method: 'PATCH', url: '/x', cookie: `cockpit=${token}` }, keys).status, 403);
-  assert.equal(gate({ method: 'DELETE', url: '/x', cookie: `cockpit=${token}` }, keys).status, 403);
+  assert.equal(gate({ method: 'PATCH', url: '/x', cookie: `cockpit-4100=${token}` }, keys).status, 403);
+  assert.equal(gate({ method: 'DELETE', url: '/x', cookie: `cockpit-4100=${token}` }, keys).status, 403);
 });
 
 test('a write with no cookie is refused before its origin is looked at', () =>
@@ -113,7 +133,7 @@ test('an explicit address is used when an interface has it, and is null when non
 
 test('secure adds Secure to the cookie; without it the cookie is as before', () => {
   const secure = gate({ method: 'GET', url: `/?t=${token}` }, { token, self: 'https://192.168.1.20:4100', secure: true });
-  assert.equal('setCookie' in secure && secure.setCookie, `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/; Secure`);
+  assert.equal('setCookie' in secure && secure.setCookie, `cockpit-4100=${token}; HttpOnly; SameSite=Strict; Path=/; Secure`);
   const plain = gate({ method: 'GET', url: `/?t=${token}` }, { token, self, secure: false });
-  assert.equal('setCookie' in plain && plain.setCookie, `cockpit=${token}; HttpOnly; SameSite=Strict; Path=/`);
+  assert.equal('setCookie' in plain && plain.setCookie, `cockpit-4100=${token}; HttpOnly; SameSite=Strict; Path=/`);
 });
