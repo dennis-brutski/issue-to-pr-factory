@@ -70,6 +70,83 @@ test('a stop that was not clear shows the confidence and puts Answer and retry f
   expect(card.find('.ic-a .btn-primary').text()).toBe('Answer and retry');
 });
 
+// A not-clear stop whose confidence passed, blocked by two contradictions, a wrong claim and a checkable score of 1.
+const NOT_CLEAR = '🏭 **Factory stopped (gate).**\n\nThis issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).'
+  + '\n\nContradictions:\n\n- Title says rows, body says columns\n- B\n\nClaims the code does not support:\n\n- C: d\n\nQuestions:\n\n- Which page?\n\nAnswer in a comment, then remove the label.';
+const blocked = (over = {}): Item => stopped({
+  label: 'not clear enough', stage: 'gate', confidence: 85, needs: 70, stop: NOT_CLEAR,
+  blockers: { contradictions: ['Title says rows, body says columns', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 }, ...over,
+});
+
+test('a not-clear stop names what blocked it, the reworks chip stays', async () => {
+  const card = await mountCard(blocked());
+  expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: 2 contradictions · 1 wrong claim · checkable 1/3 ×2');
+});
+
+test('a not-clear stop whose confidence passed says so instead of the bar', async () => {
+  const card = await mountCard(blocked());
+  expect(card.findComponent(ConfidenceBar).exists()).toBe(false);
+  expect(card.find('.passed').text()).toBe('✓ confidence 85 (needs 70)');
+});
+
+test('a not-clear stop with low confidence keeps the bar and names it first', async () => {
+  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: ['clarity', 'size'], questions: 0 } }));
+  expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: confidence 55 · 2 wrong claims · clarity 1/3 · size 1/3 ×2');
+  expect(card.findComponent(ConfidenceBar).props()).toEqual({ confidence: 55, needs: 70 });
+  expect(card.find('.passed').exists()).toBe(false);
+});
+
+test('a not-clear stop blocked by confidence alone says so', async () => {
+  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: [], low: [], questions: 1 } }));
+  expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: confidence 55 ×2');
+  expect(card.findComponent(ConfidenceBar).exists()).toBe(true);
+  expect(card.find('.detail').exists()).toBe(false);
+});
+
+test('a blocked card shows the first contradiction as its detail', async () => {
+  const card = await mountCard(blocked());
+  expect(card.find('.detail').text()).toBe('Title says rows, body says columns');
+});
+
+test('a blocked card without contradictions shows the first wrong claim', async () => {
+  const card = await mountCard(blocked({ blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: [], questions: 1 } }));
+  expect(card.find('.detail').text()).toBe('C: d');
+});
+
+test('a blocked card counts its questions', async () => {
+  expect((await mountCard(blocked())).find('.questions').text()).toBe('1 question');
+  const many = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [], questions: 3 } }));
+  expect(many.find('.questions').text()).toBe('3 questions');
+  const none = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [], questions: 0 } }));
+  expect(none.find('.questions').exists()).toBe(false);
+});
+
+test('a blocked card holds the whole stop text after its heading under Details', async () => {
+  const card = await mountCard(blocked());
+  expect(card.find('details.more .log').text()).toBe(NOT_CLEAR.split('\n\n').slice(1).join('\n\n'));
+});
+
+test('a compact blocked card shows the same, without Details', async () => {
+  const card = await mountCard(blocked(), true);
+  expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: 2 contradictions · 1 wrong claim · checkable 1/3 ×2');
+  expect(card.find('.passed').text()).toBe('✓ confidence 85 (needs 70)');
+  expect(card.find('.detail').text()).toBe('Title says rows, body says columns');
+  expect(card.find('.questions').text()).toBe('1 question');
+  expect(card.find('details.more').exists()).toBe(false);
+});
+
+test('a not-clear stop with nothing to name, or without blockers, looks as before', async () => {
+  for (const blockers of [null, { contradictions: [], wrongClaims: [], low: [], questions: 1 }]) {
+    const stop = '🏭 **Factory stopped (gate).**\n\nThis issue is not clear enough (confidence 85 of 100, needs 70).\n\nQuestions:\n\n- Which page?';
+    const card = await mountCard(blocked({ stop, blockers }));
+    expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('not clear enough ×2');
+    expect(card.findComponent(ConfidenceBar).props()).toEqual({ confidence: 85, needs: 70 });
+    expect(card.find('.passed').exists()).toBe(false);
+    expect(card.find('.detail').text()).toBe('This issue is not clear enough (confidence 85 of 100, needs 70).');
+    expect(card.find('.questions').exists()).toBe(false);
+  }
+});
+
 test('a double click on Retry sends one request, then the inbox loads again', async () => {
   let answer: (r: { ok: true; retried: number }) => void = () => {};
   vi.mocked(retry).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
