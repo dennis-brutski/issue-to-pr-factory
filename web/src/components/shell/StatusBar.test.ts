@@ -158,3 +158,8 @@ test('the bar explains its parts on hover', () => {
 test('a halted factory explains itself on hover', () => {
   expect(mountBar(state({ phase: 'stopped' })).find('.sb-i.strong').attributes('title')).toBe('The factory starts no new runs');
 });
+
+test('the bar offers Stop factory, and Kill all now while the factory stops', () => {
+  expect(mountBar(state()).find('[data-stop-factory]').text()).toBe('Stop factory');
+  expect(mountBar(state({ phase: 'stopping' })).find('[data-kill-all]').text()).toBe('Kill all now');
+});

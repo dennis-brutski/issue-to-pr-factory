@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Start: npm start [-- <target>], or npm run start:local [<target>]    Stop: Ctrl-C (finish running work), Ctrl-C again (kill now).
+// Start: npm start [-- <target>], or npm run start:local [<target>]    Stop: Ctrl-C or the cockpit's Stop factory (finish running work), again (kill now).
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,7 @@ import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
-import { factoryStarted, stopping as stoppingLine, stopped, warning } from './lib/log-lines.mjs';
+import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
 import { cockpitRoutes } from './lib/cockpit-api.mjs';
 import { newToken } from './lib/web-auth.mjs';
@@ -98,15 +98,17 @@ const killNow = (code) => {
   process.exit(code);
 };
 
-process.on('SIGINT', () => {
+// Ctrl-C, SIGTERM and the cockpit's stop button share this: the first lets running work finish, the next kills it.
+const interrupt = () => {
   if (stopping) {
     log('killing running agents');
     killNow(130);
   }
   stopping = true;
-  log(running.size ? `finishing ${running.size} running — Ctrl-C again to kill` : stoppingLine());
+  log(running.size ? finishing(running.size) : stoppingLine());
   wake();
-});
+};
+process.on('SIGINT', interrupt);
 process.on('SIGTERM', () => process.emit('SIGINT'));
 
 try {
@@ -135,7 +137,13 @@ try {
       const home = cfg.webHost ? homeNetwork(cfg.webHost, { interfaces: networkInterfaces(), dir: join(homedir(), '.config', 'issue-to-pr-factory', 'cockpit'), now: Date.now() }) : null;
       if (home?.error) log(warning(`cockpit not on the home network: ${home.error}`));
       const token = newToken();
-      const routes = cockpitRoutes({ cfg, gh, board, log, ws, settings,
+      // The kill waits a moment, so the page gets its answer before the factory exits.
+      const stopFactory = () => {
+        if (!stopping) { interrupt(); return 'finish'; }
+        setTimeout(interrupt, 200);
+        return 'kill';
+      };
+      const routes = cockpitRoutes({ cfg, gh, board, log, ws, settings, stopFactory,
         access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } });
       const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
       // One factory runs per target, so a second one finds the port taken: it takes a free port instead.
