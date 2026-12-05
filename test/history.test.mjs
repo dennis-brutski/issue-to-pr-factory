@@ -1,10 +1,10 @@
 // Past runs from the log folder, with their outcome and the owner's waits from GitHub.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
-import { logPath } from '../lib/sessions.mjs';
+import { logPath, logCache, readLog } from '../lib/sessions.mjs';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
@@ -200,6 +200,72 @@ describe('historyList', () => {
 
   test('no logs folder is no runs', () => {
     assert.deepEqual(historyList(join(tempDir('history-none-'), 'logs')), []);
+  });
+
+  // A kept cache whose reads are counted: each file it read, in order.
+  const counted = () => {
+    const reads = [];
+    const cache = logCache((file) => { reads.push(file); return readLog(file); });
+    return { cache, reads };
+  };
+
+  test('two reads of the same unchanged logs read each log file once, and answer the same', () => {
+    const logs = join(tempDir('history-kept-'), 'logs');
+    const files = [logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000), logPath(join(logs, 'issue-3'), 2, 'implement', H + 2000),
+      join(logs, 'issue-3', 'steps.jsonl'), logPath(join(logs, 'issue-5'), 1, 'explore', H + 10_000)];
+    write(files[0], result(2));
+    write(files[1], result(4));
+    write(files[2], stepLine(H, { stage: 'implement' }));
+    write(files[3], result(3));
+    const { cache, reads } = counted();
+    const first = historyList(logs, cache);
+    const second = historyList(logs, cache);
+    assert.deepEqual(second, first);
+    assert.deepEqual(first, historyList(logs));
+    // issue-5 has no steps.jsonl: that it is not there is kept too.
+    assert.deepEqual([...reads].sort(), [...files, join(logs, 'issue-5', 'steps.jsonl')].sort());
+  });
+
+  test('after a log file is appended to, the next read shows its new run', () => {
+    const logs = join(tempDir('history-append-'), 'logs');
+    const steps = join(logs, 'issue-3', 'steps.jsonl');
+    write(logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000), result(2));
+    write(steps, stepLine(H, { stage: 'implement' }));
+    const { cache } = counted();
+    assert.equal(historyList(logs, cache).length, 1);
+    appendFileSync(steps, stepLine(H + 29_000, { stage: 'review' }));
+    write(logPath(join(logs, 'issue-3'), 1, 'rework', H + 30_000), result(1));
+    assert.deepEqual(historyList(logs, cache).map((r) => [r.index, r.stage, r.sessionCount]), [[2, 'review', 1], [1, 'implement', 1]]);
+  });
+
+  test('a steps.jsonl that was not there is read once it is', () => {
+    const logs = join(tempDir('history-steps-'), 'logs');
+    write(logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000), result(2));
+    const { cache } = counted();
+    assert.deepEqual(historyList(logs, cache).map((r) => r.stepCount), [0]);
+    write(join(logs, 'issue-3', 'steps.jsonl'), stepLine(H, { stage: 'implement' }));
+    assert.deepEqual(historyList(logs, cache).map((r) => [r.stage, r.stepCount]), [['implement', 1]]);
+  });
+
+  test('a session log that is written again with more in it is read again', () => {
+    const logs = join(tempDir('history-grow-'), 'logs');
+    const file = logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000);
+    write(file, result(2));
+    const { cache } = counted();
+    assert.equal(historyList(logs, cache)[0].usage.turns, 2);
+    write(file, result(12));
+    assert.equal(historyList(logs, cache)[0].usage.turns, 12);
+  });
+
+  test('after a log file is deleted, the next read no longer shows its runs', () => {
+    const logs = join(tempDir('history-gone-'), 'logs');
+    write(logPath(join(logs, 'issue-3'), 1, 'gate', H + 1000), result(2));
+    const gone = logPath(join(logs, 'issue-5'), 1, 'explore', H + 10_000);
+    write(gone, result(3));
+    const { cache } = counted();
+    assert.deepEqual(historyList(logs, cache).map((r) => r.issue), [5, 3]);
+    rmSync(gone);
+    assert.deepEqual(historyList(logs, cache).map((r) => r.issue), [3]);
   });
 });
 
