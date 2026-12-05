@@ -89,6 +89,15 @@ describe('issueLog', () => {
     assert.deepEqual(issueLog(dir).sessions.map((s) => s.confidence), [null, null, null]);
   });
 
+  test('a session that stopped at the usage limit is limited; one whose last limit event lets it go on is not', () => {
+    const dir = join(tempDir('issue-log-limit-'), 'issue-10');
+    const limit = (status) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status, rateLimitType: 'five_hour', resetsAt: 1_800_000_000 } });
+    write(logPath(dir, 1, 'explore', 1000), `${limit('rejected')}\n${result({ is_error: true, result: "You've hit your 5-hour limit" })}\n--- stderr ---\n\n`);
+    write(logPath(dir, 1, 'explore', 2000), `${limit('allowed')}\n${result()}\n--- stderr ---\n\n`);
+    write(logPath(dir, 1, 'gate', 3000), 'crashed');
+    assert.deepEqual(issueLog(dir).sessions.map((s) => s.limited), [true, false, false]);
+  });
+
   test('a folder without steps.jsonl has no steps; no folder has no log', () => {
     const dir = join(tempDir('issue-log-nosteps-'), 'issue-9');
     write(logPath(dir, 1, 'explore', 1000), result());
