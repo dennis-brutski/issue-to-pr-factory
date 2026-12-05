@@ -3,6 +3,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { access as readAccess } from '../../api';
 import { useNow } from '../../composables/useNow';
+import { useToasts } from '../../composables/useToasts';
 import { clock } from '../../model/format';
 import { fingerprintGroups } from '../../model/settings';
 import type { Access } from '../../types';
@@ -22,10 +23,18 @@ const links = computed(() => [
 ].filter((l): l is { label: string; url: string } => l.url !== null));
 const groups = computed(() => fingerprintGroups(addresses.value?.fingerprint ?? ''));
 
+const { toast } = useToasts();
 const copied = ref<string | null>(null);
+// "Copied" shows only once the write worked: a page without a clipboard, or a refused write, gets a toast instead.
 async function copy(url: string) {
-  await navigator.clipboard?.writeText(url);
-  copied.value = url;
+  try {
+    if (!navigator.clipboard) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(url);
+    copied.value = url;
+  } catch {
+    copied.value = null;
+    toast({ text: 'Copying failed. Select the link and copy it by hand.', icon: 'warn', tone: 'fail' });
+  }
 }
 
 // The QR code shows for 60 s at most, and hides as soon as the window loses focus or the page is hidden.
