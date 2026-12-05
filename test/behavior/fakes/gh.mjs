@@ -149,6 +149,10 @@ try {
     // GitHub's issues API gives pull requests too; the jq leaves them out.
     const i = item(m[1]);
     out = i.kind === 'issue' ? JSON.stringify(i.title) : '';
+  } else if (pos[0] === 'api' && !opt.method && opt.jq === '.full_name' && apiPath(/^repos\/([^/]+\/[^/]+)$/)) {
+    // The repo's full name; `repoMissing: true` in the state is a repo GitHub does not have or the token cannot see.
+    if (s.repoMissing) die('gh: Not Found (HTTP 404)');
+    out = m[1];
   } else if (pos[0] === 'pr' && pos[1] === 'list' && opt.state === 'merged' && !opt.head) {
     // The newest merged pull requests, as `--limit n` asks; newest first, as gh lists them. Review comments (with a path) are not comments here.
     const limit = Number(argv[argv.indexOf('--limit') + 1]);

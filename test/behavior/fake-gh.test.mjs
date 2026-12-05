@@ -544,4 +544,12 @@ describe("one item's history", () => {
     await assert.rejects(gh.listIssueLabelEvents(cfg, 9), /404/);
     await assert.rejects(gh.issueTitle(cfg, 9), /404/);
   });
+
+  test("repoName returns the repo's full name with one read, and fails with 404 when GitHub has no such repo", async () => {
+    assert.equal(await gh.repoName(cfg), 'dennis-brutski/demo');
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.deepEqual(s.calls, [['api', 'repos/dennis-brutski/demo', '--jq', '.full_name']]);
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify({ ...s, repoMissing: true }));
+    await assert.rejects(gh.repoName(cfg), (e) => gh.notFound(e));
+  });
 });
