@@ -18,7 +18,8 @@ Everything that waits for you, newest first, with filters at the top:
 
 - **Stopped** runs say why they stopped. Retry them, or answer the factory's questions and retry.
 - **Setup** approvals show the protected files a branch changed. Approve once you have read every file.
-- **Ready** issues have no factory label and nothing holding them back. Approve them for implement or explore.
+- **Ready** issues have no factory label and nothing holding them back. Approve them for implement or explore, or put them in the backlog with **Backlog**.
+- **Backlog** issues have the `backlog` label: they stay open on GitHub but are not ready, so they are not under **All**. **Back to ready** takes the label off. On a phone, where the inbox has no filters, a **Backlog** toggle shows them.
 
 ![Inbox: a run stopped on a failed check, a run stopped on unclear questions, a setup approval with its diff, and an issue ready to approve](img/cockpit-inbox.png)
 
