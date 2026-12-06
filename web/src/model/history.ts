@@ -182,12 +182,12 @@ const item = (v: unknown): string => (v && typeof v === 'object' && !Array.isArr
 
 /**
  * What a session decided, from its structured output: each key in words, a list as a markdown list, an empty one as
- * `none`. The confidence is left out: the timeline row shows it.
+ * `none`. The confidence is left out: the timeline row shows it; so is the explore write-up: the outcome's Details shows it.
  * @param output the session's structured output; null when it has none
  * @returns one entry per key, in the output's order; `text` is markdown
  */
 export function decisionsOf(output: Record<string, unknown> | null): { key: string; text: string }[] {
-  return Object.entries(output ?? {}).filter(([k]) => k !== 'confidence').map(([k, v]) => ({
+  return Object.entries(output ?? {}).filter(([k]) => k !== 'confidence' && k !== 'writeup').map(([k, v]) => ({
     key: k.replace(/_/g, ' '),
     text: Array.isArray(v) ? (v.length ? v.map((x) => `- ${item(x)}`).join('\n') : 'none') : inline(v),
   }));

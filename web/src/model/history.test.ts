@@ -197,6 +197,7 @@ test("a session's decisions: each key of its output in words, the confidence lef
     { key: 'questions', text: '- question: Which page? · options: Home, List · recommended: none' },
   ]);
   expect(decisionsOf(null)).toEqual([]);
+  expect(decisionsOf({ writeup: '# Findings', easy_to_undo: true })).toEqual([{ key: 'easy to undo', text: 'yes' }]);
 });
 
 test("an agent row carries its session's decisions; other rows have none", () => {
