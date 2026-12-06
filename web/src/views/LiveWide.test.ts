@@ -212,24 +212,13 @@ test('a failed stats read is tried again on the next tick', async () => {
   wide.unmount();
 });
 
-test('Next up lists the queued issues before Waits for you, linking to GitHub', async () => {
+test('the queue shows in the rail only, so Live has no Next up and starts its side with Waits for you', async () => {
   const wide = mountWide([]);
   useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423, { waitsFor: ['#420'] })], ready: [makeReady(5)] });
   await wide.vm.$nextTick();
-  const labels = wide.findAll('section[aria-label]').map((s) => s.attributes('aria-label'));
-  expect(labels.indexOf('Next up')).toBeLessThan(labels.indexOf('Waits for you'));
-  const next = wide.find('[aria-label="Next up"]');
-  expect(next.find('.sec-h').text()).toBe('Next up2');
-  expect(next.findAll('a').map((a) => a.attributes('href'))).toEqual([
-    'https://github.com/acme/score-pad/issues/420', 'https://github.com/acme/score-pad/issues/423']);
-  expect(next.text()).toContain('waits for #420');
-});
-
-test('Next up is left out while nothing is queued', async () => {
-  const wide = mountWide([]);
-  useInboxStore().inbox = makeInbox();
-  await wide.vm.$nextTick();
   expect(wide.find('[aria-label="Next up"]').exists()).toBe(false);
+  expect(wide.find('.side section').attributes('aria-label')).toBe('Waits for you');
+  expect(wide.text()).not.toContain('waits for #420');
 });
 
 test('nothing running with a queue says how many wait for the next poll', async () => {
