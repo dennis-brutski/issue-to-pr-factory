@@ -93,6 +93,13 @@ test('an empty Backlog filter says so', async () => {
   expect(page.find('.empty').text()).toContain('No issue is in the backlog.');
 });
 
+test('an empty Backlog filter says so when nothing else waits either', async () => {
+  const page = await mountPage(makeInbox());
+  await page.findAll('.filters button')[4].trigger('click');
+  expect(page.find('.empty').text()).toContain('No issue is in the backlog.');
+  expect(page.find('.empty').text()).not.toContain('Nothing waits for you.');
+});
+
 test('an empty inbox says nothing waits', async () => {
   const page = await mountPage(makeInbox());
   expect(page.findAllComponents(InboxCard)).toHaveLength(0);

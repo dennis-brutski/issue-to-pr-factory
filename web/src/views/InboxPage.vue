@@ -30,6 +30,8 @@ const NONE: Record<Filter, string> = {
 // On a phone the page has no filters, only a Backlog toggle: it shows all, or the backlog.
 const kept = computed(() => (layout.value !== 'phone' ? items.value : filter.value === 'backlog' ? store.backlog : store.items));
 const onBacklog = computed(() => filter.value === 'backlog');
+// Nothing waits: All says so, and so does any other filter while the backlog is empty too. Backlog says it is empty.
+const nothing = computed(() => !store.count && (filter.value === 'all' || (!store.backlog.length && filter.value !== 'backlog')));
 
 onMounted(() => void store.load());
 </script>
@@ -94,7 +96,7 @@ onMounted(() => void store.load());
       :entry="entry"
     />
   </div>
-  <InboxEmpty v-else-if="!store.count" />
+  <InboxEmpty v-else-if="nothing" />
   <BaseCard
     v-else
     class="empty"
