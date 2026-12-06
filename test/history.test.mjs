@@ -174,6 +174,18 @@ describe('waitsOf', () => {
     assert.deepEqual(waitsOf([e(7, 'unlabeled', 0), e(8, 'labeled', 1), e(7, 'labeled', 5)], 7), [{ from: at(5), to: null }]);
     assert.deepEqual(waitsOf([], 7), []);
   });
+
+  test('closing the item ends its wait, though the label stays on; reopening it with the label on waits again', () => {
+    assert.deepEqual(waitsOf([e(7, 'labeled', 1), e(7, 'closed', 20)], 7), [{ from: at(1), to: at(20) }]);
+    const events = [e(7, 'labeled', 1), e(7, 'closed', 20), e(7, 'reopened', 40), e(7, 'unlabeled', 50)];
+    assert.deepEqual(waitsOf(events, 7), [{ from: at(1), to: at(20) }, { from: at(40), to: at(50) }]);
+  });
+
+  test('a label added while the item is closed starts no wait until it is reopened', () => {
+    assert.deepEqual(waitsOf([e(7, 'closed', 1), e(7, 'labeled', 5)], 7), []);
+    assert.deepEqual(waitsOf([e(7, 'closed', 1), e(7, 'labeled', 5), e(7, 'reopened', 9)], 7), [{ from: at(9), to: null }]);
+    assert.deepEqual(waitsOf([e(7, 'labeled', 1), e(7, 'closed', 5), e(7, 'unlabeled', 6), e(7, 'reopened', 9)], 7), [{ from: at(1), to: at(5) }]);
+  });
 });
 
 describe('historyList', () => {

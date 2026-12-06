@@ -131,6 +131,8 @@ try {
     out = s.items.flatMap((i) => [
       ...i.labelEvents.filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'labeled', at: e.at })),
       ...(i.labelRemovals ?? []).filter((e) => e.label === label).map((e) => ({ issue: i.number, event: 'unlabeled', at: e.at })),
+      // Each close and reopen from stateEvents, whatever the label.
+      ...(i.stateEvents ?? []).map((e) => ({ issue: i.number, event: e.event, at: e.at })),
     ]).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => JSON.stringify(e)).join('\n');
   } else if (pos[0] === 'api' && !opt.method && opt.paginate && opt.jq === COMMENTS_JQ && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments\?per_page=100$/)) {
     // One item's comments; review comments (with a path) live elsewhere on GitHub.
