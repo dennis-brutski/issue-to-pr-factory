@@ -57,8 +57,13 @@ test('after Ctrl-C in the terminal the page offers Kill all now, and its click i
 });
 
 test('once the connection is gone after a stop, the page shows the factory stopped', async () => {
-  const part = mountStop(state({ phase: 'stopping' }));
+  // Stop is clicked and the stream is lost before a stopping state arrives: the store is not halted, so it stays offline.
+  stop.mockResolvedValue({ ok: true, step: 'finish' });
+  const part = mountStop();
+  await part.find('[data-stop-factory]').trigger('click');
+  await flushPromises();
   useCockpitStore().lost();
+  expect(useCockpitStore().connection).toBe('offline');
   await flushPromises();
   expect(part.find('[data-kill-all]').exists()).toBe(false);
   expect(part.text()).toBe('factory stopped');

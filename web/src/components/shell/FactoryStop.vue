@@ -14,7 +14,7 @@ const error = ref('');
 const stopping = computed(() => sent.value !== null || store.halted);
 /** What to show: the stop button, the kill button while it stops, killing, or stopped once the factory is gone. */
 const view = computed(() => {
-  if (store.state?.phase === 'stopped' || store.connection === 'ended' || (stopping.value && store.connection === 'offline')) return 'stopped';
+  if (store.state?.phase === 'stopped' || (stopping.value && store.connection === 'offline')) return 'stopped';
   if (sent.value === 'kill') return 'killing';
   return stopping.value ? 'stopping' : 'running';
 });
