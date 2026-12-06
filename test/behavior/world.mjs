@@ -85,7 +85,7 @@ const homeEnv = (home, env) => {
 
 // The factory makes its labels on GitHub at every start when they are missing; a world has them
 // already, so a start does not run one fake gh per label. labels: false starts without them.
-const LABELS = [...Object.values(config.triggers), ...Object.values(config.states)];
+const LABELS = [...Object.values(config.triggers), ...Object.values(config.states), 'backlog'];
 
 // home: the factory's home folder (HOME), for held-out tests, which must lie in it; the git identity then comes from the environment.
 /** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string }} [opts] */

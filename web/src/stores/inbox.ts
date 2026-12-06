@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { inbox as readInbox, type Result } from '../api';
 import { useToasts } from '../composables/useToasts';
-import { itemsOf } from '../model/inbox';
+import { backlogOf, itemsOf } from '../model/inbox';
 import type { Inbox } from '../types';
 
 /** The least time between two loads that follow the live state, in milliseconds. */
@@ -20,6 +20,8 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The items whose answer form is open, so a compact card on Live can open it on the inbox page. */
   const answering = ref<number[]>([]);
   const items = computed(() => itemsOf(inbox.value));
+  /** The issues kept for later: not in `items` or `count`, since they do not wait for the owner. */
+  const backlog = computed(() => backlogOf(inbox.value));
   const count = computed(() => items.value.length);
   /** The inbox could not be read and none was read before, so nobody knows what waits. */
   const unread = computed(() => error.value !== null && inbox.value === null);
@@ -71,5 +73,5 @@ export const useInboxStore = defineStore('inbox', () => {
     return r.ok;
   }
 
-  return { inbox, error, unread, loading, busy, answering, items, count, load, refresh, act };
+  return { inbox, error, unread, loading, busy, answering, items, backlog, count, load, refresh, act };
 });

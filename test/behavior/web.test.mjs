@@ -321,6 +321,34 @@ test('POST /api/issues/<n>/approve with stage implement adds agent:implement, an
   } finally { w.close(); }
 });
 
+test('POST /api/issues/<n>/backlog puts a ready issue in the backlog on GitHub, out of the inbox\'s ready, and takes it back', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue();
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const { link, cookie, send } = await enter(f);
+    const res = await send('POST', `/api/issues/${n}/backlog`, { backlog: true });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { number: n, backlog: true });
+    assert.ok(w.item(n).labels.includes('backlog'), 'the backlog label is on the issue');
+    const inbox = await (await fetch(new URL('/api/inbox', link), { headers: { cookie } })).json();
+    assert.deepEqual(inbox.ready.map((r) => r.number), []);
+    assert.deepEqual(inbox.backlog.map((r) => r.number), [n]);
+    assert.match(f.output(), new RegExp(`#${n}\\s+│ cockpit: put in the backlog`));
+    const again = await send('POST', `/api/issues/${n}/backlog`, { backlog: true });
+    assert.equal(again.status, 409);
+    assert.deepEqual(await again.json(), { error: `#${n} in the backlog` });
+    const back = await send('POST', `/api/issues/${n}/backlog`, { backlog: false });
+    assert.equal(back.status, 200, await back.clone().text());
+    assert.deepEqual(await back.json(), { number: n, backlog: false });
+    assert.ok(!w.item(n).labels.includes('backlog'), 'the backlog label is gone');
+    const bad = await send('POST', `/api/issues/${n}/backlog`, { backlog: 'yes' });
+    assert.equal(bad.status, 400);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
 test('GET /api/stats?days=7 counts a finished run\'s pull request and its cost from the run log', async () => {
   const w = await world({ settings: { webPort: 0 } });
   try {

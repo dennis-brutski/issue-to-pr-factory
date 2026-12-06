@@ -22,14 +22,14 @@ test('the start line names the factory version', async () => {
   } finally { w.close(); }
 });
 
-test('startup creates missing labels and warns about drift', async () => {
+test('startup creates missing labels, the backlog label too, and warns about drift', async () => {
   const w = await world({ labels: false, settings: { testDirs: ['test/', 'spec/'] } });
   try {
     const f = w.start();
     await w.until(() => polls(f) >= 1, 10000, 'a poll');
     assert.match(f.output(), /warning: `spec\/` is in targets\/demo\.mjs but not on master/);
     assert.doesNotMatch(f.output(), /warning: `test\/`/);
-    const all = [...Object.values(config.triggers), ...Object.values(config.states)];
+    const all = [...Object.values(config.triggers), ...Object.values(config.states), 'backlog'];
     assert.deepEqual([...w.state().repoLabels].sort(), all.sort());
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }

@@ -129,6 +129,16 @@ export function approveIssue(n: number, stage: 'implement' | 'explore'): Promise
 }
 
 /**
+ * Puts a ready issue in the backlog, or takes it back to ready: the factory adds or removes the backlog label. Never throws.
+ * @param n the issue
+ * @param backlog true to put it in the backlog, false to take it out
+ * @returns ok, or the server's error (a 409 when the issue is not ready, or not in the backlog)
+ */
+export function backlogIssue(n: number, backlog: boolean): Promise<Result<{ number: number; backlog: boolean }>> {
+  return result(call('POST /api/issues/:n/backlog', { n }, { backlog }), (a) => a);
+}
+
+/**
  * The protected files' diff of a stop before setup. Never throws.
  * @param n the item
  * @returns the full commit sha, the files the stop lists and the diff text, or the server's error

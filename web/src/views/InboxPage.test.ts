@@ -9,7 +9,7 @@ import { createAppRouter } from '../router';
 import type { Inbox } from '../types';
 import InboxPage from './InboxPage.vue';
 
-vi.mock('../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn() }));
+vi.mock('../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn(), backlogIssue: vi.fn() }));
 
 // A matchMedia for a window this many pixels wide.
 function width(px: number) {
@@ -63,8 +63,8 @@ test('the page loads the inbox and shows every item, newest first', async () => 
 test('the filters show their counts, and each keeps only its kind', async () => {
   const page = await mountPage();
   const filters = () => page.findAll('.filters button');
-  expect(filters().map((b) => b.text().replace(/\s+/g, ' '))).toEqual(['All 4', 'Stopped 2', 'Setup 1', 'Ready 1']);
-  expect(filters().map((b) => b.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+  expect(filters().map((b) => b.text().replace(/\s+/g, ' '))).toEqual(['All 4', 'Stopped 2', 'Setup 1', 'Ready 1', 'Backlog 0']);
+  expect(filters().map((b) => b.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false']);
   await filters()[1].trigger('click');
   expect(shown(page)).toEqual([2, 1]);
   expect(filters()[1].attributes('aria-pressed')).toBe('true');
@@ -74,6 +74,30 @@ test('the filters show their counts, and each keeps only its kind', async () => 
   expect(shown(page)).toEqual([5]);
   await filters()[0].trigger('click');
   expect(shown(page)).toEqual([2, 1, 7, 5]);
+});
+
+test('the Backlog filter shows only backlog issues, and All does not show them', async () => {
+  const page = await mountPage(makeInbox({ ...BOX, backlog: [makeReady(8), makeReady(9)] }));
+  const filters = () => page.findAll('.filters button');
+  expect(filters().map((b) => b.text().replace(/\s+/g, ' '))).toEqual(['All 4', 'Stopped 2', 'Setup 1', 'Ready 1', 'Backlog 2']);
+  expect(page.find('.head .dim').text()).toBe('4 wait for you · newest first');
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+  await filters()[4].trigger('click');
+  expect(shown(page)).toEqual([8, 9]);
+  expect(page.findAllComponents(InboxCard).map((c) => c.props('entry').kind)).toEqual(['backlog', 'backlog']);
+});
+
+test('an empty Backlog filter says so', async () => {
+  const page = await mountPage(makeInbox({ ready: [makeReady(5)] }));
+  await page.findAll('.filters button')[4].trigger('click');
+  expect(page.find('.empty').text()).toContain('No issue is in the backlog.');
+});
+
+test('an empty Backlog filter says so when nothing else waits either', async () => {
+  const page = await mountPage(makeInbox());
+  await page.findAll('.filters button')[4].trigger('click');
+  expect(page.find('.empty').text()).toContain('No issue is in the backlog.');
+  expect(page.find('.empty').text()).not.toContain('Nothing waits for you.');
 });
 
 test('an empty inbox says nothing waits', async () => {
@@ -97,6 +121,23 @@ test('on a phone, the page has no filters and one column', async () => {
   const page = await mountPage();
   expect(page.find('.filters').exists()).toBe(false);
   expect(page.find('.icols').classes()).toContain('one');
+});
+
+test('on a phone, a Backlog toggle shows the backlog and goes back to all', async () => {
+  width(390);
+  const page = await mountPage(makeInbox({ ...BOX, backlog: [makeReady(8)] }));
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+  const toggle = page.find('[data-phone-backlog]');
+  expect(toggle.text()).toBe('Backlog 1');
+  expect(toggle.attributes('aria-pressed')).toBe('false');
+  expect(toggle.attributes('title')).toBe('Show only issues kept for later');
+  await toggle.trigger('click');
+  expect(shown(page)).toEqual([8]);
+  expect(page.findAllComponents(InboxCard).map((c) => c.props('entry').kind)).toEqual(['backlog']);
+  expect(page.find('[data-phone-backlog]').attributes('aria-pressed')).toBe('true');
+  expect(page.find('[data-phone-backlog]').attributes('title')).toBe('Show every item');
+  await page.find('[data-phone-backlog]').trigger('click');
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
 });
 
 test('an inbox that cannot be read says why', async () => {
@@ -146,6 +187,7 @@ test('the filters and Show all say what they keep on hover', async () => {
   const page = await mountPage(makeInbox({ ready: [makeReady(5)] }));
   expect(page.findAll('.filters button').map((b) => b.attributes('title'))).toEqual([
     'Show every item', 'Show only stopped runs', 'Show only setups that wait for approval', 'Show only issues ready to approve',
+    'Show only issues kept for later',
   ]);
   await page.findAll('.filters button')[1].trigger('click');
   expect(page.find('.empty [data-all]').attributes('title')).toBe('Show every item');
