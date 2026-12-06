@@ -84,9 +84,9 @@ test("a run's lanes have widths that add up to 100%", () => {
     waits: [{ from: min(2), to: min(12) }],
   });
   const lanes = lanesOf(run, min(40));
-  expect(lanes.map((l) => l.name)).toEqual(['agent', 'you', 'factory']);
+  expect(lanes.map((l) => l.name)).toEqual(['agent', 'factory', 'you']);
   expect(sum(lanes)).toBeCloseTo(100, 6);
-  const you = lanes[1].blocks[0];
+  const you = lanes[2].blocks[0];
   expect([you.left, you.width]).toEqual([(2 / 30) * 100, (10 / 30) * 100]);
 });
 
@@ -99,7 +99,7 @@ test('the lanes run to the end of a wait still open: now', () => {
   const lanes = lanesOf(run, min(40));
   expect(sum(lanes)).toBeCloseTo(100, 6);
   expect(lanes[0].blocks[0].width).toBeCloseTo(25, 6);
-  expect(lanes[1].blocks[0]).toMatchObject({ left: 25, width: 75 });
+  expect(lanes[2].blocks[0]).toMatchObject({ left: 25, width: 75 });
 });
 
 test('a gap between blocks is drawn to scale', () => {

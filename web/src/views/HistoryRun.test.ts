@@ -105,7 +105,7 @@ test('without waits there is no waited tile and no lane for you', async () => {
 test("a run's lanes have widths that add up to 100%", async () => {
   answer(200, issue);
   const { page } = await mountRun('/history/409?run=1');
-  expect(page.findAll('.lane-l').map((l) => l.text())).toEqual(['agent', 'you', 'factory']);
+  expect(page.findAll('.lane-l').map((l) => l.text())).toEqual(['agent', 'factory', 'you']);
   const widths = page.findAll('.lanes .blk').map((b) => Number.parseFloat((b.element as HTMLElement).style.width));
   expect(widths.reduce((a, w) => a + w, 0)).toBeCloseTo(100, 4);
 });
