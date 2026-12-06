@@ -135,6 +135,7 @@ Comments you write on a labelled issue or pull request are instructions for the 
 
 ## More
 - [How a run works](docs/how-a-run-works.md): the run diagram, the gate, auto-merge, the usage limit, the live footer.
+- [The cockpit page](docs/cockpit.md): each screen of the page, with pictures.
 - [When it stops](docs/when-it-stops.md): what each stop comment means and what to do.
 - [Targets](docs/targets.md): every target field, placeholders, startup warnings.
 - [Settings you change](docs/settings.md): the shared defaults and what they do.

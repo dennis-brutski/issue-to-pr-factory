@@ -48,7 +48,7 @@ function width(px: number) {
 }
 
 function receive(over: object = {}) {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [], ...over });
 }
 
 /** `/api/access` answers this, or with this status; without an answer it never answers. Other reads answer 200. */

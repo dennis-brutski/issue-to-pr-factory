@@ -73,7 +73,7 @@ const board = runBoard({ cfg, gh, log: (m) => log(m) });
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stop: board.stop, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
 // The cockpit page's state, fed every log line; the page itself starts after `factory started`, unless webPort is null.
-const view = cockpit({ repo: cfg.repo });
+const view = cockpit({ repo: cfg.repo, pollSec: () => cfg.pollSec }); // read at each check line, like the terminal's
 /** @type {Awaited<ReturnType<typeof startWeb>> | null} */
 let web = null;
 const log = (msg) => { if (view.feed(msg, Date.now())) web?.changed(); const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };

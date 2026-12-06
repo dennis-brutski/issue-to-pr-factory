@@ -14,7 +14,7 @@ import LiveDesk from './LiveDesk.vue';
 let pinia: Pinia;
 
 async function mountDesk(runs: Run[], path = '/live') {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs });
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   const desk = mount(LiveDesk, { global: { plugins: [pinia, router] } });
@@ -160,7 +160,7 @@ test('while connecting, the desk says so in the loading card, not Nothing to do.
   expect(desk.find('[role=status] b').text()).toBe('Connecting to the factory…');
   expect(desk.find('[aria-busy="true"]').find('[role=status]').exists()).toBe(true);
   expect(desk.text()).not.toContain('Nothing to do.');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   await desk.vm.$nextTick();
   expect(desk.find('[role=status]').exists()).toBe(false);
   expect(desk.text()).toContain('Nothing to do.');
@@ -193,7 +193,7 @@ test('an open Stop popup does not move to the next run when the shown run ends',
   const { desk } = await mountDesk([makeRun({ issue: 12, startedAt: NOW - 9000 }), next]);
   await desk.find('.top .btn-stop').trigger('click');
   expect(desk.find('[role=dialog]').text()).toContain('Stop #12?');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [next] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [next] });
   await desk.vm.$nextTick();
   expect(desk.find('.head .tag').text()).toBe('#13');
   expect(desk.find('[role=dialog]').exists()).toBe(false);
