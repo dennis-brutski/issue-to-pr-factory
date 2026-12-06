@@ -81,6 +81,13 @@ describe('issueLog', () => {
     ]);
   });
 
+  test('keeps the result of an auto-merge step', () => {
+    const dir = join(tempDir('issue-log-result-'), 'issue-11');
+    const step = { step: 'auto-merge', start: '2026-11-01T10:00:00.000Z', ms: 5, ok: true, result: 'not auto-merged: not simple (moderate)' };
+    write(join(dir, 'steps.jsonl'), `${JSON.stringify(step)}\n`);
+    assert.deepEqual(issueLog(dir).steps, [step]);
+  });
+
   test('a gate without a confidence, or that did not finish, has none', () => {
     const dir = join(tempDir('issue-log-gate-'), 'issue-8');
     write(logPath(dir, 1, 'gate', 1000), result());

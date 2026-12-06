@@ -178,7 +178,8 @@ const SETUP_DIFF = [
   '',
 ].join('\n');
 
-// Two runs of #207 (a stop that asked a question, then the review that opened #208) and one run of #198, timed back from now.
+// Two runs of #207 (a stop that asked a question, then the review that opened #208) and one run of #198 (handed to
+// auto-merge), timed back from now.
 function historyAt(now: number): HistoryIssue[] {
   const ago = (s: number) => now - s * 1000;
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -219,7 +220,8 @@ function historyAt(now: number): HistoryIssue[] {
         run({
           issue: 198, index: 1, startedAt: ago(90_000), endedAt: ago(88_000), stage: 'implement',
           outcome: { kind: 'pull request', url: pr(199) }, usage: { ...usage, costUsd: 1.1 },
-          steps: [step('setup', ago(90_000), 30_000)], sessions: [session('implement', 1, ago(89_900), 1_500_000)],
+          steps: [step('setup', ago(90_000), 30_000), { ...step('auto-merge', ago(88_100), 1_000), result: 'handed to auto-merge' }],
+          sessions: [session('implement', 1, ago(89_900), 1_500_000)],
         }),
       ],
     },

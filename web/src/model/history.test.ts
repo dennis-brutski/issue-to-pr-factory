@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { HistoryIssue, HistoryItem } from '../types';
-import { decisionsOf, filterRuns, outcomeText, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
+import { autoMergeShown, decisionsOf, filterRuns, outcomeText, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
 
 type IssueRun = HistoryIssue['runs'][number];
 
@@ -131,6 +131,24 @@ test('the timeline lists sessions, steps and waits in time order', () => {
   expect(timelineOf(run).map((r) => [r.kind, r.name, r.failed])).toEqual([
     ['factory', 'setup', false], ['agent', 'gate', false], ['wait', 'waited for you', false], ['agent', 'implement', false], ['factory', 'checks', true],
   ]);
+});
+
+test("a factory step's result is its row's detail", () => {
+  const run = issueRun({ steps: [step('setup', min(0), 60_000), { ...step('auto-merge', min(5), 1000), result: 'not auto-merged: not simple (moderate)' }] });
+  expect(timelineOf(run).map((r) => [r.name, r.detail])).toEqual([['setup', ''], ['auto-merge', 'not auto-merged: not simple (moderate)']]);
+});
+
+test("the outcome's auto-merge line comes from the run's auto-merge step", () => {
+  const merge = (result: string, ok = true) => issueRun({ steps: [{ ...step('auto-merge', min(5), 1000, ok), result }] });
+  expect(autoMergeShown(merge('handed to auto-merge'))).toEqual({ text: '✔ handed to auto-merge', failed: false });
+  expect(autoMergeShown(merge('not auto-merged: not simple (moderate)'))).toEqual({ text: 'not auto-merged: not simple (moderate)', failed: false });
+  expect(autoMergeShown(merge('not auto-merged: the merge call failed', false))).toEqual({ text: 'not auto-merged: the merge call failed', failed: true });
+  expect(autoMergeShown(merge('off in the settings'))).toEqual({ text: 'auto-merge off in the settings', failed: false });
+});
+
+test('a run without an auto-merge step, as before the step was recorded, has no auto-merge line', () => {
+  expect(autoMergeShown(issueRun({ steps: [step('setup', min(0), 60_000)] }))).toBeNull();
+  expect(autoMergeShown(issueRun({ steps: [step('auto-merge', min(5), 1000)] }))).toBeNull();
 });
 
 test('the run shown is the one in ?run, else the newest', () => {

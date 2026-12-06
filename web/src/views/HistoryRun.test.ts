@@ -132,6 +132,16 @@ test('the outcome card links to the pull request, a stop shows its label', async
   expect(two.page.find('[data-outcome]').text()).toContain('agent could not finish');
 });
 
+test('the outcome card says what became of auto-merge, from the run\'s auto-merge step', async () => {
+  const merged = { ...first, steps: [...first.steps, { ...step('auto-merge', min(30), 1000), result: 'not auto-merged: not simple (moderate)' }] };
+  answer(200, { ...issue, runs: [merged, second] });
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome] [data-auto-merge]').text()).toBe('not auto-merged: not simple (moderate)');
+  answer(200, issue);
+  const old = await mountRun('/history/409?run=1');
+  expect(old.page.find('[data-auto-merge]').exists()).toBe(false);
+});
+
 test('while the run loads, the page shows the loading card', async () => {
   let reply: (r: Response) => void = () => {};
   vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { reply = resolve; }));
