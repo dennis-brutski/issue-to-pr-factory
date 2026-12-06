@@ -31,6 +31,8 @@ const endedSections = computed(() => [
 ]);
 // While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
 const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', widths: [60] }];
+// Until the inbox is read, nobody knows what is queued: the count shows a dash and no "empty" line.
+const known = computed(() => inbox.inbox !== null);
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>
 
@@ -111,7 +113,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
       </section>
       <section data-section="queued">
         <div class="rail-h">
-          <span class="lbl">Queued</span><span class="mono faint count">{{ inbox.queued.length }}</span>
+          <span class="lbl">Queued</span><span class="mono faint count">{{ known ? inbox.queued.length : '—' }}</span>
         </div>
         <a
           v-for="q in inbox.queued"
@@ -131,7 +133,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           </div>
         </a>
         <div
-          v-if="!inbox.queued.length"
+          v-if="known && !inbox.queued.length"
           class="faint none"
         >
           empty

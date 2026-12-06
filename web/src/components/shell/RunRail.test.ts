@@ -209,5 +209,18 @@ test('Queued lists what the factory takes next, after Running, with what each wa
 
 test('an empty queue says empty', async () => {
   const rail = await mountRail([]);
+  useInboxStore().inbox = makeInbox();
+  await rail.vm.$nextTick();
   expect(rail.find('[data-section=queued]').text()).toContain('empty');
+});
+
+test('while the inbox is not read, Queued shows a dash, not empty', async () => {
+  const rail = await mountRail([]);
+  const queued = rail.find('[data-section=queued]');
+  expect(queued.find('.rail-h').text()).toBe('Queued—');
+  expect(queued.text()).not.toContain('empty');
+  useInboxStore().error = 'network';
+  await rail.vm.$nextTick();
+  expect(queued.find('.rail-h').text()).toBe('Queued—');
+  expect(queued.text()).not.toContain('empty');
 });
