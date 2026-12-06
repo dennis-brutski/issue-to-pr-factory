@@ -1,6 +1,6 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick } from 'vue';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
 import { useCockpitStore } from '../../stores/cockpit';
@@ -28,12 +28,28 @@ function mountBar(s: CockpitState, routes: RouteRecordRaw[] = [{ path: '/live', 
   return mount(StatusBar, { global: { plugins: [pinia, router] } });
 }
 
+const withSettings: RouteRecordRaw[] = [{ path: '/live', component: Empty }, { path: '/settings', component: Empty }];
+
+/** `/api/access` answers this, or with this status; without an answer it never answers. */
+function accessAnswers(answer?: { home: string | null } | number) {
+  vi.stubGlobal('fetch', (url: string) => {
+    if (url !== '/api/access' || answer === undefined) return new Promise(() => {});
+    if (typeof answer === 'number') return Promise.resolve(new Response('{"error":"no"}', { status: answer }));
+    const home = answer.home;
+    return Promise.resolve(new Response(JSON.stringify({
+      local: 'http://127.0.0.1:7777', home, homeLink: home && `${home}/?token=t`, fingerprint: '',
+    })));
+  });
+}
+
 beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
+  accessAnswers();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
@@ -134,25 +150,68 @@ test('a warning that comes back after none does not open the warnings by itself'
   expect(bar.find('[data-warnings]').attributes('aria-expanded')).toBe('false');
 });
 
-test('the home-network link shows only once the settings route exists', () => {
-  expect(mountBar(state()).find('[data-home]').exists()).toBe(false);
-  const bar = mountBar(state(), [{ path: '/live', component: Empty }, { path: '/settings', component: Empty }]);
+test('the home-network link shows only once the settings route exists', async () => {
+  accessAnswers({ home: 'https://192.168.1.20:7778' });
+  const without = mountBar(state());
+  await flushPromises();
+  expect(without.find('[data-home]').exists()).toBe(false);
+  const bar = mountBar(state(), withSettings);
+  await flushPromises();
   expect(bar.find('[data-home]').text()).toBe('home network');
   expect(bar.find('[data-home]').attributes('href')).toBe('/settings');
+});
+
+test('without a home network, the bar says the page opens on this computer only, not as a link', async () => {
+  accessAnswers({ home: null });
+  const bar = mountBar(state(), withSettings);
+  await flushPromises();
+  const local = bar.find('[data-local]');
+  expect(local.text()).toBe('this computer only');
+  expect(local.element.tagName).not.toBe('A');
+  expect(local.attributes('href')).toBeUndefined();
+  expect(local.attributes('title'))
+    .toBe('The page opens only on this computer. Set webHost to open it on your phone too (README, Cockpit page)');
+  expect(bar.find('[data-home]').exists()).toBe(false);
+});
+
+test('with a home network, the bar links to Settings and says so on hover', async () => {
+  accessAnswers({ home: 'https://192.168.1.20:7778' });
+  const bar = mountBar(state(), withSettings);
+  await flushPromises();
+  expect(bar.find('[data-home]').text()).toBe('home network');
+  expect(bar.find('[data-home]').attributes('href')).toBe('/settings');
+  expect(bar.find('[data-home]').attributes('title')).toBe('Also open on your home network: scan the QR code in Settings');
+  expect(bar.find('[data-local]').exists()).toBe(false);
+});
+
+test('before the addresses come, the bar shows neither home network nor this computer only', async () => {
+  const bar = mountBar(state(), withSettings);
+  await flushPromises();
+  expect(bar.find('[data-home]').exists()).toBe(false);
+  expect(bar.find('[data-local]').exists()).toBe(false);
+});
+
+test('when reading the addresses fails, the bar shows neither home network nor this computer only', async () => {
+  accessAnswers(500);
+  const bar = mountBar(state(), withSettings);
+  await flushPromises();
+  expect(bar.find('[data-home]').exists()).toBe(false);
+  expect(bar.find('[data-local]').exists()).toBe(false);
 });
 
 test('the theme switch is in the bar', () => {
   expect(mountBar(state()).find('.seg').exists()).toBe(true);
 });
 
-test('the bar explains its parts on hover', () => {
-  const bar = mountBar(state({ poll: '1 running · usage limit until 14:30', warnings: ['a'], runs: [run(1)] }),
-    [{ path: '/live', component: Empty }, { path: '/settings', component: Empty }]);
+test('the bar explains its parts on hover', async () => {
+  accessAnswers({ home: 'https://192.168.1.20:7778' });
+  const bar = mountBar(state({ poll: '1 running · usage limit until 14:30', warnings: ['a'], runs: [run(1)] }), withSettings);
+  await flushPromises();
   expect(bar.find('.sb-repo').attributes('title')).toBe('The repository the factory works on');
   expect(bar.find('.sb-i.run').attributes('title')).toBe('How many runs are going now');
   expect(bar.find('.sb-wait').attributes('title')).toBe('The factory starts nothing until the usage limit resets');
   expect(bar.find('[data-warnings]').attributes('title')).toBe('Show or hide the warnings');
-  expect(bar.find('[data-home]').attributes('title')).toBe('Open the cockpit on your phone: its home network link is in Settings');
+  expect(bar.find('[data-home]').attributes('title')).toBe('Also open on your home network: scan the QR code in Settings');
 });
 
 test('a halted factory explains itself on hover', () => {
