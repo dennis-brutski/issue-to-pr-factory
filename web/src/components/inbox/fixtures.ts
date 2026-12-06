@@ -25,7 +25,7 @@ export function makeSetup(over: Partial<Setup> = {}): Setup {
 
 /** An inbox. @param over the lists to set @returns the inbox */
 export function makeInbox(over: Partial<Inbox> = {}): Inbox {
-  return { stopped: [], ready: [], setup: [], ...over };
+  return { stopped: [], ready: [], backlog: [], setup: [], ...over };
 }
 
 /** A setup diff of two protected files, package.json then .npmrc. */

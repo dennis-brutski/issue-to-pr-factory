@@ -14,16 +14,18 @@ import { useInboxStore } from '../stores/inbox';
 const store = useInboxStore();
 const layout = useLayout();
 const filter = ref<Filter>('all');
-const items = computed(() => shown(store.items, filter.value));
-const count = (f: Filter) => shown(store.items, f).length;
-const FILTERS: [Filter, string][] = [['all', 'All'], ['stopped', 'Stopped'], ['setup', 'Setup'], ['ready', 'Ready']];
+const items = computed(() => shown(store.items, filter.value, store.backlog));
+const count = (f: Filter) => shown(store.items, f, store.backlog).length;
+const FILTERS: [Filter, string][] = [['all', 'All'], ['stopped', 'Stopped'], ['setup', 'Setup'], ['ready', 'Ready'], ['backlog', 'Backlog']];
 /** What each filter keeps, shown on hover. */
 const KEEPS: Record<Filter, string> = {
   all: 'Show every item', stopped: 'Show only stopped runs', setup: 'Show only setups that wait for approval', ready: 'Show only issues ready to approve',
+  backlog: 'Show only issues kept for later',
 };
 /** What an empty filter says (not in the prototype). */
 const NONE: Record<Filter, string> = {
   all: '', stopped: 'Nothing stopped.', setup: 'No setup waits for approval.', ready: 'No issue is ready to approve.',
+  backlog: 'No issue is in the backlog.',
 };
 // On a phone the page has no filters, so it always shows all.
 const kept = computed(() => (layout.value === 'phone' ? store.items : items.value));

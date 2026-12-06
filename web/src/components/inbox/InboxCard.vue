@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { approveIssue, approveSetup, retry } from '../../api';
+import { approveIssue, approveSetup, backlogIssue, retry } from '../../api';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import BaseCard from '../base/BaseCard.vue';
@@ -25,13 +25,13 @@ const router = useRouter();
 const now = useNow();
 const n = computed(() => props.entry.item.number);
 const busy = computed(() => store.busy.includes(n.value));
-const at = computed(() => (props.entry.kind === 'ready' ? null : props.entry.item.at));
+const at = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? null : props.entry.item.at));
 const when = computed(() => {
   if (at.value === null) return '';
   const a = ago(Date.parse(at.value), now.value);
   return a === 'now' ? a : `${a} ago`;
 });
-const stop = computed(() => (props.entry.kind === 'ready' ? null : props.entry.item));
+const stop = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? null : props.entry.item));
 const detail = computed(() => detailOf(stop.value?.stop ?? null));
 const notClear = computed(() => stop.value?.confidence != null && stop.value?.needs != null);
 const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
@@ -86,6 +86,10 @@ async function post(text: string) {
 
 function approve(stage: 'implement' | 'explore') {
   void store.act(n.value, () => approveIssue(n.value, stage), `#${n.value} labelled agent:${stage}`);
+}
+
+function backlog(on: boolean) {
+  void store.act(n.value, () => backlogIssue(n.value, on), on ? `#${n.value} put in the backlog` : `#${n.value} back to ready`);
 }
 
 function approveCommit() {
@@ -159,6 +163,12 @@ function approveCommit() {
         >
           ○ ready to approve
         </BasePill><BasePill
+          v-else-if="entry.kind === 'backlog'"
+          tone="idle"
+          title="Kept open to build later: take it back to ready to approve it"
+        >
+          ◌ in the backlog
+        </BasePill><BasePill
           v-else
           tone="draft"
           title="Protected files changed: setup waits for you to read and approve them"
@@ -215,7 +225,7 @@ function approveCommit() {
           />
         </details>
       </template>
-      <template v-else-if="entry.kind === 'ready'">
+      <template v-else-if="entry.kind === 'ready' || entry.kind === 'backlog'">
         <MarkdownText
           class="dim small detail"
           :text="entry.item.body"
@@ -322,6 +332,37 @@ function approveCommit() {
         @click="approve('explore')"
       >
         Explore
+      </BaseButton>
+      <BaseButton
+        variant="ghost"
+        data-backlog
+        title="Label backlog: keep the issue open and out of Ready, to build later"
+        :disabled="busy"
+        @click="backlog(true)"
+      >
+        Backlog
+      </BaseButton>
+      <span class="grow" />
+      <a
+        v-if="!compact"
+        class="gh"
+        :href="entry.item.url"
+        target="_blank"
+        rel="noopener"
+        title="Open the issue on GitHub in a new tab"
+      >Open on GitHub<AppIcon name="open" /></a>
+    </div>
+    <div
+      v-else-if="entry.kind === 'backlog'"
+      class="ic-a"
+    >
+      <BaseButton
+        data-unbacklog
+        title="Remove the backlog label: the issue is ready to approve again"
+        :disabled="busy"
+        @click="backlog(false)"
+      >
+        Back to ready
       </BaseButton>
       <span class="grow" />
       <a

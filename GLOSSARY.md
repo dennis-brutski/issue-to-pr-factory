@@ -20,3 +20,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **halt**: what the factory does to its running runs after a fatal error (`board.halt` in `lib/runs.mjs`): no run starts another session, every run not yet parked is parked on GitHub with the error, and only then is each running session stopped.
 
 **cockpit**: the local web page the factory serves unless `webPort` is null (`lib/web.mjs`): live runs, inbox, history, stats and settings, and it can stop a run or the factory. Opened only through the link the terminal prints (ADR 0011).
+
+**backlog**: an open issue with the plain `backlog` label (`BACKLOG` in `lib/ready.mjs`): kept open to build later, so not ready to approve. Not a factory label: no stage starts or stops on it. The cockpit inbox lists it under the Backlog filter.

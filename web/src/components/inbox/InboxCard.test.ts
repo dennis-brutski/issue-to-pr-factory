@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory, type Router } from 'vue-router';
-import { approveIssue, approveSetup, inbox, retry, setupDiff } from '../../api';
+import { approveIssue, approveSetup, backlogIssue, inbox, retry, setupDiff } from '../../api';
 import { useToasts } from '../../composables/useToasts';
 import type { Item } from '../../model/inbox';
 import { createAppRouter } from '../../router';
@@ -12,7 +12,7 @@ import ConfidenceBar from './ConfidenceBar.vue';
 import { DIFF, makeInbox, makeReady, makeSetup, makeStopped, SHA, scrollDiff } from './fixtures';
 import InboxCard from './InboxCard.vue';
 
-vi.mock('../../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn() }));
+vi.mock('../../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn(), backlogIssue: vi.fn() }));
 
 const NOW = Date.parse('2026-12-03T13:00:00Z');
 let router: Router;
@@ -26,6 +26,7 @@ beforeEach(async () => {
   vi.mocked(approveIssue).mockReset().mockResolvedValue({ ok: true, approved: 5, stage: 'implement' });
   vi.mocked(setupDiff).mockReset().mockResolvedValue({ ok: true, sha: SHA, files: ['package.json', '.npmrc'], diff: DIFF });
   vi.mocked(approveSetup).mockReset().mockResolvedValue({ ok: true, approvedSetup: 7, sha: SHA });
+  vi.mocked(backlogIssue).mockReset().mockResolvedValue({ ok: true, number: 5, backlog: true });
   router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
 });
@@ -253,6 +254,34 @@ test('a ready card approves for implement or explore', async () => {
   await card.find('[data-explore]').trigger('click');
   await flushPromises();
   expect(approveIssue).toHaveBeenLastCalledWith(5, 'explore');
+});
+
+test('a ready card puts the issue in the backlog', async () => {
+  const card = await mountCard({ kind: 'ready', item: makeReady(5) });
+  const button = card.find('[data-backlog]');
+  expect(button.text()).toBe('Backlog');
+  expect(button.attributes('title')).toBe('Label backlog: keep the issue open and out of Ready, to build later');
+  await button.trigger('click');
+  await flushPromises();
+  expect(backlogIssue).toHaveBeenCalledWith(5, true);
+  expect(lastToast()).toBe('#5 put in the backlog');
+});
+
+test('a backlog card takes the issue back to ready, and cannot approve it', async () => {
+  const card = await mountCard({ kind: 'backlog', item: makeReady(5, { title: 'Dark mode', body: 'Follow the system setting.' }) });
+  expect(card.attributes('aria-label')).toBe('#5 backlog');
+  expect(head(card)).toBe('#5Dark mode ◌ in the backlog');
+  expect(card.find('.detail').text()).toBe('Follow the system setting.');
+  expect(card.find('[data-implement]').exists()).toBe(false);
+  expect(card.find('[data-explore]').exists()).toBe(false);
+  const button = card.find('[data-unbacklog]');
+  expect(button.text()).toBe('Back to ready');
+  expect(button.attributes('title')).toBe('Remove the backlog label: the issue is ready to approve again');
+  vi.mocked(backlogIssue).mockResolvedValue({ ok: true, number: 5, backlog: false });
+  await button.trigger('click');
+  await flushPromises();
+  expect(backlogIssue).toHaveBeenCalledWith(5, false);
+  expect(lastToast()).toBe('#5 back to ready');
 });
 
 test('approve setup stays disabled until every file was scrolled to the end', async () => {

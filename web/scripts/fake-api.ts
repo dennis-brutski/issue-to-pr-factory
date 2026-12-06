@@ -136,6 +136,7 @@ function inboxAt(now: number): Inbox {
       number: 430, title: 'Dark mode', url: url(430), priority: 'high', effort: 'small',
       body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.',
     }],
+    backlog: [],
   };
 }
 
@@ -267,6 +268,14 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
       if (body.stage !== 'implement' && body.stage !== 'explore') return no(400, 'stage must be implement or explore');
       inbox.ready.splice(i, 1);
       return ok({ approved: Number(n), stage: body.stage });
+    },
+    'POST /api/issues/:n/backlog': ({ n }, body) => {
+      if (typeof body.backlog !== 'boolean') return no(400, 'backlog must be true or false');
+      const [from, to] = body.backlog ? [inbox.ready, inbox.backlog] : [inbox.backlog, inbox.ready];
+      const i = from.findIndex((r) => r.number === Number(n));
+      if (i < 0) return no(409, body.backlog ? `#${n} is not ready` : `#${n} is not in the backlog`);
+      to.push(...from.splice(i, 1));
+      return ok({ number: Number(n), backlog: body.backlog });
     },
     'GET /api/items/:n/setup-diff': ({ n }) => {
       const item = inbox.setup.find((s) => s.number === Number(n));
