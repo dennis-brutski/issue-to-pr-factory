@@ -80,7 +80,7 @@ test('the activity shows the last 5 lines', () => {
 });
 
 test('a halted factory parks the Now box: a pause icon, the parked class, the wait-coloured time', () => {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'stopped', warnings: [], poll: null, runs: [running] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'stopped', warnings: [], poll: null, nextCheckAt: null, runs: [running] });
   const now = mountCard(running).find('.now');
   expect(now.classes()).toContain('parked');
   expect(now.find('.now-h .ico').exists()).toBe(true);
@@ -89,7 +89,7 @@ test('a halted factory parks the Now box: a pause icon, the parked class, the wa
 });
 
 test('a running factory keeps the live dot in the Now box', () => {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [running] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [running] });
   const now = mountCard(running).find('.now');
   expect(now.classes()).not.toContain('parked');
   expect(now.find('.live').exists()).toBe(true);

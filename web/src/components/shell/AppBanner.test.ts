@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 test('live, there is no banner', () => {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   expect(mount(AppBanner, { global: { plugins: [pinia] } }).find('.banner').exists()).toBe(false);
 });
 

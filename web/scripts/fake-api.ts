@@ -15,7 +15,7 @@ function stateAt(now: number): CockpitState {
     denials: 0, sessions: 0, steps: [], activity: [], ...r,
   });
   return {
-    repo: 'dennis-brutski/score-pad', phase: 'running', poll: null,
+    repo: 'dennis-brutski/score-pad', phase: 'running', poll: null, nextCheckAt: null,
     warnings: ['heldOutDir is not set: pull requests are never auto-merged.'],
     runs: [
       run({

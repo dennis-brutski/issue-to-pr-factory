@@ -12,7 +12,7 @@ import RunPhone from './RunPhone.vue';
 async function mountRun(runs: Run[], path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs });
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   return mount(RunPhone, { global: { plugins: [pinia, router] } });
@@ -108,7 +108,7 @@ test('while connecting, the page says so in the loading card', async () => {
   expect(run.find('[role=status] b').text()).toBe('Connecting to the factory…');
   expect(run.text()).not.toContain('Nothing to do.');
   expect(run.text()).not.toContain('is not running');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [twoRounds] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [twoRounds] });
   await run.vm.$nextTick();
   expect(run.find('[role=status]').exists()).toBe(false);
   expect(run.find('h1').text()).toBe('Add a sort order');

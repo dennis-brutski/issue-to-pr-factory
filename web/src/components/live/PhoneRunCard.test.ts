@@ -11,7 +11,7 @@ import PhoneRunCard from './PhoneRunCard.vue';
 function mountCard(run: Run) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [run] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [run] });
   const router = createAppRouter(createWebHashHistory());
   return mount(PhoneRunCard, { props: { run }, global: { plugins: [pinia, router] } });
 }

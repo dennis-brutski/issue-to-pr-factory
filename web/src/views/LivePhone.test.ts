@@ -16,7 +16,7 @@ async function mountPhone(over: Partial<CockpitState> = {}, offline = false) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const store = useCockpitStore();
-  store.receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over });
+  store.receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [], ...over });
   if (offline) store.lost();
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live');
@@ -132,7 +132,7 @@ test('while connecting, Live says so in place of its sections, not Nothing to do
   expect(phone.findAll('.ghost')).toHaveLength(2);
   expect(phone.find('[aria-label="Running"]').exists()).toBe(false);
   expect(phone.text()).not.toContain('Nothing to do.');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   await phone.vm.$nextTick();
   const running = phone.find('[aria-label="Running"]');
   expect(phone.find('[aria-label="Live"]').exists()).toBe(false);

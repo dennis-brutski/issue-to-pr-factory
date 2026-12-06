@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
+import { timeOfDay } from '../../model/format';
 import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
 import FactoryStop from './FactoryStop.vue';
@@ -21,6 +22,8 @@ const pollParts = computed(() => {
   const m = pollRest.value.match(/^(usage limit until [^·]*?)(?: · (.*))?$/);
   return m ? { wait: m[1], rest: m[2] ?? '' } : { wait: '', rest: pollRest.value };
 });
+// Null before the first check, and once the factory is stopping: then no check comes.
+const nextCheckAt = computed(() => store.state?.nextCheckAt ?? null);
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 // Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
@@ -54,6 +57,11 @@ const settings = computed(() => hasSettings(router));
       class="sb-i run"
       title="How many runs are going now"
     ><StatusDot tone="run" />running · {{ store.running.length }}</span>
+    <span
+      v-if="nextCheckAt !== null"
+      class="sb-i"
+      title="When the factory next checks GitHub for labelled issues"
+    >next check {{ timeOfDay(nextCheckAt) }}</span>
     <span
       v-if="pollRest"
       class="sb-i"

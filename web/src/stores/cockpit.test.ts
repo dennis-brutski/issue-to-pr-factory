@@ -11,7 +11,7 @@ function run(issue: number, status: Run['status']): Run {
 }
 
 function state(runs: Run[]): CockpitState {
-  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs };
+  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs };
 }
 
 beforeEach(() => {

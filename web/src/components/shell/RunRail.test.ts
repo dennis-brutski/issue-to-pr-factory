@@ -20,7 +20,7 @@ function run(issue: number, over: Partial<Run> = {}): Run {
 let pinia: Pinia;
 
 async function mountRail(runs: Run[]) {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs });
   const router = createAppRouter(createMemoryHistory());
   await router.push('/live');
   return mount(RunRail, { global: { plugins: [pinia, router] } });
@@ -130,7 +130,7 @@ test('the rail ends with the page links', async () => {
 });
 
 async function mountRailAt(path: string, runs: Run[]) {
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs });
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   return mount(RunRail, { global: { plugins: [pinia, router] } });
@@ -170,7 +170,7 @@ test('while connecting, the rail draws placeholder rows for Running and Queued a
   expect(runs.findAll('.sk').length).toBe(9);
   expect(rail.find('[data-section=finished]').exists()).toBe(false);
   expect(rail.find('a[href="/inbox"]').exists()).toBe(true);
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [run(1)] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [run(1)] });
   await rail.vm.$nextTick();
   expect(rail.find('.sk').exists()).toBe(false);
   expect(issues(rail, 'running')).toEqual(['#1']);
