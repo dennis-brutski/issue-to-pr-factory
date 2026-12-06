@@ -175,3 +175,20 @@ test('ready: the issues readiness lets through, in sortReady order, body cut to 
     effort: 'High', body: 'Body 2' });
   assert.equal(ready[0].body, 'x'.repeat(600));
 });
+
+test('backlog: the open issues with the backlog label, shaped and sorted like ready, and not in ready', () => {
+  const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
+    body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
+    priority: null, effort: null, ...o });
+  const openIssues = [
+    issue(1),
+    issue(2, { labels: ['backlog'], priority: 'Low', body: 'x'.repeat(700) }),
+    issue(3, { labels: ['backlog'], priority: 'High' }),
+  ];
+  const { ready, backlog } = inbox({ candidates: [], openIssues, cfg });
+  assert.deepEqual(ready.map((r) => r.number), [1]);
+  assert.deepEqual(backlog.map((r) => r.number), [3, 2]);
+  assert.deepEqual(backlog[0], { number: 3, title: 'Issue 3', url: 'https://github.com/me/web/issues/3', priority: 'High',
+    effort: null, body: 'Body 3' });
+  assert.equal(backlog[1].body, 'x'.repeat(600));
+});

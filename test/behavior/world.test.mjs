@@ -113,7 +113,7 @@ test('until waits past a short per-call wait: on a busy machine every wait holds
 });
 
 test("a world's GitHub already has the factory's labels, so a start makes none; labels: false starts without them", async () => {
-  const all = [...Object.values(config.triggers), ...Object.values(config.states)].sort();
+  const all = [...Object.values(config.triggers), ...Object.values(config.states), 'backlog'].sort();
   const w = await world(), bare = await world({ labels: false });
   try {
     assert.deepEqual([...w.state().repoLabels].sort(), all);

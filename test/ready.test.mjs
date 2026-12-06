@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { config as defaults } from './fixtures/config.mjs';
-import { readiness, sortReady } from '../lib/ready.mjs';
+import { readiness, sortReady, BACKLOG } from '../lib/ready.mjs';
 
 const cfg = { ...defaults, repo: 'example/web-app', baseBranch: 'master' };
 const issue = (o = {}) => ({ number: 5, title: 'Fix undo', url: 'u', body: 'Do it.', labels: [], blockedBy: [],
@@ -29,6 +29,11 @@ test('ready when every sub-issue is closed', () =>
 test('an issue with an open pull request is not ready', () =>
   assert.equal(readiness(issue({ pullRequests: [{ number: 6, open: false }, { number: 7, open: true }] }), cfg, [5]),
     'has an open pull request: #7'));
+
+test('an issue with the backlog label is in the backlog', () => {
+  assert.equal(BACKLOG, 'backlog');
+  assert.equal(readiness(issue({ labels: ['bug', 'backlog'] }), cfg, [5]), 'in the backlog');
+});
 
 test('ready when its pull request is closed', () =>
   assert.equal(readiness(issue({ pullRequests: [{ number: 6, open: false }] }), cfg, [5]), null));

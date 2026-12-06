@@ -24,6 +24,7 @@ import { cockpit } from './lib/cockpit.mjs';
 import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
 import { cockpitRoutes } from './lib/cockpit-api.mjs';
+import { BACKLOG } from './lib/ready.mjs';
 import { newToken } from './lib/web-auth.mjs';
 import { homeNetwork } from './lib/cert.mjs';
 /** @import { Config } from './lib/settings.mjs' */
@@ -134,7 +135,7 @@ try {
   const network = setupNetworkWarning(cfg);
   if (network) log(warning(network));
   const labels = await gh.listLabels(cfg);
-  for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states)])
+  for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states), BACKLOG])
     if (!labels.includes(l)) { await gh.createLabel(cfg, l); log(`created label ${l}`); }
   await recover(loopDeps);
   log(factoryStarted(`for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`));

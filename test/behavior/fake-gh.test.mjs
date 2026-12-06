@@ -180,6 +180,11 @@ describe('gh commands', () => {
       'agent:needs-human': { color: 'd93f0b', description: 'Factory stopped; see its comment. Remove to retry' },
     });
   });
+  test('createLabel gives the backlog label its colour and description', async () => {
+    await gh.createLabel(cfg, 'backlog');
+    assert.equal(state().labelStyles.backlog.description, 'Keep open, build later');
+    assert.notEqual(state().labelStyles.backlog.color, 'ededed');
+  });
   test('pullRequestSize reads additions and deletions of a pull request', async () => {
     await gh.openPullRequest(cfg, { branch: 'factory/issue-1', title: 't', body: 'b', draft: false });
     const s = state(); Object.assign(s.items.find((i) => i.number === 2), { additions: 12, deletions: 3 }); write(s);

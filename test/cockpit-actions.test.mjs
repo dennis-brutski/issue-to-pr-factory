@@ -61,3 +61,29 @@ test('approve for an issue that is not open is refused', () => {
 test('approve for an unknown stage is refused', () => {
   assert.deepEqual(plan({ kind: 'approve', number: 9, stage: 'review', open: [9] }, issue(), cfg), { refuse: 'review is not a stage you can approve' });
 });
+
+test('backlog for a ready issue adds the backlog label', () => {
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: true, open: [9] }, issue(), cfg), [{ add: ['backlog'] }]);
+});
+
+test('back to ready for a backlog issue removes the backlog label', () => {
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: false, open: [9] }, issue({ labels: ['backlog'] }), cfg), [{ remove: ['backlog'] }]);
+});
+
+test('backlog for an issue that waits for another is refused with its reason', () => {
+  const waits = issue({ body: '## Depends on\n- #3\n' });
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: true, open: [3, 9] }, waits, cfg), { refuse: '#9 waits for #3' });
+});
+
+test('backlog for an issue already in the backlog is refused', () => {
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: true, open: [9] }, issue({ labels: ['backlog'] }), cfg), { refuse: '#9 in the backlog' });
+});
+
+test('back to ready for an issue without the backlog label is refused', () => {
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: false, open: [9] }, issue(), cfg), { refuse: '#9 is not in the backlog' });
+});
+
+test('backlog or back to ready for an issue that is not open is refused', () => {
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: true, open: [] }, undefined, cfg), { refuse: '#9 is not open' });
+  assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: false, open: [] }, undefined, cfg), { refuse: '#9 is not open' });
+});
