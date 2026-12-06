@@ -31,7 +31,7 @@ Every past run: its stage, outcome, sessions, duration, cost, and denied tool ca
 
 ## One run
 
-Open a run in History to see it step by step: the timeline of factory steps and agent sessions, who spent the time, and the outcome with its pull request. An issue that ran more than once lists its runs to switch between.
+Open a run in History to see it step by step: the timeline of factory steps and agent sessions, who spent the time, and the outcome with its pull request. Under the pull request, the outcome says whether the run handed it to auto-merge, and if not, why: the reason, or that auto-merge is off in the settings. Runs from before this was recorded say nothing about it. An issue that ran more than once lists its runs to switch between.
 
 ![One run: machine time, cost, sessions and denied at the top, the timeline of steps and sessions, who spent the time, and the outcome](img/cockpit-history-run.png)
 

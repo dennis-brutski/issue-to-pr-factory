@@ -12,7 +12,7 @@ import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
 import { duration, kindTitle, money } from '../model/format';
-import { lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
+import { autoMergeShown, lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
 import type { HistoryIssue } from '../types';
 
 const route = useRoute();
@@ -25,6 +25,7 @@ const error = computed(() => (told.value ? null : read.error.value));
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
+const autoMerge = computed(() => (run.value ? autoMergeShown(run.value) : null));
 const rows = computed(() => (run.value ? timelineOf(run.value, now.value) : []));
 const lanes = computed(() => (run.value ? lanesOf(run.value, now.value) : []));
 const waited = computed(() => (run.value?.waits.length ? waitedMs(run.value, now.value) : null));
@@ -277,6 +278,13 @@ const FITS = 12;
           >
             {{ outcome.note }}
           </div>
+          <div
+            v-if="autoMerge"
+            :class="['small', autoMerge.failed ? 'fail' : 'dim']"
+            data-auto-merge
+          >
+            {{ autoMerge.text }}
+          </div>
         </BaseCard>
       </div>
     </div>
@@ -287,6 +295,7 @@ const FITS = 12;
 .empty{padding:2.5rem 1.5rem;display:flex;flex-direction:column;align-items:center;gap:.6rem;text-align:center}
 .small{font-size:var(--t-sm)}
 .wait{color:var(--wait)}
+.fail{color:var(--fail)}
 .crumb{font-size:var(--t-sm);color:var(--text-3);display:flex;gap:.4rem}
 .crumb a{color:var(--text-2);text-decoration:none}
 .head{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;min-width:0}
