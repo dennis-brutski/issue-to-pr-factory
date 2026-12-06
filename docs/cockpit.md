@@ -4,7 +4,7 @@
 
 What each screen of the cockpit page shows. To start the page, see [Cockpit page](../README.md#cockpit-page) in the README. Apart from Live, the pictures show made-up data.
 
-The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, plan usage, the Stop factory button and the theme. The rail lists the running, finished and stopped issues, and its links lead to the screens below.
+The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, plan usage, the Stop factory button and the theme. The rail lists the running, stopped and finished issues, and its links lead to the screens below.
 
 ## Live
 
