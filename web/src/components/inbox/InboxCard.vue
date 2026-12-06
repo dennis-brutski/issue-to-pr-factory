@@ -314,7 +314,7 @@ function approveCommit() {
     </div>
     <div
       v-else-if="entry.kind === 'ready'"
-      class="ic-a"
+      class="ic-a tight"
     >
       <BaseButton
         variant="primary"
@@ -335,6 +335,7 @@ function approveCommit() {
       </BaseButton>
       <BaseButton
         variant="ghost"
+        size="sm"
         data-backlog
         title="Label backlog: keep the issue open and out of Ready, to build later"
         :disabled="busy"
@@ -342,10 +343,9 @@ function approveCommit() {
       >
         Backlog
       </BaseButton>
-      <span class="grow" />
       <a
         v-if="!compact"
-        class="gh"
+        class="gh end"
         :href="entry.item.url"
         target="_blank"
         rel="noopener"
@@ -422,5 +422,9 @@ details.more[open] summary .ico{transform:rotate(90deg)}
 .log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);line-height:1.6}
 .gh{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid transparent;color:var(--text-2);text-decoration:none;white-space:nowrap}
 .gh:hover{background:var(--surface-2);color:var(--text)}
+/* The ready row holds three buttons and the link: the link takes the spacer's place, the row and the link have less room around them, so all four
+   fit on one row at the 4-column card width. */
+.ic-a.tight{gap:.4rem}
+.gh.end{margin-left:auto;padding:0 .35rem}
 :global(.phone) .gh{min-height:2.95rem;font-size:var(--t-md)}
 </style>
