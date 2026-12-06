@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory, type Router } from 'vue-router';
@@ -49,6 +49,19 @@ function width(px: number) {
 
 function receive(over: object = {}) {
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over });
+}
+
+/** `/api/access` answers this, or with this status; without an answer it never answers. Other reads answer 200. */
+function accessAnswers(answer?: { home: string | null } | number) {
+  vi.stubGlobal('fetch', (url: string) => {
+    if (url !== '/api/access') return Promise.resolve({ status: 200 });
+    if (answer === undefined) return new Promise(() => {});
+    if (typeof answer === 'number') return Promise.resolve(new Response('{"error":"no"}', { status: answer }));
+    const home = answer.home;
+    return Promise.resolve(new Response(JSON.stringify({
+      local: 'http://127.0.0.1:7777', home, homeLink: home && `${home}/?token=t`, fingerprint: '',
+    })));
+  });
 }
 
 const running = {
@@ -293,13 +306,53 @@ test('on a phone, the halted pill explains itself on hover', async () => {
 
 test('on a phone, the offline pill and the home link explain themselves on hover', async () => {
   width(390);
+  accessAnswers({ home: 'https://192.168.1.20:7778' });
   const app = mountApp();
   receive();
   useCockpitStore().lost();
-  await app.vm.$nextTick();
+  await flushPromises();
   expect(app.find('.top .p-idle').attributes('title')).toBe('The cockpit lost the factory and tries again');
-  expect(app.find('.top .home').attributes('title')).toBe('The home network link and its QR code are in Settings');
+  expect(app.find('.top .home').attributes('title')).toBe('Also open on your home network: scan the QR code in Settings');
 });
+
+test('on a phone without a home network, the top line says local, not as a link', async () => {
+  width(390);
+  accessAnswers({ home: null });
+  const app = mountApp();
+  receive();
+  await flushPromises();
+  const local = app.find('.top [data-local]');
+  expect(local.text()).toBe('local');
+  expect(local.element.tagName).not.toBe('A');
+  expect(local.attributes('href')).toBeUndefined();
+  expect(local.attributes('title'))
+    .toBe('The page opens only on this computer. Set webHost to open it on your phone too (README, Cockpit page)');
+  expect(app.find('.top .home').exists()).toBe(false);
+});
+
+test('on a phone with a home network, the top line links home to Settings', async () => {
+  width(390);
+  accessAnswers({ home: 'https://192.168.1.20:7778' });
+  const app = mountApp();
+  receive();
+  await flushPromises();
+  expect(app.find('.top .home').text()).toBe('home');
+  expect(app.find('.top .home').attributes('href')).toBe('/settings');
+  expect(app.find('.top [data-local]').exists()).toBe(false);
+});
+
+test.each([['before the addresses come', undefined], ['when reading them fails', 500]])(
+  'on a phone, %s, the top line shows neither home nor local',
+  async (_, answer) => {
+    width(390);
+    accessAnswers(answer);
+    const app = mountApp();
+    receive();
+    await flushPromises();
+    expect(app.find('.top .home').exists()).toBe(false);
+    expect(app.find('.top [data-local]').exists()).toBe(false);
+  },
+);
 
 test('on a phone, the scroll area is the page main', async () => {
   width(390);
