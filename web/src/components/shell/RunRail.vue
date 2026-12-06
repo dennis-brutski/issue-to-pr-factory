@@ -25,8 +25,8 @@ const running = computed(() => store.runningOldestFirst);
 const newest = (keep: (r: Run) => boolean) => store.ended.filter(keep).sort((a, b) => endTime(b) - endTime(a)).slice(0, 3);
 // A parked or failed run is not finished, so it gets its own list.
 const endedSections = computed(() => [
-  { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
   { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done') },
+  { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
 ]);
 // While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
 const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', widths: [60] }];

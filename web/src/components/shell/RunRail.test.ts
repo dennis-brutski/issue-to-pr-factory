@@ -124,6 +124,11 @@ test('no ended run says none under Finished', async () => {
   expect(rail.find('[data-section=stopped] .none').exists()).toBe(false);
 });
 
+test('the ended sections are Stopped, then Finished', async () => {
+  const rail = await mountRail([run(1), run(2, { status: 'done', endedAt: NOW, end: 'merged' }), run(3, { status: 'parked', endedAt: NOW })]);
+  expect(rail.findAll('section[data-section]').map((s) => s.attributes('data-section'))).toEqual(['running', 'stopped', 'finished']);
+});
+
 test('the rail ends with the page links', async () => {
   const rail = await mountRail([]);
   expect(rail.find('.nav a').text()).toBe('Live');
