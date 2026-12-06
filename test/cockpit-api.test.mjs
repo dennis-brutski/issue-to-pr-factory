@@ -697,7 +697,7 @@ test("one issue's history is 502 when only its comments or events are not found:
  * The stats route over a log folder with one issue's run, and fake gh lists that count their calls. The clock is
  * Wednesday 4 November 2026, noon, local time.
  */
-function statsSetup({ fail = null } = {}) {
+function statsSetup({ fail = null, moreEvents = [] } = {}) {
   const runDir = tempDir('cockpit-stats-');
   const cfg = { ...config, repo: 'me/web', runDir };
   const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime(), iso = (ms) => new Date(ms).toISOString();
@@ -707,7 +707,7 @@ function statsSetup({ fail = null } = {}) {
   put(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: iso(at(3, 10)), ms: 1000, ok: true, stage: 'implement' })}\n`);
   const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false }];
   const comments = [{ author: cfg.owner, body: stopped('implement', reasons.noChanges(), cfg.states.needsHuman), at: iso(at(3, 10, 40)), on: 7 }];
-  const events = [{ issue: 7, event: 'labeled', at: iso(at(4, 10)) }];
+  const events = [{ issue: 7, event: 'labeled', at: iso(at(4, 10)) }, ...moreEvents];
   const calls = { prs: 0, comments: 0, events: 0 };
   let time = at(4, 12);
   const gh = {
@@ -730,8 +730,19 @@ test('the stats route answers the stats of the last 30 days, today included, fro
   assert.deepEqual(r.body.costByDay.slice(-2), [{ day: '2026-11-03', costUsd: 0.5 }, { day: '2026-11-04', costUsd: 0 }]);
   assert.deepEqual(r.body.stopsByCause, [{ label: 'no changes', count: 1 }]);
   assert.deepEqual(r.body.rework, { issues: 1, reworked: 0 });
-  assert.deepEqual(r.body.timeByWeek.at(-1), { week: '2026-W45', machineMs: 120_000, waitingMs: 2 * 3_600_000 });
+  assert.deepEqual(r.body.timeByWeek.at(-1), { week: '2026-W45', machineMs: 120_000, waitingMs: 2 * 3_600_000, waitingItems: 1 });
   assert.deepEqual(calls, { prs: 1, comments: 1, events: 1 });
+});
+
+test('the stats route counts each waiting item once, and a closed item with the label on waits only until it closed', async () => {
+  const iso = (h) => new Date(2026, 10, 3, h).toISOString();
+  const { stats } = statsSetup({ moreEvents: [
+    { issue: 12, event: 'labeled', at: iso(8) }, { issue: 12, event: 'closed', at: iso(9) },
+    { issue: 12, event: 'reopened', at: iso(20) }, { issue: 12, event: 'closed', at: iso(21) },
+    { issue: 30, event: 'closed', at: iso(8) },
+  ] });
+  const week = (await stats()).body.timeByWeek.at(-1);
+  assert.deepEqual([week.waitingMs, week.waitingItems], [2 * 3_600_000 + 2 * 3_600_000, 2]);
 });
 
 test('the stats route takes days from 1 to 365, and refuses any other value before calling gh', async () => {

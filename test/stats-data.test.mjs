@@ -46,9 +46,9 @@ const comments = [
   { author: 'mallory', body: rework('Not the owner.'), at: iso(at(4, 11)), on: 21 },
 ];
 const waits = [
-  { from: at(1) - 12 * HOUR, to: at(2, 12) }, // started before the period
-  { from: at(4, 10), to: null }, // still waiting
-  { from: at(1) - 48 * HOUR, to: at(1) - 24 * HOUR }, // over before the period
+  { issue: 7, from: at(1) - 12 * HOUR, to: at(2, 12) }, // started before the period
+  { issue: 22, from: at(4, 10), to: null }, // still waiting
+  { issue: 6, from: at(1) - 48 * HOUR, to: at(1) - 24 * HOUR }, // over before the period
 ];
 const since = at(1), now = at(4, 12);
 const stats = (o = {}) => statsOf({ prs, comments, runs, waits, cfg, since, until: now, now, ...o });
@@ -92,15 +92,31 @@ describe('statsOf', () => {
     assert.deepEqual(stats().rework, { issues: 5, reworked: 2 });
   });
 
-  test("time by ISO week: the runs' spans, and the waits clipped to the period, an open one up to now", () => {
+  test("time by ISO week: the runs' spans, and the waits clipped to the period, an open one up to now, and the items that waited", () => {
     assert.deepEqual(stats().timeByWeek, [
-      { week: '2026-W44', machineMs: 0, waitingMs: at(2) - at(1) },
-      { week: '2026-W45', machineMs: 120 * MIN, waitingMs: 12 * HOUR + 2 * HOUR },
+      { week: '2026-W44', machineMs: 0, waitingMs: at(2) - at(1), waitingItems: 1 },
+      { week: '2026-W45', machineMs: 120 * MIN, waitingMs: 12 * HOUR + 2 * HOUR, waitingItems: 2 },
     ]);
   });
 
+  test('waits that overlap count their covered time once, however many items wait; so do runs that overlap', () => {
+    const r = stats({
+      waits: [{ issue: 1, from: at(2, 10), to: at(2, 14) }, { issue: 2, from: at(2, 12), to: at(2, 16) }, { issue: 3, from: at(2, 11), to: at(2, 13) },
+        { issue: 1, from: at(3, 10), to: at(3, 11) }],
+      runs: [run(1, 'implement', at(3, 9), 60, 1), run(2, 'implement', at(3, 9, 30), 60, 1), run(3, 'implement', at(3, 9, 40), 10, 1)],
+    });
+    assert.deepEqual(r.timeByWeek[1], { week: '2026-W45', machineMs: 90 * MIN, waitingMs: 7 * HOUR, waitingItems: 3 });
+  });
+
+  test('a week never has more than a week of waiting, however many items wait all of it', () => {
+    const from = at(2), until = at(9);
+    const many = Array.from({ length: 40 }, (_, i) => ({ issue: i + 1, from: from - HOUR, to: null }));
+    const r = stats({ waits: many, runs: [], until, now: until });
+    assert.deepEqual(r.timeByWeek[1], { week: '2026-W45', machineMs: 0, waitingMs: until - from, waitingItems: 40 });
+  });
+
   test('a wait that goes on after the period is clipped at its end', () => {
-    const r = stats({ waits: [{ from: at(4, 10), to: null }], until: at(4, 11), now });
+    const r = stats({ waits: [{ issue: 22, from: at(4, 10), to: null }], until: at(4, 11), now });
     assert.deepEqual(r.timeByWeek.map((w) => w.waitingMs), [0, HOUR]);
   });
 
