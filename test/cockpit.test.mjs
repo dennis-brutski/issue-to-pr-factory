@@ -12,7 +12,7 @@ const run = (c, issue = 12) => c.state().runs.find((r) => r.issue === issue);
 
 describe('phase and warnings', () => {
   test('a fresh state is starting with nothing in it', () => {
-    assert.deepEqual(fresh().state(), { repo, phase: 'starting', warnings: [], poll: null, runs: [] });
+    assert.deepEqual(fresh().state(), { repo, phase: 'starting', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   });
 
   test('the factory started line sets the phase to running', () => {
@@ -357,5 +357,59 @@ describe('steps and activity', () => {
     s.runs[0].activity[0].text = 'changed';
     assert.deepEqual(run(c).steps, [{ name: 'gate', kind: 'agent', at: 2, failed: false }]);
     assert.deepEqual(run(c).activity, [{ session: 'gate', text: 'x', at: 3 }]);
+  });
+});
+
+describe('next check', () => {
+  const T = new Date(2026, 11, 5, 2, 53).getTime();
+
+  test('a check line sets the next check to its time plus pollSec', () => {
+    const c = cockpit({ repo, pollSec: () => 60 });
+    c.feed('0 eligible', T);
+    assert.equal(c.state().nextCheckAt, T + 60000);
+  });
+
+  test('the same check line again moves the next check on and changes the state', () => {
+    const c = cockpit({ repo, pollSec: () => 60 });
+    c.feed('2 running · plan 5h 54%', T);
+    assert.equal(c.feed('2 running · plan 5h 54%', T + 90000), true);
+    assert.equal(c.state().nextCheckAt, T + 90000 + 60000);
+  });
+
+  test('there is no next check before any check line', () => {
+    assert.equal(cockpit({ repo, pollSec: () => 60 }).state().nextCheckAt, null);
+  });
+
+  test('there is no next check once the factory is stopping or stopped', () => {
+    const c = cockpit({ repo, pollSec: () => 60 });
+    c.feed('0 eligible', T);
+    c.feed('stopping', T + 1);
+    assert.equal(c.state().nextCheckAt, null);
+    c.feed('0 eligible', T + 2);
+    assert.equal(c.state().nextCheckAt, null);
+    c.feed('stopped', T + 3);
+    assert.equal(c.state().nextCheckAt, null);
+  });
+
+  test('a pollSec changed between two check lines counts from the second', () => {
+    let sec = 60;
+    const c = cockpit({ repo, pollSec: () => sec });
+    c.feed('0 eligible', T);
+    sec = 300;
+    assert.equal(c.state().nextCheckAt, T + 60000);
+    c.feed('0 eligible', T + 60000);
+    assert.equal(c.state().nextCheckAt, T + 60000 + 300000);
+  });
+
+  test('a pollSec given as a number works too', () => {
+    const c = cockpit({ repo, pollSec: 120 });
+    c.feed('0 eligible', T);
+    assert.equal(c.state().nextCheckAt, T + 120000);
+  });
+
+  test('without a pollSec there is no next check, and the same check line changes nothing', () => {
+    const c = fresh([['0 eligible', T]]);
+    assert.equal(c.state().nextCheckAt, null);
+    assert.equal(c.feed('0 eligible', T + 1), false);
   });
 });
