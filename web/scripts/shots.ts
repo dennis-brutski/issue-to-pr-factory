@@ -2,7 +2,7 @@
 // checks, for the review to compare (AGENTS.md, Look check). The page gets its fixed live state, settings, stats and
 // inbox (with its setup diff) from the fake API (scripts/fake-api.ts); Live, Stats and the inbox are shot, each beside
 // the prototype's own screen. History is shot while it loads, against an /api/history that never answers, beside the
-// prototype with Data → First load clicked.
+// prototype with Data → First load clicked; one run's page is shot too, its /api/history/:issue answers.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -35,6 +35,8 @@ const SCREENS: Screen[] = [
     path: '/#/history', hash: '#/history', suffix: '-history-loading', ready: () => ['[aria-busy="true"] .sk'],
     click: '[data-act="fetch"][data-v="loading"]',
   },
+  // One run's page, with its outcome card's auto-merge line, beside the prototype's run of #409 that auto-merged.
+  { path: '/#/history/198', hash: '#/history/409', suffix: '-history-run', ready: () => ['[data-auto-merge]'] },
 ];
 const api = await startFakeApi({ dist: DIST, history: 'hang' });
 const base = api.base;
