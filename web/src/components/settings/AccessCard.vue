@@ -1,12 +1,11 @@
 <!-- prototype: settingsH (the Access card) -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { access as readAccess } from '../../api';
+import { useAccess } from '../../composables/useAccess';
 import { useNow } from '../../composables/useNow';
 import { useToasts } from '../../composables/useToasts';
 import { clock } from '../../model/format';
 import { fingerprintGroups } from '../../model/settings';
-import type { Access } from '../../types';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import BaseCard from '../base/BaseCard.vue';
@@ -14,9 +13,8 @@ import QrCode from './QrCode.vue';
 
 const QR_MS = 60_000;
 
-// The addresses stay in this component only: the home link holds the login token.
-const addresses = ref<Access | null>(null);
-const error = ref<string | null>(null);
+// Read once and shared with the header; kept in memory only, as the home link holds the login token.
+const { data: addresses, error } = useAccess();
 const links = computed(() => [
   { label: 'this computer', url: addresses.value?.local ?? null },
   { label: 'home network', url: addresses.value?.home ?? null },
@@ -55,12 +53,9 @@ function onVisibility() {
   if (document.visibilityState === 'hidden') hideQr();
 }
 
-onMounted(async () => {
+onMounted(() => {
   window.addEventListener('blur', hideQr);
   document.addEventListener('visibilitychange', onVisibility);
-  const r = await readAccess();
-  if (r.ok) addresses.value = r.answer;
-  else error.value = r.error;
 });
 onUnmounted(() => {
   hideQr();

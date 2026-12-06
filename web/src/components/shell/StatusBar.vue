@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
+import { useAccess } from '../../composables/useAccess';
 import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
 import FactoryStop from './FactoryStop.vue';
@@ -29,6 +30,8 @@ watch(() => warnings.value.length, (n) => {
 });
 // The home-network link goes to Settings, so it shows only once that page exists.
 const settings = computed(() => hasSettings(router));
+// Where the page opens: nothing until the addresses came.
+const where = useAccess().data;
 </script>
 
 <template>
@@ -78,14 +81,20 @@ const settings = computed(() => hasSettings(router));
     <span class="grow" />
     <FactoryStop />
     <RouterLink
-      v-if="settings"
+      v-if="settings && where?.home"
       class="sb-btn"
       to="/settings"
       data-home
-      title="Open the cockpit on your phone: its home network link is in Settings"
+      title="Also open on your home network: scan the QR code in Settings"
     >
-      <AppIcon name="lock" />home network
+      <AppIcon name="qr" />home network
     </RouterLink>
+    <span
+      v-else-if="settings && where && !where.home"
+      class="sb-i"
+      data-local
+      title="The page opens only on this computer. Set webHost to open it on your phone too (README, Cockpit page)"
+    ><AppIcon name="monitor" />this computer only</span>
     <ThemeSwitch />
   </header>
   <WarningsPopover
