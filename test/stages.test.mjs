@@ -1348,6 +1348,31 @@ describe('automerge', () => {
     assert.deepEqual(steps.map((s) => [s.ok, s.result]), [[true, 'off in the settings']]);
   });
 
+  test('a run whose pull request a violation leaves a draft records an auto-merge step that says draft', async () => {
+    const x = deps({ sessions: [ok(gate()), work, ok({ verdict: 'clean', findings: [], test_concerns: ['a test was weakened'] })] });
+    const root = tempDir('factory-automerge-step-');
+    x.d.ws = { ...x.d.ws, paths: fakeWorkspace({}, root).paths };
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.match(r.detail, /\ndraft: /);
+    const steps = readFileSync(join(root, 'logs', 'issue-7', 'steps.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+      .filter((s) => s.step === 'auto-merge');
+    assert.deepEqual(steps.map((s) => [s.ok, s.result]), [[true, 'not auto-merged: draft']]);
+    assert.deepEqual(merges(x), []);
+  });
+
+  test('a draft with autoMerge off records no auto-merge step', async () => {
+    const x = deps({ autoMerge: false, sessions: [ok(gate()), work, ok({ verdict: 'clean', findings: [], test_concerns: ['a test was weakened'] })] });
+    const root = tempDir('factory-automerge-step-');
+    x.d.ws = { ...x.d.ws, paths: fakeWorkspace({}, root).paths };
+    const r = await runItem(issue, 'implement', x.d, 4201);
+    assert.equal(r.outcome, 'done', r.detail);
+    assert.match(r.detail, /\ndraft: /);
+    const file = join(root, 'logs', 'issue-7', 'steps.jsonl');
+    const steps = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    assert.deepEqual(steps.filter((s) => s.step === 'auto-merge'), []);
+  });
+
   test('a rework run never auto-merges', async () => {
     const x = deps({ sessions: [work] });
     const r = await runItem(pullRequestItem, 'review', x.d, 4201);
