@@ -31,7 +31,7 @@ Every past run: its stage, outcome, sessions, duration, cost, and denied tool ca
 
 ## One run
 
-Open a run in History to see it step by step: the timeline of factory steps and agent sessions, who spent the time, and the outcome with its pull request. An issue that ran more than once lists its runs to switch between.
+Open a run in History to see it step by step: the timeline of factory steps and agent sessions, each session with the decisions it made (the gate's scores, questions and claims; the explore write-up's flags), who spent the time, and the outcome: its pull request, or the full stop reason, write-up or comment under Details. An issue that ran more than once lists its runs to switch between.
 
 ![One run: machine time, cost, sessions and denied at the top, the timeline of steps and sessions, who spent the time, and the outcome](img/cockpit-history-run.png)
 

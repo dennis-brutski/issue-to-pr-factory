@@ -7,12 +7,13 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
+import MarkdownText from '../components/base/MarkdownText.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
 import { duration, kindTitle, money } from '../model/format';
-import { lanesOf, outcomeShown, shownRun, timelineOf, waitedMs } from '../model/history';
+import { lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
 import type { HistoryIssue } from '../types';
 
 const route = useRoute();
@@ -25,6 +26,7 @@ const error = computed(() => (told.value ? null : read.error.value));
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
+const said = computed(() => (run.value ? outcomeText(run.value.outcome, run.value.text ?? null) : { detail: '', more: null }));
 const rows = computed(() => (run.value ? timelineOf(run.value, now.value) : []));
 const lanes = computed(() => (run.value ? lanesOf(run.value, now.value) : []));
 const waited = computed(() => (run.value?.waits.length ? waitedMs(run.value, now.value) : null));
@@ -220,6 +222,23 @@ const FITS = 12;
                 >
                   {{ r.detail }}
                 </div>
+                <details
+                  v-if="r.decisions.length"
+                  class="more decisions"
+                >
+                  <summary><AppIcon name="chevR" />Decisions</summary>
+                  <dl class="log">
+                    <template
+                      v-for="d in r.decisions"
+                      :key="d.key"
+                    >
+                      <dt>{{ d.key }}</dt>
+                      <dd>
+                        <MarkdownText :text="d.text" />
+                      </dd>
+                    </template>
+                  </dl>
+                </details>
               </div>
               <span class="td">{{ duration(r.ms / 1000) }}</span>
             </li>
@@ -277,6 +296,25 @@ const FITS = 12;
           >
             {{ outcome.note }}
           </div>
+          <div
+            v-if="said.detail"
+            class="dim small reason"
+          >
+            <MarkdownText
+              :text="said.detail"
+              inline
+            />
+          </div>
+          <details
+            v-if="said.more"
+            class="more"
+          >
+            <summary><AppIcon name="chevR" />Details</summary>
+            <MarkdownText
+              class="log"
+              :text="said.more"
+            />
+          </details>
         </BaseCard>
       </div>
     </div>
@@ -329,5 +367,13 @@ const FITS = 12;
 .b-fail{background:var(--fail-bg);color:var(--fail);border:1px solid var(--fail)}
 .gap{height:.9rem}
 .outc{padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.5rem}
+details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+details.more[open] summary .ico{transform:rotate(90deg)}
+details.decisions{margin-top:.3rem}
+.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);line-height:1.6}
+dl.log{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .8rem}
+dl.log dt{font-weight:600;color:var(--text)}
+dl.log dd{margin:0}
 @media (max-width:1100px){.split{grid-template-columns:1fr}}
 </style>

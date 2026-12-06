@@ -1,6 +1,7 @@
 // What the History pages show of past runs: the search and filters, the totals, the outcome, the timeline and the lanes.
 import type { HistoryIssue, HistoryItem } from '../types';
 import { duration, money, tokens } from './format';
+import { detailOf } from './inbox';
 
 type Outcome = HistoryItem['outcome'];
 type IssueRun = HistoryIssue['runs'][number];
@@ -74,8 +75,14 @@ export function waitedMs(run: IssueRun, now: number): number {
   return run.waits.reduce((a, w) => a + Math.max(0, (w.to ?? now) - w.from), 0);
 }
 
-/** One row of a run's timeline: a session, a factory step, or a wait for the owner. `ms` is how long it took. */
-export interface TimelineRow { kind: 'agent' | 'factory' | 'wait'; name: string; at: number; ms: number; failed: boolean; detail: string; note: string }
+/**
+ * One row of a run's timeline: a session, a factory step, or a wait for the owner. `ms` is how long it took;
+ * `decisions` is what a session decided (decisionsOf), empty for other rows.
+ */
+export interface TimelineRow {
+  kind: 'agent' | 'factory' | 'wait'; name: string; at: number; ms: number; failed: boolean; detail: string; note: string;
+  decisions: { key: string; text: string }[];
+}
 
 const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
   if (!u) return '';
@@ -92,11 +99,11 @@ const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
  */
 export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
   const rows: TimelineRow[] = [
-    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: '', note: '' })),
+    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: '', note: '', decisions: [] })),
     ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
-      detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}` })),
+      detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}`, decisions: decisionsOf(s.output ?? null) })),
     ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
-      detail: w.to === null ? 'still waiting' : '', note: '' })),
+      detail: w.to === null ? 'still waiting' : '', note: '', decisions: [] })),
   ];
   const order = { factory: 0, agent: 1, wait: 2 };
   return rows.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
@@ -129,4 +136,44 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
     { name: 'factory' as const, blocks: lane('factory') },
     ...(run.waits.length ? [{ name: 'you' as const, blocks: lane('wait') }] : []),
   ];
+}
+
+/**
+ * What the outcome card says of the comment that told a run's outcome: for a stop, the reason's first paragraph and
+ * the whole reason (detailOf); for a write-up, a push or a usage-limit wait, the whole comment as details.
+ * @param outcome what the run ended in
+ * @param text the comment that told it; null when none did
+ * @returns the line to show and the details; empty and null when there is nothing to add (a pull request links itself)
+ */
+export function outcomeText(outcome: Outcome, text: string | null): { detail: string; more: string | null } {
+  if (text === null || outcome.kind === 'pull request' || outcome.kind === 'unknown') return { detail: '', more: null };
+  if (outcome.kind === 'stopped') return detailOf(text);
+  return { detail: '', more: text };
+}
+
+// A value inside a decision, on one line.
+const inline = (v: unknown): string => {
+  if (v === null || v === undefined) return 'none';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (Array.isArray(v)) return v.map(inline).join(', ');
+  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k} ${inline(x)}`).join(' · ');
+  return String(v);
+};
+
+// A list item's words: an object's keys and values, or the item itself.
+const item = (v: unknown): string => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.entries(v).map(([k, x]) => `${k.replace(/_/g, ' ')}: ${inline(x)}`).join(' · ')
+  : inline(v));
+
+/**
+ * What a session decided, from its structured output: each key in words, a list as a markdown list, an empty one as
+ * `none`. The confidence is left out: the timeline row shows it.
+ * @param output the session's structured output; null when it has none
+ * @returns one entry per key, in the output's order; `text` is markdown
+ */
+export function decisionsOf(output: Record<string, unknown> | null): { key: string; text: string }[] {
+  return Object.entries(output ?? {}).filter(([k]) => k !== 'confidence').map(([k, v]) => ({
+    key: k.replace(/_/g, ' '),
+    text: Array.isArray(v) ? (v.length ? v.map((x) => `- ${item(x)}`).join('\n') : 'none') : inline(v),
+  }));
 }
