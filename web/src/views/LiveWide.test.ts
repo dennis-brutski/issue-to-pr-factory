@@ -1,7 +1,7 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { makeInbox, makeReady, makeStopped } from '../components/inbox/fixtures';
+import { makeInbox, makeQueued, makeReady, makeStopped } from '../components/inbox/fixtures';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import { makeRun, NOW } from '../components/live/fixtures';
 import RunCard from '../components/live/RunCard.vue';
@@ -210,4 +210,33 @@ test('a failed stats read is tried again on the next tick', async () => {
   await flushPromises();
   expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(true);
   wide.unmount();
+});
+
+test('Next up lists the queued issues before Waits for you, linking to GitHub', async () => {
+  const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423, { waitsFor: ['#420'] })], ready: [makeReady(5)] });
+  await wide.vm.$nextTick();
+  const labels = wide.findAll('section[aria-label]').map((s) => s.attributes('aria-label'));
+  expect(labels.indexOf('Next up')).toBeLessThan(labels.indexOf('Waits for you'));
+  const next = wide.find('[aria-label="Next up"]');
+  expect(next.find('.sec-h').text()).toBe('Next up2');
+  expect(next.findAll('a').map((a) => a.attributes('href'))).toEqual([
+    'https://github.com/acme/score-pad/issues/420', 'https://github.com/acme/score-pad/issues/423']);
+  expect(next.text()).toContain('waits for #420');
+});
+
+test('Next up is left out while nothing is queued', async () => {
+  const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox();
+  await wide.vm.$nextTick();
+  expect(wide.find('[aria-label="Next up"]').exists()).toBe(false);
+});
+
+test('nothing running with a queue says how many wait for the next poll', async () => {
+  const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423)] });
+  await wide.vm.$nextTick();
+  expect(wide.text()).toContain('Nothing running.');
+  expect(wide.text()).toContain('2 issues wait for the next poll.');
+  expect(wide.text()).not.toContain('Nothing to do.');
 });

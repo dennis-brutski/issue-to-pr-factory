@@ -1,5 +1,5 @@
 // Inbox entries for the tests, with every field set; pass the fields a test cares about.
-import type { Inbox, Ready, Setup, Stopped } from '../../types';
+import type { Inbox, Queued, Ready, Setup, Stopped } from '../../types';
 
 export const SHA = 'a1b2c3d'.padEnd(40, '0');
 
@@ -18,6 +18,12 @@ export function makeReady(number: number, over: Partial<Ready> = {}): Ready {
   return { number, title: `Issue ${number}`, url: `https://github.com/acme/score-pad/issues/${number}`, priority: null, effort: null, body: '', ...over };
 }
 
+/** A labelled issue the factory takes next. @param number the issue @param over the fields to change @returns the entry */
+export function makeQueued(number: number, over: Partial<Queued> = {}): Queued {
+  return { number, title: `Issue ${number}`, url: `https://github.com/acme/score-pad/issues/${number}`, stage: 'implement', priority: null,
+    effort: null, waitsFor: [], ...over };
+}
+
 /** A stop before setup on package.json at SHA. @param over the fields to change @returns the entry */
 export function makeSetup(over: Partial<Setup> = {}): Setup {
   return { ...makeStopped({ label: 'protected files (before setup)', ...over }), sha: SHA, files: ['package.json'], ...over };
@@ -25,7 +31,7 @@ export function makeSetup(over: Partial<Setup> = {}): Setup {
 
 /** An inbox. @param over the lists to set @returns the inbox */
 export function makeInbox(over: Partial<Inbox> = {}): Inbox {
-  return { stopped: [], ready: [], backlog: [], setup: [], ...over };
+  return { stopped: [], ready: [], backlog: [], setup: [], queued: [], ...over };
 }
 
 /** A setup diff of two protected files, package.json then .npmrc. */

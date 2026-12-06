@@ -1,4 +1,4 @@
-<!-- prototype: livePhoneH (the queue count comes with its data), liveConnectingH -->
+<!-- prototype: livePhoneH, liveConnectingH -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -68,6 +68,14 @@ const head = computed(() => {
           </div>
           <div class="faint n-l">
             wait for you
+          </div>
+        </div>
+        <div data-count="queued">
+          <div class="mono n">
+            {{ known ? inbox.queued.length : '—' }}
+          </div>
+          <div class="faint n-l">
+            queued
           </div>
         </div>
       </div>

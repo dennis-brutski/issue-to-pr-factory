@@ -1,7 +1,9 @@
-<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
+<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside).
+     Next up (the queue, before Waits for you) is not in the prototype. -->
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
+import IssueTag from '../components/base/IssueTag.vue';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
@@ -13,6 +15,7 @@ import CostChart from '../components/stats/CostChart.vue';
 import PrChart from '../components/stats/PrChart.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
 import { useMedia } from '../composables/useMedia';
+import { queuedWait } from '../model/inbox';
 import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 import { useSettingsStore } from '../stores/settings';
@@ -105,38 +108,67 @@ onUnmounted(stop);
         </div>
       </section>
     </div>
-    <section
-      class="waits"
-      aria-label="Waits for you"
-    >
-      <div class="sec-h">
-        <h2>Waits for you</h2>
-        <span
-          v-if="inbox.inbox"
-          class="badge"
-        >{{ inbox.count }}</span>
-      </div>
-      <InboxSkeleton
-        v-if="inbox.loading"
-        :cards="1"
-      />
-      <InboxError
-        v-else-if="inbox.unread"
-        :error="inbox.error ?? ''"
-      />
-      <div
-        v-else-if="inbox.count"
-        class="icols"
+    <div class="side">
+      <section
+        v-if="inbox.queued.length"
+        aria-label="Next up"
       >
-        <InboxCard
-          v-for="entry in inbox.items"
-          :key="`${entry.kind}-${entry.item.number}`"
-          :entry="entry"
-          compact
+        <div class="sec-h">
+          <h2>Next up</h2>
+          <span class="faint mono n">{{ inbox.queued.length }}</span>
+        </div>
+        <ol class="queue">
+          <li
+            v-for="q in inbox.queued"
+            :key="q.number"
+          >
+            <a
+              class="qrow"
+              :href="q.url"
+              target="_blank"
+              rel="noopener"
+              :title="`Open #${q.number} on GitHub`"
+            >
+              <IssueTag :issue="q.number" /><span class="q-title">{{ q.title }}</span>
+              <span class="mono dim q-stage">{{ q.stage }}</span>
+              <span class="q-wait">{{ queuedWait(q) }}</span>
+            </a>
+          </li>
+        </ol>
+      </section>
+      <section
+        class="waits"
+        aria-label="Waits for you"
+      >
+        <div class="sec-h">
+          <h2>Waits for you</h2>
+          <span
+            v-if="inbox.inbox"
+            class="badge"
+          >{{ inbox.count }}</span>
+        </div>
+        <InboxSkeleton
+          v-if="inbox.loading"
+          :cards="1"
         />
-      </div>
-      <InboxEmpty v-else />
-    </section>
+        <InboxError
+          v-else-if="inbox.unread"
+          :error="inbox.error ?? ''"
+        />
+        <div
+          v-else-if="inbox.count"
+          class="icols"
+        >
+          <InboxCard
+            v-for="entry in inbox.items"
+            :key="`${entry.kind}-${entry.item.number}`"
+            :entry="entry"
+            compact
+          />
+        </div>
+        <InboxEmpty v-else />
+      </section>
+    </div>
   </div>
 </template>
 
@@ -155,6 +187,13 @@ onUnmounted(stop);
 .icols{display:grid;grid-template-columns:repeat(auto-fill,minmax(24rem,1fr));gap:1rem;align-items:start}
 /* On a 4K screen the inbox is a column beside the runs and the last 30 days (prototype: big). */
 @media (min-width:3200px){.cols{grid-template-columns:minmax(0,1fr) 28rem}.icols{grid-template-columns:1fr}}
+.side{display:grid;gap:1.5rem;min-width:0}
+.queue{list-style:none;margin:0;padding:0;display:grid;gap:.25rem}
+.qrow{display:flex;align-items:baseline;gap:.6rem;padding:.4rem .6rem;border-radius:var(--r-md);text-decoration:none;color:inherit;min-width:0}
+.qrow:hover{background:var(--surface-2)}
+.q-title{font-size:var(--t-sm);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.q-stage,.q-wait{font-size:var(--t-xs);white-space:nowrap}
+.q-wait{color:var(--wait)}
 .grid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem;margin-top:1rem}
 .s3{grid-column:span 3}
 </style>

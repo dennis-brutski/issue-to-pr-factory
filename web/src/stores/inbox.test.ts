@@ -2,8 +2,10 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { inbox } from '../api';
-import { makeInbox, makeReady, makeSetup, makeStopped } from '../components/inbox/fixtures';
+import { makeInbox, makeQueued, makeReady, makeSetup, makeStopped } from '../components/inbox/fixtures';
+import { makeRun } from '../components/live/fixtures';
 import { useToasts } from '../composables/useToasts';
+import { useCockpitStore } from './cockpit';
 import { useInboxStore } from './inbox';
 
 vi.mock('../api', () => ({ inbox: vi.fn() }));
@@ -105,4 +107,15 @@ test('an older failed load does not set the error over a newer answer', async ()
   answers[0]({ ok: false, error: 'gh failed' });
   await older;
   expect(store.error).toBeNull();
+});
+
+test('queued leaves out the issues running now, and does not count as waiting for you', async () => {
+  read.mockResolvedValue({ ok: true, inbox: makeInbox({ queued: [makeQueued(3), makeQueued(1), makeQueued(2)] }) });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null,
+    runs: [makeRun({ issue: 1 }), makeRun({ issue: 2, status: 'done', endedAt: 1, end: 'merged' })] });
+  const store = useInboxStore();
+  expect(store.queued).toEqual([]);
+  await store.load();
+  expect(store.queued.map((q) => q.number)).toEqual([3, 2]);
+  expect(store.count).toBe(0);
 });

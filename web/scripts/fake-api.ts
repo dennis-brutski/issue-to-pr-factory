@@ -121,7 +121,8 @@ function statsFor(days: number, now: number): Stats {
   };
 }
 
-// What waits, as in the prototype: a not-clear stop, a failed check reworked twice, a setup approval and a ready issue.
+// What waits, as in the prototype: a not-clear stop, a failed check reworked twice, a setup approval and a ready issue;
+// and the queue: #420 waits for a free slot, #423 waits for #420.
 function inboxAt(now: number): Inbox {
   const ago = (s: number) => new Date(now - s * 1000).toISOString();
   const url = (n: number) => `https://github.com/dennis-brutski/score-pad/issues/${n}`;
@@ -159,6 +160,10 @@ function inboxAt(now: number): Inbox {
       body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.',
     }],
     backlog: [],
+    queued: [
+      { number: 420, title: 'Undo the last score entry', url: url(420), stage: 'implement', priority: 'high', effort: 'small', waitsFor: [] },
+      { number: 423, title: 'Export a game as CSV', url: url(423), stage: 'implement', priority: null, effort: null, waitsFor: ['#420'] },
+    ],
   };
 }
 

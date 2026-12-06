@@ -22,3 +22,5 @@ It reads back only the issue number and that list, from its own part between `Cl
 **cockpit**: the local web page the factory serves unless `webPort` is null (`lib/web.mjs`): live runs, inbox, history, stats and settings, and it can stop a run or the factory. Opened only through the link the terminal prints (ADR 0011).
 
 **backlog**: an open issue with the plain `backlog` label (`BACKLOG` in `lib/ready.mjs`): kept open to build later, so not ready to approve. Not a factory label: no stage starts or stops on it. The cockpit inbox lists it under the Backlog filter.
+
+**queue**: the labelled items the factory would start or that wait for other issues, in the order the loop takes them (highest priority, then lowest effort, then oldest; `queued` in `lib/inbox.mjs`). The cockpit shows it as Queued in the rail and Next up on Live. Worked out from the inbox's cached lists, so it can be up to 15 s old, and it does not know about a usage-limit wait or the free slots.

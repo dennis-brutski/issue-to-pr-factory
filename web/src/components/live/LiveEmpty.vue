@@ -1,16 +1,31 @@
 <!-- prototype: emptyLiveH -->
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useInboxStore } from '../../stores/inbox';
 import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
+
+const inbox = useInboxStore();
+// Issues in the queue: nothing runs yet, but there is something to do.
+const queued = computed(() => inbox.queued.length);
 </script>
 
 <template>
   <BaseCard class="empty">
-    <div class="em-i">
-      <AppIcon name="tag" />
-    </div>
-    <b>Nothing to do.</b>
-    <span class="dim">Label an issue <span class="mono hint">agent:implement</span> to start.</span>
+    <template v-if="queued">
+      <div class="em-i">
+        <AppIcon name="time" />
+      </div>
+      <b>Nothing running.</b>
+      <span class="dim">{{ queued }} issue{{ queued > 1 ? 's' : '' }} wait{{ queued > 1 ? '' : 's' }} for the next poll.</span>
+    </template>
+    <template v-else>
+      <div class="em-i">
+        <AppIcon name="tag" />
+      </div>
+      <b>Nothing to do.</b>
+      <span class="dim">Label an issue <span class="mono hint">agent:implement</span> to start.</span>
+    </template>
     <slot />
   </BaseCard>
 </template>
