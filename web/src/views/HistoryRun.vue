@@ -8,6 +8,7 @@ import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import MarkdownText from '../components/base/MarkdownText.vue';
+import MoreDetails from '../components/base/MoreDetails.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
@@ -222,12 +223,12 @@ const FITS = 12;
                 >
                   {{ r.detail }}
                 </div>
-                <details
+                <MoreDetails
                   v-if="r.decisions.length"
-                  class="more decisions"
+                  class="decisions"
+                  label="Decisions"
                 >
-                  <summary><AppIcon name="chevR" />Decisions</summary>
-                  <dl class="log">
+                  <dl class="pairs">
                     <template
                       v-for="d in r.decisions"
                       :key="d.key"
@@ -238,7 +239,7 @@ const FITS = 12;
                       </dd>
                     </template>
                   </dl>
-                </details>
+                </MoreDetails>
               </div>
               <span class="td">{{ duration(r.ms / 1000) }}</span>
             </li>
@@ -305,16 +306,9 @@ const FITS = 12;
               inline
             />
           </div>
-          <details
-            v-if="said.more"
-            class="more"
-          >
-            <summary><AppIcon name="chevR" />Details</summary>
-            <MarkdownText
-              class="log"
-              :text="said.more"
-            />
-          </details>
+          <MoreDetails v-if="said.more">
+            <MarkdownText :text="said.more" />
+          </MoreDetails>
         </BaseCard>
       </div>
     </div>
@@ -367,13 +361,9 @@ const FITS = 12;
 .b-fail{background:var(--fail-bg);color:var(--fail);border:1px solid var(--fail)}
 .gap{height:.9rem}
 .outc{padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.5rem}
-details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
-details.more summary::-webkit-details-marker{display:none}
-details.more[open] summary .ico{transform:rotate(90deg)}
-details.decisions{margin-top:.3rem}
-.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);line-height:1.6}
-dl.log{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .8rem}
-dl.log dt{font-weight:600;color:var(--text)}
-dl.log dd{margin:0}
+.decisions{margin-top:.3rem}
+dl.pairs{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .8rem}
+dl.pairs dt{font-weight:600;color:var(--text)}
+dl.pairs dd{margin:0}
 @media (max-width:1100px){.split{grid-template-columns:1fr}}
 </style>
