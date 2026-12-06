@@ -222,6 +222,19 @@ test('with the store logged out, the page says to open the printed link', async 
   expect(app.find('.sb').exists()).toBe(false);
 });
 
+test('once the factory has stopped and the stream is lost, the page says to close this tab and stops retrying', async () => {
+  const app = mountApp();
+  const source = FakeEventSource.last;
+  receive({ phase: 'stopped' });
+  source.onerror?.();
+  await app.vm.$nextTick();
+  expect(useCockpitStore().connection).toBe('ended');
+  expect(app.text()).toContain('close this tab');
+  expect(app.find('.banner').exists()).toBe(false);
+  expect(app.find('.sb').exists()).toBe(false);
+  expect(source.closed).toBe(true);
+});
+
 test('offline, the frame is dimmed', async () => {
   const app = mountApp();
   expect(app.find('.app').classes()).not.toContain('is-off');

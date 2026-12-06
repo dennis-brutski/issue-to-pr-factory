@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import type { CockpitState, Run } from '../types';
 
-export type Connection = 'connecting' | 'live' | 'offline' | 'loggedOut';
+export type Connection = 'connecting' | 'live' | 'offline' | 'ended' | 'loggedOut';
 
 /** The factory's live state, how the page is connected to it, and when it froze (`null` while live). */
 export const useCockpitStore = defineStore('cockpit', {
@@ -27,9 +27,12 @@ export const useCockpitStore = defineStore('cockpit', {
       this.connection = 'live';
       this.frozenAt = null;
     },
-    /** The stream is lost: keeps the last state and the time it first froze. */
+    /**
+     * The stream is lost: keeps the last state and the time it first froze.
+     * Once the factory stops or has stopped it does not come back, so the connection has ended.
+     */
     lost() {
-      this.connection = 'offline';
+      this.connection = this.halted ? 'ended' : 'offline';
       this.frozenAt ??= Date.now();
     },
     /** The factory no longer knows this login (it restarted with a new token). */

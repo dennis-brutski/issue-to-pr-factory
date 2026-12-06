@@ -88,3 +88,20 @@ test('halted is true while the factory stops and once it has stopped', () => {
     expect(store.halted).toBe(halted);
   }
 });
+
+test('lost() once the factory stops or has stopped ends the connection', () => {
+  for (const phase of ['stopping', 'stopped'] as const) {
+    setActivePinia(createPinia());
+    const store = useCockpitStore();
+    store.receive({ ...state([]), phase });
+    store.lost();
+    expect(store.connection).toBe('ended');
+  }
+});
+
+test('lost() while the factory runs is offline', () => {
+  const store = useCockpitStore();
+  store.receive({ ...state([]), phase: 'running' });
+  store.lost();
+  expect(store.connection).toBe('offline');
+});
