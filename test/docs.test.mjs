@@ -63,3 +63,25 @@ describe('startup warnings', () => {
     assert.ok(warnings.includes(`- \`\` warning: ${drift} \`\` — `), 'drift warning');
   });
 });
+
+describe('README sections', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const section = (heading) => {
+    const start = readme.indexOf(`\n## ${heading}\n`);
+    assert.ok(start >= 0, heading);
+    const end = readme.indexOf('\n## ', start + 1);
+    return readme.slice(start, end < 0 ? undefined : end);
+  };
+
+  test('Cockpit page shows the Live picture with alt text right under its first paragraph, and links to docs/cockpit.md', () => {
+    const [headingAndFirst, next] = section('Cockpit page').split('\n\n');
+    assert.match(headingAndFirst, /^\n## Cockpit page\n\S/, 'first paragraph');
+    assert.match(next, /^!\[[^\]]{20,}\]\(docs\/img\/cockpit-live\.png\)$/);
+    assert.ok(section('Cockpit page').includes('(docs/cockpit.md)'), 'link to docs/cockpit.md');
+  });
+
+  test('Labels lists the backlog label', async () => {
+    const { BACKLOG } = await import('../lib/ready.mjs');
+    assert.match(section('Labels'), new RegExp(`^\\| \`${BACKLOG}\` \\| issue \\| .+ \\|$`, 'm'));
+  });
+});

@@ -9,7 +9,7 @@ Two hard guarantees:
 - **It runs only while you have started it.** No service, no schedule, no webhook.
 - **It never pushes to the base branch.** It pushes `factory/issue-<n>` branches only. It never merges either, unless you turn on `autoMerge` (see [*How a run works*](docs/how-a-run-works.md)).
 
-While it runs, the factory serves the [cockpit page](#cockpit-page) on this machine only (`127.0.0.1:4711` by default), opened with a token link; `webPort: null` turns it off, and `webHost` opens it to the home network.
+While it runs, the factory serves the [cockpit page](#cockpit-page) on this machine only (`127.0.0.1:4711` by default), opened with a token link; `webPort: null` turns it off, and `webHost` opens it to the home network. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then.
 
 The factory has no dependencies: Node's standard library, `gh`, `git`, `bwrap` and `claude`. The factory itself needs nothing from `npm install`. Only the full cockpit page needs `npm --prefix web ci` once; without it the factory still runs and serves a bare page (see [Cockpit page](#cockpit-page)). `npm ci` adds the tools for working on the factory (lint, type check).
 
@@ -101,7 +101,11 @@ npm run start:local my-app         # agents on a local model instead of Claude (
 - If the factory itself hits an error it cannot go on from, it first parks every running issue (`agent:needs-human` and a comment with the error), then stops their sessions and exits.
 
 ## Cockpit page
-A web page to watch runs live, act on what waits in the inbox, look at history and stats, and see and change settings. It starts with the factory, on port 4711.
+A web page to watch runs live and see what is queued, act on what waits in the inbox, look at history and stats, and see and change settings. It starts with the factory, on port 4711.
+
+![The cockpit page's Live screen: the header with the repo, the running count and plan usage; the rail on the left with the running issues; two running issues side by side, each with its steps, the current step, cost and activity; and under them an issue that waits for you](docs/img/cockpit-live.png)
+
+*The cockpit's Live screen. Every screen, with a picture: [The cockpit page](docs/cockpit.md).*
 
 1. Install the page's packages once. Run this in the factory folder:
    ```sh
@@ -115,7 +119,7 @@ A web page to watch runs live, act on what waits in the inbox, look at history a
    With one factory per target, the second one finds the port taken: it warns and takes a free port instead.
 3. Start the factory. After `factory started` it prints `cockpit: http://127.0.0.1:<port>/?t=<token>`. Open that link. The token is new at every start, so open the new link after a restart.
 
-**On a phone:** also set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link and the certificate's fingerprint. The certificate is self-signed, so the browser warns once: compare the fingerprint then. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
+**On a phone:** the home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then. Once it works, also set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link and the certificate's fingerprint. The certificate is self-signed, so the browser warns once: compare the fingerprint then. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
 
 Only some settings can be changed on the page. For where they are saved, see step 1 of [Getting started](#getting-started).
 
@@ -128,6 +132,7 @@ You set one of these. Only labels **you** applied count.
 | `agent:implement` | issue | It is built test-first, reviewed, checked, and opened as a pull request. The label is removed once the pull request is open, also when it is a draft. On a stop without a pull request it stays; removing `agent:needs-human` tries again. |
 | `agent:review` | pull request | **Rework:** an agent session addresses your comments since the branch's last commit, answers in a 🏭 Rework comment, and the change is checked and pushed. The label is removed when done. On a stop it stays; removing `agent:needs-human` runs the rework again. |
 | `agent:merge` | pull request | The base branch is merged in and conflicts are resolved. The label is removed when done. The factory also does this by itself, without the label, when one of its own pull requests conflicts with the base branch. |
+| `backlog` | issue | The issue stays open to build later. The cockpit inbox shows it under Backlog, not as ready to approve. It is not a factory label: no run starts or stops on it, and it counts whoever set it. The factory creates it at start; **Backlog** and **Back to ready** in the inbox set and remove it. |
 
 The factory sets `agent:in-progress` while a run works on it, `agent:needs-human` when it stopped (the newest factory comment says why; **remove the label to try again**, see [When it stops](docs/when-it-stops.md)), and `agent:done` once the pull request is open.
 
