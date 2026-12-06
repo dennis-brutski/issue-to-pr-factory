@@ -580,3 +580,23 @@ test('POST /api/factory/stop with another Origin is refused and the factory keep
     assert.equal(await f.exited, 0, f.output());
   } finally { w.close(); }
 });
+
+test('POST /api/factory/stop with no run going: the last state on the event stream has phase stopped', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(() => polls(f) >= 1, 20000, 'the first poll');
+    const { link, cookie, send } = await enter(f);
+    const stream = await fetch(new URL('/api/events', link), { headers: { cookie } });
+    assert.equal(stream.status, 200);
+    /** @type {string[]} */
+    const got = [];
+    const reading = collect(stream, got);
+    await w.until(() => got.length > 0, 5000, 'the first state');
+    assert.deepEqual(await (await send('POST', '/api/factory/stop', {})).json(), { step: 'finish' });
+    assert.equal(await f.exited, 0, f.output());
+    await reading;
+    assert.equal(JSON.parse(got[got.length - 1]).phase, 'stopped', got.map((d) => JSON.parse(d).phase).join(' '));
+  } finally { w.close(); }
+});
