@@ -12,7 +12,7 @@ const stop = vi.mocked(stopFactory);
 let pinia: Pinia;
 
 function state(over: Partial<CockpitState> = {}): CockpitState {
-  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over };
+  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [], ...over };
 }
 
 function mountStop(s: CockpitState = state()) {

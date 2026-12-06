@@ -15,7 +15,7 @@ const cookieFor = (url) => `cockpit-${new URL(url).port}=${token}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @returns {import('../lib/cockpit-types.mjs').CockpitState} */
-const fresh = () => ({ repo: 'o/r', phase: 'running', warnings: [], poll: null, runs: [] });
+const fresh = () => ({ repo: 'o/r', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
 
 /** A server on any free port, with an empty dist inside a parent that holds a package.json. */
 async function serve(t, { index = null } = {}) {

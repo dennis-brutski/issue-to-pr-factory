@@ -16,7 +16,7 @@ import { createAppRouter } from '../router';
 function mountWide(runs: Run[]) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs });
   return mount(LiveWide, { global: { plugins: [pinia, createAppRouter(createMemoryHistory())] } });
 }
 
@@ -89,7 +89,7 @@ test('while connecting, Live says so in place of its sections, not Nothing to do
   expect(wide.findAll('.ghost')).toHaveLength(4);
   expect(wide.find('[aria-label="Running"]').exists()).toBe(false);
   expect(wide.text()).not.toContain('Nothing to do.');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   await wide.vm.$nextTick();
   const running = wide.find('[aria-label="Running"]');
   expect(wide.find('[aria-label="Live"]').exists()).toBe(false);
@@ -150,7 +150,7 @@ function widthWithStats(px: number) {
 function mountBig() {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   return mount(LiveWide, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } });
 }
 

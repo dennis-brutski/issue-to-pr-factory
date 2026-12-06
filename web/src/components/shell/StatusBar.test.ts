@@ -17,7 +17,7 @@ function run(issue: number, status: Run['status'] = 'running'): Run {
 }
 
 function state(over: Partial<CockpitState> = {}): CockpitState {
-  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [], ...over };
+  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [], ...over };
 }
 
 let pinia: Pinia;
@@ -162,4 +162,19 @@ test('a halted factory explains itself on hover', () => {
 test('the bar offers Stop factory, and Kill all now while the factory stops', () => {
   expect(mountBar(state()).find('[data-stop-factory]').text()).toBe('Stop factory');
   expect(mountBar(state({ phase: 'stopping' })).find('[data-kill-all]').text()).toBe('Kill all now');
+});
+
+test('the next check time shows right after the running item', () => {
+  const at = new Date(2026, 11, 5, 14, 30, 5).getTime();
+  const bar = mountBar(state({ poll: '0 eligible · plan 5h 54%', nextCheckAt: at }));
+  const items = bar.findAll('.sb-i');
+  expect(items[0].text()).toContain('running · 0');
+  expect(items[1].text()).toBe('next check 14:30:05');
+  expect(items[1].attributes('title')).toBe('When the factory next checks GitHub for labelled issues');
+});
+
+test('with no next check there is no next check item', () => {
+  const bar = mountBar(state({ poll: '0 eligible · plan 5h 54%', nextCheckAt: null }));
+  expect(bar.text()).not.toContain('next check');
+  expect(bar.findAll('.sb-i')[1].text()).toBe('plan 5h 54%');
 });
