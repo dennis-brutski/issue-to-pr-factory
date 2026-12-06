@@ -15,6 +15,7 @@ import { useTheme } from './composables/useTheme';
 import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
 import { useInboxStore } from './stores/inbox';
+import FactoryEnded from './views/FactoryEnded.vue';
 import LoggedOut from './views/LoggedOut.vue';
 
 const store = useCockpitStore();
@@ -51,6 +52,13 @@ let close: (() => void) | undefined;
 onMounted(() => {
   close = connect({ state: (s) => store.receive(s), lost: () => store.lost(), loggedOut: () => store.loggedOut() });
 });
+// A stopped factory does not come back: the page stops retrying.
+watch(
+  () => store.connection,
+  (c) => {
+    if (c === 'ended') close?.();
+  },
+);
 onUnmounted(() => {
   close?.();
   stopFocus();
@@ -59,6 +67,7 @@ onUnmounted(() => {
 
 <template>
   <LoggedOut v-if="store.connection === 'loggedOut'" />
+  <FactoryEnded v-else-if="store.connection === 'ended'" />
   <div
     v-else-if="layout === 'phone'"
     class="app phone"
