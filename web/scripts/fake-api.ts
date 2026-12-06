@@ -109,7 +109,8 @@ function statsFor(days: number, now: number): Stats {
     const d = new Date(now - (weeks - 1 - i) * 7 * DAY);
     const jan1 = Date.UTC(d.getUTCFullYear(), 0, 1);
     const week = Math.ceil(((d.getTime() - jan1) / DAY + new Date(jan1).getUTCDay() + 1) / 7);
-    return { week: `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`, machineMs: (3 + (i % 3)) * 3_600_000, waitingMs: (1 + (i % 2)) * 2_700_000 };
+    return { week: `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`, machineMs: (3 + (i % 3)) * 3_600_000,
+      waitingMs: (20 + 15 * (i % 3)) * 3_600_000, waitingItems: 2 + (i % 4) };
   });
   return {
     days,

@@ -1,4 +1,4 @@
-// The Stats page's bars: each value as a share of the period's highest one.
+// The Stats page's bars: each value as a share of the period's highest one, or of a whole week.
 import type { Stats } from '../types';
 
 export type PrKind = 'merged' | 'open' | 'draft' | 'closedUnmerged';
@@ -40,4 +40,35 @@ export function pullRequestBars(days: Stats['pullRequestsByDay']): PrBar[] {
  */
 export function weekLabel(week: string): string {
   return `w${week.slice(week.indexOf('W') + 1)}`;
+}
+
+const HOUR = 3_600_000;
+const WEEK = 7 * 24 * HOUR;
+
+/**
+ * Time in a week, short: minutes under an hour, hours under a day, else days and hours.
+ * @param ms
+ * @returns like `45m`, `13h 5m` or `4d 2h`
+ */
+export function weekDuration(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m}m`;
+  const [big, small, a, b] = m < 24 * 60 ? [Math.floor(m / 60), m % 60, 'h', 'm'] : [Math.floor(m / 1440), Math.floor((m % 1440) / 60), 'd', 'h'];
+  return small ? `${big}${a} ${small}${b}` : `${big}${a}`;
+}
+
+/**
+ * Each week's machine and waiting time as bars on one scale, where a full bar is the whole week.
+ * @param weeks the API's timeByWeek
+ * @returns per week its label, both widths in percent (at most 100), a short line of both times, and a line that says it all
+ */
+export function weekRows(weeks: Stats['timeByWeek']) {
+  const width = (ms: number) => Math.min(100, (ms / WEEK) * 100);
+  return weeks.map((w) => ({
+    week: weekLabel(w.week),
+    machineWidth: width(w.machineMs),
+    waitingWidth: width(w.waitingMs),
+    short: `${weekDuration(w.machineMs)} · ${weekDuration(w.waitingMs)}`,
+    text: `machine ${weekDuration(w.machineMs)} · waiting ${weekDuration(w.waitingMs)} (${w.waitingItems} ${w.waitingItems === 1 ? 'item' : 'items'})`,
+  }));
 }

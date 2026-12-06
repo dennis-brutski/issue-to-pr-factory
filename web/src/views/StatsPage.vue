@@ -9,8 +9,7 @@ import PrChart from '../components/stats/PrChart.vue';
 import StatsSkeleton from '../components/stats/StatsSkeleton.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
 import { useCached } from '../composables/useCached';
-import { duration } from '../model/format';
-import { percentOfMost, weekLabel } from '../model/stats';
+import { percentOfMost, weekRows } from '../model/stats';
 import type { Stats } from '../types';
 
 type Days = 7 | 30 | 90;
@@ -43,19 +42,11 @@ const stops = computed(() => {
 const weeks = computed(() => {
   const list = stats.value?.timeByWeek;
   if (!list) return null;
-  // A week's bar is as long as its share of the longest week.
-  const lengths = percentOfMost(list.map((w) => w.machineMs + w.waitingMs));
-  const rows = list.map((w, i) => {
-    const total = w.machineMs + w.waitingMs;
-    const share = (ms: number) => (total ? (ms / total) * lengths[i] : 0);
-    return {
-      week: weekLabel(w.week), machine: duration(w.machineMs / 1000), waiting: duration(w.waitingMs / 1000),
-      machineWidth: share(w.machineMs), waitingWidth: share(w.waitingMs),
-    };
-  });
+  // Each bar on the same scale: a full bar is the whole week.
+  const rows = weekRows(list);
   return {
     rows,
-    label: `Machine time and time waiting for you per week: ${rows.map((r) => `${r.week} ${r.machine} and ${r.waiting}`).join(', ')}`,
+    label: `Time per week with a run going and with something waiting for you: ${rows.map((r) => `${r.week} ${r.text}`).join(', ')}`,
   };
 });
 </script>
@@ -186,11 +177,13 @@ const weeks = computed(() => {
             v-for="w in weeks.rows"
             :key="w.week"
             class="wk"
+            :title="w.text"
           >
             <span class="faint mono xs">{{ w.week }}</span>
-            <div class="two">
+            <div class="trk">
               <span
                 class="m"
+                :class="{ on: w.machineWidth > 0 }"
                 :style="{ width: `${w.machineWidth}%` }"
               />
               <span
@@ -199,11 +192,11 @@ const weeks = computed(() => {
                 :style="{ width: `${w.waitingWidth}%` }"
               />
             </div>
-            <span class="mono xs c">{{ w.machine }} · {{ w.waiting }}</span>
+            <span class="mono xs c">{{ w.short }}</span>
           </div>
         </div>
-        <div class="faint xs">
-          all issues · machine time and time waiting for you
+        <div class="faint xs foot">
+          all issues · a full bar is one week
         </div>
       </BaseCard>
       <CostChart
@@ -247,8 +240,12 @@ const weeks = computed(() => {
 .hb{display:grid;grid-template-columns:10rem minmax(0,1fr) 1.5rem;gap:.6rem;align-items:center;font-size:var(--t-sm)}
 .hb-t{height:.8rem;border-radius:.2rem;background:var(--wait)}
 .wks{display:flex;flex-direction:column;gap:.6rem}
-.wk{display:grid;grid-template-columns:3rem minmax(0,1fr) 6.5rem;gap:.6rem;align-items:center;font-size:var(--t-sm)}
-.two{display:flex;height:1.1rem;border-radius:.25rem;overflow:hidden}
+.wk{display:grid;grid-template-columns:3rem minmax(0,1fr) auto;gap:.6rem;align-items:center;font-size:var(--t-sm)}
+/* One bar per week: machine time solid, the waiting time drawn over it hatched with a dashed edge. */
+.trk{position:relative;height:1.1rem;border-radius:.25rem;background:var(--surface-3);overflow:hidden}
+.trk>span{position:absolute;left:0;top:0;bottom:0;box-sizing:border-box;border-radius:.25rem}
+/* A few hours of a 168h week is a sliver: keep it in sight. */
+.trk>.on{min-width:.3rem}
 .m{background:var(--run)}
 .w{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px)}
 .w.on,.sw.w{border:1px dashed var(--wait)}

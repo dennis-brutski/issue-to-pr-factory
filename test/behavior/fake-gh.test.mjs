@@ -455,6 +455,15 @@ describe('label events', () => {
     for (const e of events) assert.ok(!Number.isNaN(Date.parse(e.at)));
   });
 
+  test('listLabelEvents also returns when each item was closed and reopened, with no label', async () => {
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    s.items[1].stateEvents = [{ event: 'closed', at: '2026-11-02T09:00:00Z' }, { event: 'reopened', at: '2026-11-03T09:00:00Z' }];
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(s));
+    const events = await gh.listLabelEvents(cfg);
+    assert.deepEqual(events.filter((e) => e.event !== 'labeled'),
+      [{ issue: 2, event: 'closed', at: '2026-11-02T09:00:00Z' }, { issue: 2, event: 'reopened', at: '2026-11-03T09:00:00Z' }]);
+  });
+
   test('listLabelEvents only reads, all pages', async () => {
     const before = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).items;
     await gh.listLabelEvents(cfg);
