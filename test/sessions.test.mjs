@@ -89,6 +89,16 @@ describe('issueLog', () => {
     assert.deepEqual(issueLog(dir).sessions.map((s) => s.confidence), [null, null, null]);
   });
 
+  test("keeps each session's structured output; null for one without, or that did not finish", () => {
+    const dir = join(tempDir('issue-log-output-'), 'issue-11');
+    write(logPath(dir, 1, 'explore', 1000), `${result({ structured_output: { writeup: 'Easy.', easy_to_undo: true, small_reach: false } })}\n--- stderr ---\n\n`);
+    write(logPath(dir, 2, 'gate', 2000), result());
+    write(logPath(dir, 3, 'implement', 3000), 'crashed');
+    mkdirSync(logPath(dir, 4, 'fix', 4000)); // named like a log, but cannot be read
+    assert.deepEqual(issueLog(dir).sessions.map((s) => s.output),
+      [{ writeup: 'Easy.', easy_to_undo: true, small_reach: false }, null, null, null]);
+  });
+
   test('a session that stopped at the usage limit is limited; one whose last limit event lets it go on is not', () => {
     const dir = join(tempDir('issue-log-limit-'), 'issue-10');
     const limit = (status) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status, rateLimitType: 'five_hour', resetsAt: 1_800_000_000 } });

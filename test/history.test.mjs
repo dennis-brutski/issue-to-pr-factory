@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { runsOf, outcomeOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
+import { runsOf, outcomeOf, toldOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath, logCache, readLog } from '../lib/sessions.mjs';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
@@ -12,7 +12,7 @@ const OWNER = 'dennis-brutski';
 const H = Date.parse('2026-11-01T10:00:00Z'); // the first run starts here
 const iso = (ms) => new Date(ms).toISOString();
 const usage = (turns, costUsd, durationMs = 1000) => ({ turns, durationMs, costUsd, tokensIn: 100, cachedIn: 50, tokensOut: 10, models: ['m'], denials: 0, reason: 'completed' });
-const session = (name, seq, at, u = usage(1, 0.1)) => ({ name, seq, at, usage: u, confidence: null, limited: false });
+const session = (name, seq, at, u = usage(1, 0.1)) => ({ name, seq, at, usage: u, confidence: null, limited: false, output: null });
 const step = (name, at, extra = {}) => ({ step: name, start: iso(at), ms: 500, ok: true, ...extra });
 
 describe('runsOf', () => {
@@ -284,5 +284,24 @@ describe('issueComments', () => {
     const r = issueComments(all, 7, OWNER);
     assert.equal(r.pullRequest, null);
     assert.deepEqual(r.comments.map((x) => x.on), [7]);
+  });
+});
+
+describe('toldOf', () => {
+  const run = { startedAt: H, nextAt: H + 3_600_000 };
+  const c = (body, minutes, author = OWNER) => ({ author, body, at: iso(H + minutes * 60_000) });
+
+  test('gives the outcome with the text of the comment that told it', () => {
+    const stop = stopped('implement', reasons.noChanges(), 'agent:needs-human');
+    assert.deepEqual(toldOf(run, [c(merged, 9), c(stop, 4)], OWNER), { outcome: { kind: 'stopped', label: 'no changes', stage: 'implement' }, text: stop });
+    const writeup = explore('It is easy.', true, true);
+    assert.deepEqual(toldOf(run, [c(writeup, 5)], OWNER), { outcome: { kind: 'write-up' }, text: writeup });
+  });
+
+  test('a usage-limit wait gives its own text; no comment gives none', () => {
+    const wait = usageLimitWait(H + 5 * 3_600_000);
+    assert.deepEqual(toldOf(run, [c(wait, 5)], OWNER), { outcome: { kind: 'usage limit' }, text: wait });
+    assert.deepEqual(toldOf({ ...run, limited: true }, [], OWNER), { outcome: { kind: 'usage limit' }, text: null });
+    assert.deepEqual(toldOf(run, [c('a plain comment', 5)], OWNER), { outcome: { kind: 'unknown' }, text: null });
   });
 });
