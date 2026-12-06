@@ -139,11 +139,13 @@ test('POST /api/runs/<n>/stop from the page stops the session, and the run parks
       method: 'POST', body: '{}', headers: { cookie, origin, 'content-type': 'application/json' },
     });
     // The session may take a moment to register its stopper after it starts.
-    let res = await stop();
-    for (let i = 0; res.status === 409 && i < 50; i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      res = await stop();
-    }
+    /** @type {Response | undefined} */
+    let last;
+    await w.until(async () => {
+      last = await stop();
+      return last.status !== 409;
+    }, 20000, 'the session to accept the stop');
+    const res = /** @type {Response} */ (last);
     assert.equal(res.status, 200, await res.clone().text());
     assert.deepEqual(await res.json(), { stopped: n });
     await w.until(settled(w, n, 'agent:needs-human'), 20000, 'agent:needs-human');
