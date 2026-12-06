@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
 import { config } from '../../config.mjs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
 import { gate, settled, implement } from './steps.mjs';
@@ -270,5 +270,31 @@ test('a park line printed after a wait for its label returned does not stop a la
     await w.until(() => w.item(n).labels.includes('agent:needs-human'), 20000, 'the park label');
     const ready = Date.now() + 3000; // longer than the settle time after a park
     await w.until(() => Date.now() > ready, 1000, 'a condition after the park');
+  } finally { w.close(); }
+});
+test('w.script waits for the script lock and keeps the steps of both writers', async () => {
+  const w = await world();
+  try {
+    const script = join(w.dir, 'claude-script.json');
+    // Another writer, as the fake claude: it takes the lock, reads, and writes its step only later.
+    const lockUrl = new URL('./fakes/lock.mjs', import.meta.url).href;
+    const other = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+      import { acquireLock } from ${JSON.stringify(lockUrl)};
+      const file = process.argv[1], lock = file + '.lock';
+      acquireLock(lock);
+      const s = JSON.parse(readFileSync(file, 'utf8'));
+      process.stdout.write('locked\\n');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      s[1] = [...(s[1] ?? []), { session: 'gate' }];
+      writeFileSync(file, JSON.stringify(s));
+      rmSync(lock);
+    `, script], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const exited = new Promise((resolve) => other.on('exit', resolve));
+    await new Promise((resolve) => other.stdout.on('data', (d) => { if (String(d).includes('locked')) resolve(undefined); }));
+    w.script(1, [{ session: 'implement' }]);
+    assert.equal(await exited, 0);
+    assert.deepEqual(JSON.parse(readFileSync(script, 'utf8'))[1].map((s) => s.session), ['gate', 'implement']);
+    assert.equal(existsSync(`${script}.lock`), false);
   } finally { w.close(); }
 });
