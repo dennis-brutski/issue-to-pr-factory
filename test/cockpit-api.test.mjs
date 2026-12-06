@@ -573,6 +573,15 @@ test("one issue's history has its runs in full, with outcome, waits and its pull
   assert.deepEqual([second.stage, second.outcome, second.waits], ['review', { kind: 'pushed' }, [{ from: min(66), to: null }]]);
 });
 
+test("one issue's history gives each run the text of the comment that told its outcome, and each session's output", async () => {
+  const { one, list } = historySetup();
+  const runs = (await one(7)).body.runs;
+  assert.deepEqual(runs.map((x) => x.text), [pullRequest('https://github.com/me/web/pull/12'), rework('Renamed.')]);
+  assert.deepEqual(runs[0].sessions.map((s) => s.output), [{ confidence: 82 }, null]);
+  assert.equal((await one(9)).body.runs[0].text, stopped('explore', reasons.noChanges(), config.states.needsHuman));
+  assert.ok((await list()).body.runs.every((x) => !('text' in x)));
+});
+
 test("one issue's history reads only that issue and its pull request from GitHub, none of the repo-wide lists", async () => {
   const { one, calls, titleReads, reads } = historySetup();
   assert.equal((await one(7)).status, 200);

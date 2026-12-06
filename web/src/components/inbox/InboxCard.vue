@@ -10,6 +10,7 @@ import BaseChip from '../base/BaseChip.vue';
 import BasePill from '../base/BasePill.vue';
 import IssueTag from '../base/IssueTag.vue';
 import MarkdownText from '../base/MarkdownText.vue';
+import MoreDetails from '../base/MoreDetails.vue';
 import { useNow } from '../../composables/useNow';
 import { ago } from '../../model/format';
 import { detailOf, type Item } from '../../model/inbox';
@@ -214,16 +215,9 @@ function approveCommit() {
         >
           {{ plural(questions, 'question') }}
         </div>
-        <details
-          v-if="shown.more && !compact"
-          class="more"
-        >
-          <summary><AppIcon name="chevR" />Details</summary>
-          <MarkdownText
-            class="log"
-            :text="shown.more"
-          />
-        </details>
+        <MoreDetails v-if="shown.more && !compact">
+          <MarkdownText :text="shown.more" />
+        </MoreDetails>
       </template>
       <template v-else-if="entry.kind === 'ready' || entry.kind === 'backlog'">
         <MarkdownText
@@ -416,10 +410,6 @@ function approveCommit() {
 .small{font-size:var(--t-sm)}
 .passed{color:var(--text-2);font-weight:600}
 .chips{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
-details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
-details.more summary::-webkit-details-marker{display:none}
-details.more[open] summary .ico{transform:rotate(90deg)}
-.log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:var(--t-sm);color:var(--text-2);line-height:1.6}
 .gh{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid transparent;color:var(--text-2);text-decoration:none;white-space:nowrap}
 .gh:hover{background:var(--surface-2);color:var(--text)}
 /* The ready row holds three buttons and the link: the link takes the spacer's place, the row and the link have less room around them, so all four

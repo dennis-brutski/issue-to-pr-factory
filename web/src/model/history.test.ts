@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { HistoryIssue, HistoryItem } from '../types';
-import { autoMergeShown, filterRuns, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
+import { autoMergeShown, decisionsOf, filterRuns, outcomeText, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
 
 type IssueRun = HistoryIssue['runs'][number];
 
@@ -65,13 +65,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 function issueRun(over: Partial<IssueRun> = {}): IssueRun {
   return {
-    issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, usage,
+    issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, text: null, usage,
     sessions: [], steps: [], waits: [], limited: false, ...over,
   };
 }
 
 const session = (name: string, seq: number, at: number, ms: number) =>
-  ({ name, seq, at, confidence: null, limited: false, usage: { ...usage, durationMs: ms, turns: 3 } }) as IssueRun['sessions'][number];
+  ({ name, seq, at, confidence: null, limited: false, output: null, usage: { ...usage, durationMs: ms, turns: 3 } }) as IssueRun['sessions'][number];
 const step = (name: string, at: number, ms: number, ok = true) => ({ step: name, start: iso(at), ms, ok });
 
 const sum = (lanes: ReturnType<typeof lanesOf>) => lanes.flatMap((l) => l.blocks).reduce((a, b) => a + b.width, 0);
@@ -163,4 +163,45 @@ test('every outcome kind has one mark, and outcomeShown draws it', () => {
   expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', 'usage limit': '⏳', unknown: '?' });
   for (const kind of ['write-up', 'pushed', 'usage limit', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
   expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
+});
+
+test("a stop's text shows its first paragraph after the heading, and the rest of it as details", () => {
+  const stop = '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough.\n\n**Questions**\n\n1. Which page?';
+  expect(outcomeText({ kind: 'stopped', label: 'not clear enough', stage: 'implement' }, stop))
+    .toEqual({ detail: 'The issue is not clear enough.', more: 'The issue is not clear enough.\n\n**Questions**\n\n1. Which page?' });
+  expect(outcomeText({ kind: 'stopped', label: 'x', stage: null }, null)).toEqual({ detail: '', more: null });
+});
+
+test('a write-up, a push or a usage-limit wait shows the whole comment as details; a pull request shows none', () => {
+  expect(outcomeText({ kind: 'write-up' }, '🏭 **Write-up**\n\nIt is easy.')).toEqual({ detail: '', more: '🏭 **Write-up**\n\nIt is easy.' });
+  expect(outcomeText({ kind: 'pushed' }, 'Done.')).toEqual({ detail: '', more: 'Done.' });
+  expect(outcomeText({ kind: 'usage limit' }, 'Waiting.')).toEqual({ detail: '', more: 'Waiting.' });
+  expect(outcomeText({ kind: 'pull request', url: 'https://github.com/a/b/pull/1' }, '🏭 Pull request: https://github.com/a/b/pull/1')).toEqual({ detail: '', more: null });
+  expect(outcomeText({ kind: 'unknown' }, null)).toEqual({ detail: '', more: null });
+});
+
+test("a session's decisions: each key of its output in words, the confidence left out as the row shows it", () => {
+  expect(decisionsOf({
+    confidence: 80, difficulty: 'normal', scores: { clarity: 3, size: 2 }, files: ['a.ts', 'b.ts'], missing: [],
+    easy_to_undo: true, small_reach: false,
+    claims: [{ claim: 'It breaks', verdict: 'holds', evidence: 'see a.ts' }],
+    questions: [{ question: 'Which page?', options: ['Home', 'List'], recommended: null }],
+  })).toEqual([
+    { key: 'difficulty', text: 'normal' },
+    { key: 'scores', text: 'clarity 3 · size 2' },
+    { key: 'files', text: '- a.ts\n- b.ts' },
+    { key: 'missing', text: 'none' },
+    { key: 'easy to undo', text: 'yes' },
+    { key: 'small reach', text: 'no' },
+    { key: 'claims', text: '- claim: It breaks · verdict: holds · evidence: see a.ts' },
+    { key: 'questions', text: '- question: Which page? · options: Home, List · recommended: none' },
+  ]);
+  expect(decisionsOf(null)).toEqual([]);
+  expect(decisionsOf({ writeup: '# Findings', easy_to_undo: true })).toEqual([{ key: 'easy to undo', text: 'yes' }]);
+});
+
+test("an agent row carries its session's decisions; other rows have none", () => {
+  const gate = { ...session('gate', 1, min(1), 60_000), output: { difficulty: 'hard' } };
+  const run = issueRun({ steps: [step('setup', min(0), 60_000)], sessions: [gate, session('implement', 2, min(12), 60_000)] });
+  expect(timelineOf(run).map((r) => r.decisions)).toEqual([[], [{ key: 'difficulty', text: 'hard' }], []]);
 });

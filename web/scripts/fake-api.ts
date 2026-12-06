@@ -185,12 +185,12 @@ function historyAt(now: number): HistoryIssue[] {
   const iso = (ms: number) => new Date(ms).toISOString();
   const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, models: [], denials: 0, reason: undefined };
   type IssueRun = HistoryIssue['runs'][number];
-  const session = (name: string, seq: number, at: number, ms: number) => ({
-    name, seq, at, confidence: null, limited: false,
+  const session = (name: string, seq: number, at: number, ms: number, output: Record<string, unknown> | null = null) => ({
+    name, seq, at, confidence: null, limited: false, output,
     usage: { ...usage, durationMs: ms, turns: 6, tokensIn: 40_000, cachedIn: 30_000, tokensOut: 2_000, costUsd: 0.6 },
   }) as IssueRun['sessions'][number];
   const step = (name: string, at: number, ms: number) => ({ step: name, start: iso(at), ms, ok: true });
-  const run = (r: Omit<IssueRun, 'nextAt' | 'limited' | 'waits'> & Partial<IssueRun>): IssueRun => ({ nextAt: null, limited: false, waits: [], ...r });
+  const run = (r: Omit<IssueRun, 'nextAt' | 'limited' | 'waits' | 'text'> & Partial<IssueRun>): IssueRun => ({ nextAt: null, limited: false, waits: [], text: null, ...r });
   const pr = (n: number) => `https://github.com/dennis-brutski/score-pad/pull/${n}`;
   return [
     {
@@ -199,7 +199,12 @@ function historyAt(now: number): HistoryIssue[] {
         run({
           issue: 207, index: 1, startedAt: ago(9000), endedAt: ago(8400), nextAt: ago(5400), stage: 'implement',
           outcome: { kind: 'stopped', label: 'not clear enough', stage: 'implement' }, usage: { ...usage, costUsd: 0.6 },
-          steps: [step('setup', ago(9000), 30_000)], sessions: [session('gate', 1, ago(8970), 500_000)], waits: [{ from: ago(8400), to: ago(5400) }],
+          text: '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
+          steps: [step('setup', ago(9000), 30_000)], waits: [{ from: ago(8400), to: ago(5400) }],
+          sessions: [session('gate', 1, ago(8970), 500_000, {
+            confidence: 55, difficulty: 'simple', files: ['src/players.ts'], missing: ['the sort order'], contradictions: [],
+            scores: { clarity: 1, size: 3, checkable: 2 }, questions: [{ question: 'Sort high to low, or low to high?', options: ['High to low', 'Low to high'], recommended: 0 }],
+          })],
         }),
         run({
           issue: 207, index: 2, startedAt: ago(5400), endedAt: ago(3900), stage: 'review',
