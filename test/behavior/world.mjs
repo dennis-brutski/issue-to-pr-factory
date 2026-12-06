@@ -1,10 +1,11 @@
 // A throwaway world for running the real factory: a local bare repo as origin,
 // a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs) first on PATH.
-import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, openSync, closeSync, cpSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, cpSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { tempDir } from '../fakes/tmp.mjs';
+import { acquireLock } from './fakes/lock.mjs';
 import { config } from '../../config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,7 +26,7 @@ export const EXIT_SETTLE_MS = 1000; // until fails this long after the last fact
 // lib/look.mjs: not a detail line under another outcome that quotes the agent, nor "could not be parked: …".
 const PARK_LINE = /^(?:\d\d:\d\d:\d\d +)?#\d+ +(?:│ \S+ )?(?:\S+ )?parked: /;
 const ANSI = /\x1b\[[0-9;]*m/g;
-// How long a write waits for the fake GitHub state's lock, here and in fakes/gh.mjs.
+// How long a write waits for the fake GitHub state's or the script's lock, here and in the fakes.
 export const LOCK_WAIT_MS = 120_000;
 
 // A fake that is killed (the factory's second Ctrl-C, a gh timeout) leaves its lock behind; fakes/lock.mjs
@@ -109,13 +110,8 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
   // Same lock and atomic write as the fake gh, which may be writing at the same moment.
   const change = (fn) => {
-    const lock = `${ghState}.lock`, end = Date.now() + LOCK_WAIT_MS;
-    for (;;) {
-      try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
-        if (e.code !== 'EEXIST' || Date.now() > end) throw e;
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-      }
-    }
+    const lock = `${ghState}.lock`;
+    acquireLock(lock, LOCK_WAIT_MS);
     try {
       const s = readGh(); fn(s);
       writeFileSync(`${ghState}.tmp`, JSON.stringify(s, null, 1)); renameSync(`${ghState}.tmp`, ghState);
@@ -151,10 +147,17 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
     state: readGh,
     item: (n) => readGh().items.find((x) => x.number === n),
     pr: () => readGh().items.find((x) => x.kind === 'pr'),
+    // A change to the fake GitHub's state, under its lock: fn gets the state and changes it in place.
+    change,
+    // Under the script's lock, as the fake claude reads and rewrites it (fakes/claude.mjs).
     script(n, steps) {
-      const s = JSON.parse(readFileSync(script, 'utf8'));
-      s[n] = [...(s[n] ?? []), ...steps];
-      writeFileSync(script, JSON.stringify(s));
+      const lock = `${script}.lock`;
+      acquireLock(lock, LOCK_WAIT_MS);
+      try {
+        const s = JSON.parse(readFileSync(script, 'utf8'));
+        s[n] = [...(s[n] ?? []), ...steps];
+        writeFileSync(script, JSON.stringify(s));
+      } finally { rmSync(lock, { force: true }); }
     },
     claudeCalls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
     branch(name) {
