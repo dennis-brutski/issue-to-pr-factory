@@ -1,7 +1,7 @@
 // A target with autoMerge on: a simple, cleanly reviewed issue ends handed to GitHub's auto-merge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { writeFileSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
 import { clean, implement, factoryComments, settled, polls } from './steps.mjs';
@@ -33,6 +33,35 @@ test('a simple issue on an autoMerge target is handed to auto-merge', async () =
     await w.until(() => /handed to auto-merge/.test(f.output()), 5000, 'the log line');
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); rmSync(held.dir, { recursive: true, force: true }); }
+});
+
+// The run's auto-merge step in its steps.jsonl, which the cockpit's History shows.
+const autoMergeSteps = (w, n) => readFileSync(join(w.runDir, 'logs', `issue-${n}`, 'steps.jsonl'), 'utf8').trim().split('\n')
+  .map((l) => JSON.parse(l)).filter((s) => s.step === 'auto-merge');
+
+test('an implement run handed to auto-merge records it as a step for the cockpit', async () => {
+  const held = heldOut();
+  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    assert.deepEqual(autoMergeSteps(w, n).map((s) => [s.ok, s.result]), [[true, 'handed to auto-merge']]);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); rmSync(held.dir, { recursive: true, force: true }); }
+});
+
+test('an implement run without autoMerge records that it is off in the settings', async () => {
+  const w = await world();
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done without agent:in-progress');
+    assert.deepEqual(autoMergeSteps(w, n).map((s) => [s.ok, s.result]), [[true, 'off in the settings']]);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
 });
 
 test('without autoMerge the same issue is not merged', async () => {

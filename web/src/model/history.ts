@@ -55,6 +55,21 @@ export function outcomeShown(outcome: Outcome): { mark: string; label: string; t
 }
 
 /**
+ * What became of auto-merge, from the run's auto-merge step (lib/stages.mjs).
+ * @param run the run
+ * @returns the line for the outcome card, `failed` when the merge call failed; null for a run without the step's result
+ */
+export function autoMergeShown(run: IssueRun): { text: string; failed: boolean } | null {
+  const step = run.steps.find((s) => s.step === 'auto-merge');
+  const result = step?.result;
+  if (!result) return null;
+  const failed = step.ok === false;
+  if (result === 'handed to auto-merge') return { text: `${OUTCOME_MARKS['pull request']} ${result}`, failed };
+  if (result === 'off in the settings') return { text: `auto-merge ${result}`, failed };
+  return { text: result, failed };
+}
+
+/**
  * The run of an issue that `?run=` names, else its newest.
  * @param runs the issue's runs, oldest first
  * @param index the `run` query value; missing or unknown means the newest
@@ -92,7 +107,7 @@ const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
  */
 export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
   const rows: TimelineRow[] = [
-    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: '', note: '' })),
+    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: s.result ?? '', note: '' })),
     ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
       detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}` })),
     ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
