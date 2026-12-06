@@ -1,25 +1,12 @@
 // The pull request body follows the issue and keeps what others wrote in it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { world, LOCK_WAIT_MS } from './world.mjs';
+import { world } from './world.mjs';
 import { ok, gate, clean, implement, settled, factoryComments, toPullRequest } from './steps.mjs';
 
 // Edits an item's body on the fake GitHub, with the same lock and atomic write as the fake gh.
 function setBody(w, n, body) {
-  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
-      if (e.code !== 'EEXIST' || Date.now() > end) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-    }
-  }
-  try {
-    const s = JSON.parse(readFileSync(file, 'utf8'));
-    s.items.find((x) => x.number === n).body = body;
-    writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 1)); renameSync(`${file}.tmp`, file);
-  } finally { rmSync(lock, { force: true }); }
+  w.change((s) => { s.items.find((x) => x.number === n).body = body; });
 }
 
 test('an implement re-run puts a Tests that change list added since into the pull request body', async () => {

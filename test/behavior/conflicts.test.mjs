@@ -1,28 +1,17 @@
 // A factory pull request that conflicts with the base branch gets merged without a label.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, renameSync, openSync, closeSync, rmSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { world, LOCK_WAIT_MS } from './world.mjs';
+import { world } from './world.mjs';
 import { ok, factoryComments, polls, toPullRequest } from './steps.mjs';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
 
-// What GitHub says about the pull request; written under the fake gh's lock, as world.mjs does.
+// What GitHub says about the pull request; written under the fake gh's lock.
 function setMergeable(w, n, mergeable) {
-  const file = join(w.dir, 'gh.json'), lock = `${file}.lock`, end = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try { closeSync(openSync(lock, 'wx')); break; } catch (e) {
-      if (e.code !== 'EEXIST' || Date.now() > end) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-    }
-  }
-  try {
-    const s = JSON.parse(readFileSync(file, 'utf8'));
-    s.items.find((i) => i.number === n).mergeable = mergeable;
-    writeFileSync(`${file}.tmp`, JSON.stringify(s)); renameSync(`${file}.tmp`, file);
-  } finally { rmSync(lock, { force: true }); }
+  w.change((s) => { s.items.find((i) => i.number === n).mergeable = mergeable; });
 }
 
 // Lands a commit on master that conflicts with the pull request's change to src/a.js.
