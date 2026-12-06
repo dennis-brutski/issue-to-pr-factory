@@ -161,8 +161,8 @@ function inboxAt(now: number): Inbox {
     }],
     backlog: [],
     queued: [
-      { number: 420, title: 'Undo the last score entry', url: url(420), stage: 'implement', priority: 'high', effort: 'small', waitsFor: [] },
-      { number: 423, title: 'Export a game as CSV', url: url(423), stage: 'implement', priority: null, effort: null, waitsFor: ['#420'] },
+      { number: 420, title: 'Undo the last score entry', url: url(420), stage: 'implement', priority: 'high', effort: 'small', waitsFor: [], slot: 420 },
+      { number: 423, title: 'Export a game as CSV', url: url(423), stage: 'implement', priority: null, effort: null, waitsFor: ['#420'], slot: 423 },
     ],
   };
 }

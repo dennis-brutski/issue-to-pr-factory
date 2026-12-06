@@ -21,7 +21,7 @@ export function makeReady(number: number, over: Partial<Ready> = {}): Ready {
 /** A labelled issue the factory takes next. @param number the issue @param over the fields to change @returns the entry */
 export function makeQueued(number: number, over: Partial<Queued> = {}): Queued {
   return { number, title: `Issue ${number}`, url: `https://github.com/acme/score-pad/issues/${number}`, stage: 'implement', priority: null,
-    effort: null, waitsFor: [], ...over };
+    effort: null, waitsFor: [], slot: number, ...over };
 }
 
 /** A stop before setup on package.json at SHA. @param over the fields to change @returns the entry */

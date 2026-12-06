@@ -210,7 +210,7 @@ test('queued: the labelled items that would run or wait, in the loop\'s order, w
   const { queued } = inbox({ candidates, openIssues, cfg });
   assert.deepEqual(queued.map((q) => q.number), [3, 2, 1]);
   assert.deepEqual(queued[0], { number: 3, title: 'Item 3', url: 'https://github.com/me/web/issues/3', stage: 'implement',
-    priority: 'Urgent', effort: 'Low', waitsFor: ['#1'] });
+    priority: 'Urgent', effort: 'Low', waitsFor: ['#1'], slot: 3 });
   assert.deepEqual(queued[1].waitsFor, []);
   assert.equal(queued[1].stage, 'explore');
 });
@@ -232,4 +232,11 @@ test('queued: a factory pull request keeps its own url', () => {
   const [q] = inbox({ candidates: [pr], openIssues: [], cfg }).queued;
   assert.equal(q.url, 'https://github.com/me/web/pull/9');
   assert.equal(q.stage, 'review');
+});
+
+test('queued: each item names its slot, the issue a factory pull request belongs to', () => {
+  const pr = labelled(9, { kind: 'pr', labels: [config.triggers.review], headRef: 'factory/issue-4', headRepo: 'me/web',
+    url: 'https://github.com/me/web/pull/9', labelEvents: [{ label: config.triggers.review, actor: OWNER, at: at(1) }] });
+  const queued = inbox({ candidates: [pr, labelled(5)], openIssues: [], cfg }).queued;
+  assert.deepEqual(queued.map((q) => [q.number, q.slot]), [[5, 5], [9, 4]]);
 });

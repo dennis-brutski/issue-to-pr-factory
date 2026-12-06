@@ -27,11 +27,11 @@ export const useInboxStore = defineStore('inbox', () => {
   const cockpit = useCockpitStore();
   /**
    * What the factory takes next, in its order: not in `count`, since it does not wait for the owner. The inbox can be up
-   * to 15 s old, so an issue that runs now is left out.
+   * to 15 s old, so an item whose slot runs now is left out: a pull request waits while its issue runs.
    */
   const queued = computed(() => {
     const running = new Set(cockpit.runningOldestFirst.map((r) => r.issue));
-    return (inbox.value?.queued ?? []).filter((q) => !running.has(q.number));
+    return (inbox.value?.queued ?? []).filter((q) => !running.has(q.slot));
   });
   /** The inbox could not be read and none was read before, so nobody knows what waits. */
   const unread = computed(() => error.value !== null && inbox.value === null);

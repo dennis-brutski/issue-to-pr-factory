@@ -119,3 +119,12 @@ test('queued leaves out the issues running now, and does not count as waiting fo
   expect(store.queued.map((q) => q.number)).toEqual([3, 2]);
   expect(store.count).toBe(0);
 });
+
+test('queued leaves out a pull request whose issue runs now: it shares the issue\'s slot', async () => {
+  read.mockResolvedValue({ ok: true, inbox: makeInbox({ queued: [makeQueued(9, { stage: 'review', slot: 4 }), makeQueued(5)] }) });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null,
+    runs: [makeRun({ issue: 4 })] });
+  const store = useInboxStore();
+  await store.load();
+  expect(store.queued.map((q) => q.number)).toEqual([5]);
+});
