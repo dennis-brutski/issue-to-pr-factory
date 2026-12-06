@@ -11,7 +11,7 @@ function run(issue: number, status: Run['status']): Run {
 }
 
 function state(runs: Run[]): CockpitState {
-  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs };
+  return { repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs };
 }
 
 beforeEach(() => {
@@ -87,4 +87,21 @@ test('halted is true while the factory stops and once it has stopped', () => {
     store.receive({ ...state([]), phase });
     expect(store.halted).toBe(halted);
   }
+});
+
+test('lost() once the factory stops or has stopped ends the connection', () => {
+  for (const phase of ['stopping', 'stopped'] as const) {
+    setActivePinia(createPinia());
+    const store = useCockpitStore();
+    store.receive({ ...state([]), phase });
+    store.lost();
+    expect(store.connection).toBe('ended');
+  }
+});
+
+test('lost() while the factory runs is offline', () => {
+  const store = useCockpitStore();
+  store.receive({ ...state([]), phase: 'running' });
+  store.lost();
+  expect(store.connection).toBe('offline');
 });

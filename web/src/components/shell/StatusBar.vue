@@ -4,6 +4,8 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '../base/AppIcon.vue';
 import StatusDot from '../base/StatusDot.vue';
+import { useAccess } from '../../composables/useAccess';
+import { timeOfDay } from '../../model/format';
 import { hasSettings } from '../../router';
 import { useCockpitStore } from '../../stores/cockpit';
 import FactoryStop from './FactoryStop.vue';
@@ -21,6 +23,8 @@ const pollParts = computed(() => {
   const m = pollRest.value.match(/^(usage limit until [^·]*?)(?: · (.*))?$/);
   return m ? { wait: m[1], rest: m[2] ?? '' } : { wait: '', rest: pollRest.value };
 });
+// Null before the first check, and once the factory is stopping: then no check comes.
+const nextCheckAt = computed(() => store.state?.nextCheckAt ?? null);
 const warnings = computed(() => store.state?.warnings ?? []);
 const warnOpen = ref(false);
 // Closed once the warnings are gone, so a warning that comes back later does not open them by itself.
@@ -29,6 +33,8 @@ watch(() => warnings.value.length, (n) => {
 });
 // The home-network link goes to Settings, so it shows only once that page exists.
 const settings = computed(() => hasSettings(router));
+// Where the page opens: nothing until the addresses came.
+const where = useAccess().data;
 </script>
 
 <template>
@@ -55,6 +61,11 @@ const settings = computed(() => hasSettings(router));
       title="How many runs are going now"
     ><StatusDot tone="run" />running · {{ store.running.length }}</span>
     <span
+      v-if="nextCheckAt !== null"
+      class="sb-i"
+      title="When the factory next checks GitHub for labelled issues"
+    >next check {{ timeOfDay(nextCheckAt) }}</span>
+    <span
       v-if="pollRest"
       class="sb-i"
     ><span><span
@@ -78,14 +89,20 @@ const settings = computed(() => hasSettings(router));
     <span class="grow" />
     <FactoryStop />
     <RouterLink
-      v-if="settings"
+      v-if="settings && where?.home"
       class="sb-btn"
       to="/settings"
       data-home
-      title="Open the cockpit on your phone: its home network link is in Settings"
+      title="Also open on your home network: scan the QR code in Settings"
     >
-      <AppIcon name="lock" />home network
+      <AppIcon name="qr" />home network
     </RouterLink>
+    <span
+      v-else-if="settings && where && !where.home"
+      class="sb-i"
+      data-local
+      title="The page opens only on this computer. Set webHost to open it on your phone too (README, Cockpit page)"
+    ><AppIcon name="monitor" />this computer only</span>
     <ThemeSwitch />
   </header>
   <WarningsPopover

@@ -72,3 +72,12 @@ test('the source chip says on hover where the value comes from', () => {
     "Set on this page; the file keeps its own value underneath",
   ]);
 });
+
+test('a command reads as the command and its arguments, with spaces', () => {
+  expect(trustText([['npm', ['ci']]])).toBe('npm ci');
+  expect(trustText([['npm', ['test']], ['npm', ['run', 'e2e']]])).toBe('npm test · npm run e2e');
+});
+
+test('a plain list in a trust value stays a list', () => {
+  expect(trustText(['test/', 'e2e/'])).toBe('test/ · e2e/');
+});

@@ -66,3 +66,9 @@ test('when the browser refuses the write, Copy does not say Copied and a toast s
   expect(page.find('.link button').text()).toBe('Copy');
   expect(page.find('.toasts').text()).toContain('Copying failed');
 });
+
+test('the card uses the addresses already read instead of reading them again', async () => {
+  (await mountCard()).unmount();
+  await mountCard();
+  expect(vi.mocked(access)).toHaveBeenCalledTimes(1);
+});

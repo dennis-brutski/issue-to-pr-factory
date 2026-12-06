@@ -48,7 +48,7 @@ test('offline, the clock stays at the time the state froze', async () => {
   useCockpitStore().lost();
   await vi.advanceTimersByTimeAsync(5000);
   expect(clock.text()).toBe('10000');
-  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, runs: [] });
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [] });
   await vi.advanceTimersByTimeAsync(1000);
   expect(clock.text()).toBe('16000');
   clock.unmount();
