@@ -107,7 +107,7 @@ export interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-ha
 export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
 
 /**
- * "Who spent the time": a lane each for the agent's sessions, the owner's waits and the factory's steps, everything
+ * "Who spent the time": a lane each for the agent's sessions, the factory's steps and the owner's waits, everything
  * to scale, waits and gaps included. The axis runs from the run's start to the later of its end and its last wait's end.
  * @param run the run
  * @param now in epoch milliseconds: the end of a wait still open
@@ -126,7 +126,7 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
     .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name));
   return [
     { name: 'agent' as const, blocks: lane('agent') },
-    ...(run.waits.length ? [{ name: 'you' as const, blocks: lane('wait') }] : []),
     { name: 'factory' as const, blocks: lane('factory') },
+    ...(run.waits.length ? [{ name: 'you' as const, blocks: lane('wait') }] : []),
   ];
 }
