@@ -57,7 +57,29 @@ function stateAt(now: number): CockpitState {
 const SETTINGS: Settings = {
   settings: [
     { key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 },
+    // No setting starts on the page: the e2e test expects only its own change to show 'page' and a reset button.
+    { key: 'pollSec', value: 120, source: 'local', editable: true, applies: 'now', fileValue: 120 },
+    { key: 'maxParallel', value: 3, source: 'local', editable: true, applies: 'now', fileValue: 3 },
+    { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, applies: 'restart', fileValue: 1 },
+    { key: 'model', value: 'opus', source: 'default', editable: true, applies: 'next session', fileValue: 'opus' },
+    { key: 'gateModel', value: 'sonnet', source: 'default', editable: true, applies: 'next session', fileValue: 'sonnet' },
+    { key: 'maxBudgetUsd', value: 5, source: 'local', editable: true, applies: 'next session', fileValue: 5 },
+    { key: 'confidenceThreshold', value: 70, source: 'default', editable: true, applies: 'next session', fileValue: 70 },
+    {
+      key: 'turns', value: { gate: 30, review: 60, explore: 80, implement: 80 }, source: 'default', editable: true,
+      applies: 'next session', fileValue: { gate: 30, review: 60, explore: 80, implement: 80 },
+    },
     { key: 'target', value: 'score-pad', source: 'local', editable: false, applies: 'restart' },
+    { key: 'repo', value: 'dennis-brutski/score-pad', source: 'target', editable: false, applies: 'restart' },
+    { key: 'baseBranch', value: 'main', source: 'target', editable: false, applies: 'restart' },
+    { key: 'setup', value: [['npm', ['ci']]], source: 'target', editable: false, applies: 'restart' },
+    { key: 'checks', value: [['npm', ['test']], ['npm', ['run', 'e2e']]], source: 'target', editable: false, applies: 'restart' },
+    { key: 'protectedFiles', value: ['playwright.config.js', 'package.json', 'package-lock.json'], source: 'target', editable: false, applies: 'restart' },
+    { key: 'testDirs', value: ['test/', 'e2e/'], source: 'target', editable: false, applies: 'restart' },
+    { key: 'setupHosts', value: ['registry.npmjs.org'], source: 'target', editable: false, applies: 'restart' },
+    { key: 'env', value: { E2E_PORT: '…', npm_config_cache: '…' }, source: 'target', editable: false, applies: 'restart' },
+    { key: 'autoMerge', value: false, source: 'default', editable: false, applies: 'restart' },
+    { key: 'webHost', value: 'lan', source: 'local', editable: false, applies: 'restart' },
   ],
   restartNeeded: [],
 };
