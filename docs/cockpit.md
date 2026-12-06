@@ -1,0 +1,47 @@
+[← Back to the README](../README.md)
+
+# The cockpit page
+
+What each screen of the cockpit page shows. To start the page, see [Cockpit page](../README.md#cockpit-page) in the README. Apart from Live, the pictures show made-up data.
+
+The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, plan usage, the Stop factory button and the theme. The rail lists the running, finished and stopped issues, and its links lead to the screens below.
+
+## Live
+
+One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox.
+
+![Live: two running issues side by side, each with its steps, the current step, cost and activity, and under them an issue that waits for you](img/cockpit-live.png)
+
+## Inbox
+
+Everything that waits for you, newest first, with filters at the top:
+
+- **Stopped** runs say why they stopped. Retry them, or answer the factory's questions and retry.
+- **Setup** approvals show the protected files a branch changed. Approve once you have read every file.
+- **Ready** issues have no factory label and nothing holding them back. Approve them for implement or explore.
+
+![Inbox: a run stopped on a failed check, a run stopped on unclear questions, a setup approval with its diff, and an issue ready to approve](img/cockpit-inbox.png)
+
+## History
+
+Every past run: its stage, outcome, sessions, duration, cost, and denied tool calls. Search by number or title, or filter by stage and outcome.
+
+![History: a table of three past runs with stage, outcome, sessions, duration, cost, denied and when](img/cockpit-history.png)
+
+## One run
+
+Open a run in History to see it step by step: the timeline of factory steps and agent sessions, who spent the time, and the outcome with its pull request. An issue that ran more than once lists its runs to switch between.
+
+![One run: machine time, cost, sessions and denied at the top, the timeline of steps and sessions, who spent the time, and the outcome](img/cockpit-history-run.png)
+
+## Stats
+
+The last 7, 30 or 90 days: pull requests, merged, stops, cost, and the median time to a pull request. Charts show pull requests by outcome, how many issues needed more than one round, why runs stop, time per week, and cost per day.
+
+![Stats: five totals, then charts of pull requests by outcome, rework, why runs stop, time per week and cost per day](img/cockpit-stats.png)
+
+## Settings
+
+**Access** shows the links that open the page on this computer and, with `webHost`, in your home network. **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
+
+![Settings: the page's address, an operating setting with its source, and the read-only trust settings](img/cockpit-settings.png)
