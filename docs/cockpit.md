@@ -4,11 +4,15 @@
 
 What each screen of the cockpit page shows. To start the page, see [Cockpit page](../README.md#cockpit-page) in the README. Apart from Live, the pictures show made-up data.
 
-The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, plan usage, the Stop factory button and the theme. The rail lists the running, stopped and finished issues, and its links lead to the screens below.
+The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, the time of the **next check** of GitHub for labelled issues, plan usage and any usage-limit wait, warnings, the Stop factory button, where the page opens, and the theme. Where the page opens is **this computer only**, or **home network**, which leads to Access in Settings. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then.
+
+The rail lists the running, queued, stopped and finished issues, and its links lead to the screens below. **Queued** lists the labelled issues and pull requests the factory would start next, or that wait for other issues, in the order it takes them. Each says what it waits for, other issues or a free slot, and opens on GitHub.
+
+Once the factory has stopped, the page says so. Close the tab, and open the new link the next start prints.
 
 ## Live
 
-One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox.
+One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
 
 ![Live: two running issues side by side, each with its steps, the current step, cost and activity, and under them an issue that waits for you](img/cockpit-live.png)
 
@@ -37,12 +41,12 @@ Open a run in History to see it step by step: the timeline of factory steps and 
 
 ## Stats
 
-The last 7, 30 or 90 days: pull requests, merged, stops, cost, and the median time to a pull request. Charts show pull requests by outcome, how many issues needed more than one round, why runs stop, time per week, and cost per day.
+The last 7, 30 or 90 days: pull requests, merged, stops, cost, and the median time to a pull request. Charts show pull requests by outcome, how many issues needed more than one round, why runs stop, time per week, and cost per day. Time per week has one bar per week, and a full bar is the whole week: the time with at least one run going, and over it the time with something waiting for you.
 
 ![Stats: five totals, then charts of pull requests by outcome, rework, why runs stop, time per week and cost per day](img/cockpit-stats.png)
 
 ## Settings
 
-**Access** shows the links that open the page on this computer and, with `webHost`, in your home network. **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
+**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then. **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
 
 ![Settings: the page's address, an operating setting with its source, and the read-only trust settings](img/cockpit-settings.png)
