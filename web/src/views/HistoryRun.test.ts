@@ -219,9 +219,12 @@ test("a write-up's outcome card shows the write-up under Details", async () => {
 });
 
 test('a run without its comment, or with a pull request, has no Details in the outcome card', async () => {
-  answer(200, issue);
+  answer(200, { ...issue, runs: [{ ...first, text: 'Opened https://github.com/acme/web/pull/411' }, second] });
   const { page } = await mountRun('/history/409?run=1');
   expect(page.find('[data-outcome] details').exists()).toBe(false);
+  answer(200, issue);
+  const two = await mountRun('/history/409?run=2');
+  expect(two.page.find('[data-outcome] details').exists()).toBe(false);
 });
 
 test("a session's decisions open from its timeline row", async () => {
