@@ -1,7 +1,7 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { makeInbox, makeReady, makeStopped } from '../components/inbox/fixtures';
+import { makeInbox, makeQueued, makeReady, makeStopped } from '../components/inbox/fixtures';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import { makeRun, NOW } from '../components/live/fixtures';
 import RunCard from '../components/live/RunCard.vue';
@@ -210,4 +210,22 @@ test('a failed stats read is tried again on the next tick', async () => {
   await flushPromises();
   expect(wide.find('[aria-label="Last 30 days"]').exists()).toBe(true);
   wide.unmount();
+});
+
+test('the queue shows in the rail only, so Live has no Next up and starts its side with Waits for you', async () => {
+  const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423, { waitsFor: ['#420'] })], ready: [makeReady(5)] });
+  await wide.vm.$nextTick();
+  expect(wide.find('[aria-label="Next up"]').exists()).toBe(false);
+  expect(wide.find('.side section').attributes('aria-label')).toBe('Waits for you');
+  expect(wide.text()).not.toContain('waits for #420');
+});
+
+test('nothing running with a queue says how many wait for the next poll', async () => {
+  const wide = mountWide([]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423)] });
+  await wide.vm.$nextTick();
+  expect(wide.text()).toContain('Nothing running.');
+  expect(wide.text()).toContain('2 issues wait for the next poll.');
+  expect(wide.text()).not.toContain('Nothing to do.');
 });

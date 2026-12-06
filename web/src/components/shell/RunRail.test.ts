@@ -3,7 +3,9 @@ import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../../router';
+import { makeInbox, makeQueued } from '../inbox/fixtures';
 import { useCockpitStore } from '../../stores/cockpit';
+import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
 import RunRail from './RunRail.vue';
 
@@ -126,7 +128,7 @@ test('no ended run says none under Finished', async () => {
 
 test('the ended sections are Stopped, then Finished', async () => {
   const rail = await mountRail([run(1), run(2, { status: 'done', endedAt: NOW, end: 'merged' }), run(3, { status: 'parked', endedAt: NOW })]);
-  expect(rail.findAll('section[data-section]').map((s) => s.attributes('data-section'))).toEqual(['running', 'stopped', 'finished']);
+  expect(rail.findAll('section[data-section]').map((s) => s.attributes('data-section'))).toEqual(['running', 'queued', 'stopped', 'finished']);
 });
 
 test('the rail ends with the page links', async () => {
@@ -193,4 +195,32 @@ test('a finished row says where it goes and what its time is on hover', async ()
   const row = rail.find('[data-section=finished] a.rrow');
   expect(row.attributes('title')).toBe('Open the history of #13');
   expect(row.find('.when').attributes('title')).toBe('How long ago the run ended');
+});
+
+test('Queued lists what the factory takes next, after Running, with what each waits for', async () => {
+  const rail = await mountRail([run(5)]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423, { waitsFor: ['#420', 'acme/x#2'] }), makeQueued(5)] });
+  await rail.vm.$nextTick();
+  expect(rail.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual(['running', 'queued', 'stopped', 'finished']);
+  expect(issues(rail, 'queued')).toEqual(['#420', '#423']);
+  expect(rail.find('[data-section=queued] .rail-h').text()).toBe('Queued2');
+  expect(rail.findAll('[data-section=queued] .rr-meta').map((m) => m.text())).toEqual(['waits for a free slot', 'waits for #420, acme/x#2']);
+});
+
+test('an empty queue says empty', async () => {
+  const rail = await mountRail([]);
+  useInboxStore().inbox = makeInbox();
+  await rail.vm.$nextTick();
+  expect(rail.find('[data-section=queued]').text()).toContain('empty');
+});
+
+test('while the inbox is not read, Queued shows a dash, not empty', async () => {
+  const rail = await mountRail([]);
+  const queued = rail.find('[data-section=queued]');
+  expect(queued.find('.rail-h').text()).toBe('Queued—');
+  expect(queued.text()).not.toContain('empty');
+  useInboxStore().error = 'network';
+  await rail.vm.$nextTick();
+  expect(queued.find('.rail-h').text()).toBe('Queued—');
+  expect(queued.text()).not.toContain('empty');
 });

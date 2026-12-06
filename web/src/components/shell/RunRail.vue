@@ -1,4 +1,4 @@
-<!-- prototype: railH (while connecting, placeholder rows) -->
+<!-- prototype: railH (while connecting, placeholder rows; Queued) -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -7,6 +7,7 @@ import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
 import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
+import { queuedWait } from '../../model/inbox';
 import { useCockpitStore } from '../../stores/cockpit';
 import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
@@ -30,6 +31,8 @@ const endedSections = computed(() => [
 ]);
 // While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
 const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', widths: [60] }];
+// Until the inbox is read, nobody knows what is queued: the count shows a dash and no "empty" line.
+const known = computed(() => inbox.inbox !== null);
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
 </script>
 
@@ -108,6 +111,34 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           none
         </div>
       </section>
+      <section data-section="queued">
+        <div class="rail-h">
+          <span class="lbl">Queued</span><span class="mono faint count">{{ known ? inbox.queued.length : '—' }}</span>
+        </div>
+        <a
+          v-for="q in inbox.queued"
+          :key="q.number"
+          class="rrow"
+          :href="q.url"
+          target="_blank"
+          rel="noopener"
+          :title="`Open #${q.number} on GitHub`"
+        >
+          <StatusDot tone="idle" />
+          <div class="rr-b">
+            <div class="rr-t">
+              <IssueTag :issue="q.number" /><span class="rr-title">{{ q.title }}</span>
+            </div>
+            <div class="rr-meta wait">{{ queuedWait(q) }}</div>
+          </div>
+        </a>
+        <div
+          v-if="known && !inbox.queued.length"
+          class="faint none"
+        >
+          empty
+        </div>
+      </section>
       <section
         v-for="s in endedSections"
         :key="s.key"
@@ -166,6 +197,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
 .rr-t{display:flex;gap:.4rem;align-items:baseline;min-width:0}
 .rr-title{font-size:var(--t-sm);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .rr-meta{font-size:var(--t-xs);color:var(--text-3);margin-top:.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rr-meta.wait{color:var(--wait)}
 .when{font-size:var(--t-xs);padding-top:.15rem}
 .rrow.still{cursor:default}.rrow.still:hover{background:transparent}
 .rail .sk{background:var(--line-2)}

@@ -1,4 +1,5 @@
-<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside) -->
+<!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside).
+     The queue shows in the rail beside the page, as in the prototype, so it is not repeated here. -->
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue';
 import { stats as readStats } from '../api';
@@ -105,38 +106,40 @@ onUnmounted(stop);
         </div>
       </section>
     </div>
-    <section
-      class="waits"
-      aria-label="Waits for you"
-    >
-      <div class="sec-h">
-        <h2>Waits for you</h2>
-        <span
-          v-if="inbox.inbox"
-          class="badge"
-        >{{ inbox.count }}</span>
-      </div>
-      <InboxSkeleton
-        v-if="inbox.loading"
-        :cards="1"
-      />
-      <InboxError
-        v-else-if="inbox.unread"
-        :error="inbox.error ?? ''"
-      />
-      <div
-        v-else-if="inbox.count"
-        class="icols"
+    <div class="side">
+      <section
+        class="waits"
+        aria-label="Waits for you"
       >
-        <InboxCard
-          v-for="entry in inbox.items"
-          :key="`${entry.kind}-${entry.item.number}`"
-          :entry="entry"
-          compact
+        <div class="sec-h">
+          <h2>Waits for you</h2>
+          <span
+            v-if="inbox.inbox"
+            class="badge"
+          >{{ inbox.count }}</span>
+        </div>
+        <InboxSkeleton
+          v-if="inbox.loading"
+          :cards="1"
         />
-      </div>
-      <InboxEmpty v-else />
-    </section>
+        <InboxError
+          v-else-if="inbox.unread"
+          :error="inbox.error ?? ''"
+        />
+        <div
+          v-else-if="inbox.count"
+          class="icols"
+        >
+          <InboxCard
+            v-for="entry in inbox.items"
+            :key="`${entry.kind}-${entry.item.number}`"
+            :entry="entry"
+            compact
+          />
+        </div>
+        <InboxEmpty v-else />
+      </section>
+    </div>
   </div>
 </template>
 
@@ -155,6 +158,7 @@ onUnmounted(stop);
 .icols{display:grid;grid-template-columns:repeat(auto-fill,minmax(24rem,1fr));gap:1rem;align-items:start}
 /* On a 4K screen the inbox is a column beside the runs and the last 30 days (prototype: big). */
 @media (min-width:3200px){.cols{grid-template-columns:minmax(0,1fr) 28rem}.icols{grid-template-columns:1fr}}
+.side{display:grid;gap:1.5rem;min-width:0}
 .grid6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1rem;margin-top:1rem}
 .s3{grid-column:span 3}
 </style>

@@ -4,6 +4,7 @@ import { inbox as readInbox, type Result } from '../api';
 import { useToasts } from '../composables/useToasts';
 import { backlogOf, itemsOf } from '../model/inbox';
 import type { Inbox } from '../types';
+import { useCockpitStore } from './cockpit';
 
 /** The least time between two loads that follow the live state, in milliseconds. */
 const EVERY = 10_000;
@@ -23,6 +24,15 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The issues kept for later: not in `items` or `count`, since they do not wait for the owner. */
   const backlog = computed(() => backlogOf(inbox.value));
   const count = computed(() => items.value.length);
+  const cockpit = useCockpitStore();
+  /**
+   * What the factory takes next, in its order: not in `count`, since it does not wait for the owner. The inbox can be up
+   * to 15 s old, so an item whose slot runs now is left out: a pull request waits while its issue runs.
+   */
+  const queued = computed(() => {
+    const running = new Set(cockpit.runningOldestFirst.map((r) => r.issue));
+    return (inbox.value?.queued ?? []).filter((q) => !running.has(q.slot));
+  });
   /** The inbox could not be read and none was read before, so nobody knows what waits. */
   const unread = computed(() => error.value !== null && inbox.value === null);
   /** The first read has not answered yet, so nobody knows yet what waits. */
@@ -73,5 +83,5 @@ export const useInboxStore = defineStore('inbox', () => {
     return r.ok;
   }
 
-  return { inbox, error, unread, loading, busy, answering, items, backlog, count, load, refresh, act };
+  return { inbox, error, unread, loading, busy, answering, items, backlog, queued, count, load, refresh, act };
 });

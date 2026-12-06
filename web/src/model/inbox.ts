@@ -1,5 +1,5 @@
 // What the inbox shows, in order: one list of the three kinds that wait, the backlog beside it, and the filters over them.
-import type { Inbox, Ready, Setup, Stopped } from '../types';
+import type { Inbox, Queued, Ready, Setup, Stopped } from '../types';
 
 export type Item = { kind: 'stopped'; item: Stopped } | { kind: 'setup'; item: Setup } | { kind: 'ready'; item: Ready }
   | { kind: 'backlog'; item: Ready };
@@ -58,4 +58,13 @@ export function detailOf(stop: string | null): { detail: string; more: string | 
   const parts = stop.trim().split(/\n\s*\n/).slice(1);
   if (!parts.length) return { detail: stop.trim(), more: null };
   return { detail: parts[0], more: parts.length > 1 ? parts.join('\n\n') : null };
+}
+
+/**
+ * What a queued issue waits for, in words.
+ * @param queued the queued issue
+ * @returns `waits for #420, #421`, or `waits for a free slot` when it waits for no other issue
+ */
+export function queuedWait(queued: Queued): string {
+  return queued.waitsFor.length ? `waits for ${queued.waitsFor.join(', ')}` : 'waits for a free slot';
 }

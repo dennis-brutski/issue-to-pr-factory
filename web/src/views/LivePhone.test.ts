@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { makeInbox, makeReady, makeStopped } from '../components/inbox/fixtures';
+import { makeInbox, makeQueued, makeReady, makeStopped } from '../components/inbox/fixtures';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import { makeRun, NOW } from '../components/live/fixtures';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
@@ -143,4 +143,13 @@ test('while connecting, Live says so in place of its sections, not Nothing to do
 test('the warnings button says what it does on hover', async () => {
   const phone = await mountPhone({ warnings: ['disk almost full'] });
   expect(phone.find('[data-warnings]').attributes('title')).toBe('Show or hide the warnings');
+});
+
+test('the state card counts the queued issues, a dash until the inbox is read', async () => {
+  const phone = await mountPhone();
+  const count = () => phone.findAll('[aria-label="Factory state"] [data-count=queued] div').map((d) => d.text());
+  expect(count()).toEqual(['—', 'queued']);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(420), makeQueued(423)] });
+  await phone.vm.$nextTick();
+  expect(count()).toEqual(['2', 'queued']);
 });
