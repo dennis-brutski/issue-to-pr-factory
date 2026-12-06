@@ -192,3 +192,44 @@ test('backlog: the open issues with the backlog label, shaped and sorted like re
     effort: null, body: 'Body 3' });
   assert.equal(backlog[1].body, 'x'.repeat(600));
 });
+
+// A labelled issue as gh.listCandidates gives it: the owner put the trigger on.
+const labelled = (number, o = {}) => ({ number, kind: 'issue', title: `Item ${number}`, body: `Body ${number}`, author: OWNER,
+  bodyEditedAt: null, labels: [config.triggers.implement], labelEvents: [{ label: config.triggers.implement, actor: OWNER, at: at(1) }],
+  renames: [], comments: [], blockedBy: [], priority: null, effort: null, headRef: null, url: null, ...o });
+
+test('queued: the labelled items that would run or wait, in the loop\'s order, with their stage and what they wait for', () => {
+  const candidates = [
+    labelled(1, { priority: 'Low' }),
+    labelled(2, { priority: 'Urgent', effort: 'High', labels: [config.triggers.explore],
+      labelEvents: [{ label: config.triggers.explore, actor: OWNER, at: at(1) }] }),
+    labelled(3, { priority: 'Urgent', effort: 'Low', body: '## Depends on\n- #1' }),
+  ];
+  const openIssues = [1, 2, 3].map((number) => ({ number, title: '', url: `https://github.com/me/web/issues/${number}`, body: '',
+    labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null }));
+  const { queued } = inbox({ candidates, openIssues, cfg });
+  assert.deepEqual(queued.map((q) => q.number), [3, 2, 1]);
+  assert.deepEqual(queued[0], { number: 3, title: 'Item 3', url: 'https://github.com/me/web/issues/3', stage: 'implement',
+    priority: 'Urgent', effort: 'Low', waitsFor: ['#1'] });
+  assert.deepEqual(queued[1].waitsFor, []);
+  assert.equal(queued[1].stage, 'explore');
+});
+
+test('queued: leaves out parked, state-labelled and unlabelled items', () => {
+  const candidates = [
+    labelled(1, { labels: [config.triggers.implement, NEEDS] }),
+    labelled(2, { labels: [] }),
+    labelled(3, { author: 'someone', bodyEditedAt: at(2) }),
+    labelled(4, { labelEvents: [{ label: config.triggers.implement, actor: 'someone', at: at(1) }] }),
+    labelled(5),
+  ];
+  assert.deepEqual(inbox({ candidates, openIssues: [], cfg }).queued.map((q) => q.number), [5]);
+});
+
+test('queued: a factory pull request keeps its own url', () => {
+  const pr = labelled(9, { kind: 'pr', labels: [config.triggers.review], headRef: 'factory/issue-4', headRepo: 'me/web',
+    url: 'https://github.com/me/web/pull/9', labelEvents: [{ label: config.triggers.review, actor: OWNER, at: at(1) }] });
+  const [q] = inbox({ candidates: [pr], openIssues: [], cfg }).queued;
+  assert.equal(q.url, 'https://github.com/me/web/pull/9');
+  assert.equal(q.stage, 'review');
+});
