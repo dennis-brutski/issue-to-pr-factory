@@ -66,6 +66,7 @@ const errorId = computed(() => `err-${props.setting.key}`);
       :id="id"
       v-model="text"
       class="inp"
+      :style="{ '--chars': text.length }"
       :aria-invalid="error ? 'true' : undefined"
       :aria-describedby="error ? errorId : undefined"
       @input="typed"
@@ -109,7 +110,7 @@ const errorId = computed(() => `err-${props.setting.key}`);
 </template>
 
 <style scoped>
-.srow{display:grid;grid-template-columns:minmax(0,1.25fr) 14rem minmax(0,1fr);gap:1.25rem;align-items:center;padding:.85rem 1.25rem;border-bottom:1px solid var(--line)}
+.srow{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(14rem,auto) minmax(0,1fr);gap:1.25rem;align-items:center;padding:.85rem 1.25rem;border-bottom:1px solid var(--line)}
 .srow:last-child{border-bottom:0}
 .sn{font-family:var(--f-mono);font-weight:600}
 .sd{font-size:var(--t-sm);color:var(--text-2);margin-top:.1rem}
@@ -120,5 +121,7 @@ const errorId = computed(() => `err-${props.setting.key}`);
 .chip.src-page{color:var(--run);border-color:color-mix(in srgb,var(--run) 45%,transparent);background:var(--run-bg)}
 .chip.src-local{color:var(--text);border-color:var(--text-3)}
 .err-t{grid-column:2/4;color:var(--fail);font-size:var(--t-sm);display:flex;gap:.4rem;align-items:center;margin-top:-.4rem}
+/* The column grows to a long value: one mono character is 1ch, plus the padding and border. */
+@media (min-width:1101px){.inp{min-width:min(calc(var(--chars) * 1ch + 1.3rem + 2px),36rem)}}
 @media (max-width:1100px){.srow{grid-template-columns:1fr}.err-t{grid-column:1}}
 </style>

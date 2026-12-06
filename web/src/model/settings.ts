@@ -84,14 +84,17 @@ export function whereToChange(source: Setting['source'], target: string): string
   return source === 'local' ? 'local.mjs' : `targets/${target}.mjs`;
 }
 
+const itemText = (v: unknown): string =>
+  Array.isArray(v) && typeof v[0] === 'string' && Array.isArray(v[1]) ? [v[0], ...v[1]].join(' ') : String(v);
+
 /**
- * A trust setting's value as plain text: lists joined, maps as `key=value`, yes or no as on or off.
+ * A trust setting's value as plain text: lists joined, commands `[cmd, [args]]` with spaces, maps as `key=value`, yes or no as on or off.
  * @param value the server's value
  */
 export function trustText(value: unknown): string {
   if (value === null || value === undefined) return 'not set';
   if (typeof value === 'boolean') return value ? 'on' : 'off';
-  if (Array.isArray(value)) return value.length ? value.map(String).join(SEP) : 'none';
+  if (Array.isArray(value)) return value.length ? value.map(itemText).join(SEP) : 'none';
   if (typeof value === 'object') {
     return Object.entries(value).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(', ') : String(v)}`).join(SEP) || 'none';
   }
