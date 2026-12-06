@@ -116,6 +116,23 @@ test('on a phone, the page has no filters and one column', async () => {
   expect(page.find('.icols').classes()).toContain('one');
 });
 
+test('on a phone, a Backlog toggle shows the backlog and goes back to all', async () => {
+  width(390);
+  const page = await mountPage(makeInbox({ ...BOX, backlog: [makeReady(8)] }));
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+  const toggle = page.find('[data-phone-backlog]');
+  expect(toggle.text()).toBe('Backlog 1');
+  expect(toggle.attributes('aria-pressed')).toBe('false');
+  expect(toggle.attributes('title')).toBe('Show only issues kept for later');
+  await toggle.trigger('click');
+  expect(shown(page)).toEqual([8]);
+  expect(page.findAllComponents(InboxCard).map((c) => c.props('entry').kind)).toEqual(['backlog']);
+  expect(page.find('[data-phone-backlog]').attributes('aria-pressed')).toBe('true');
+  expect(page.find('[data-phone-backlog]').attributes('title')).toBe('Show every item');
+  await page.find('[data-phone-backlog]').trigger('click');
+  expect(shown(page)).toEqual([2, 1, 7, 5]);
+});
+
 test('an inbox that cannot be read says why', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
