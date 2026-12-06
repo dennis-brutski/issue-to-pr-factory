@@ -1,9 +1,11 @@
 {
   "name": "issue-to-pr-factory",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "private": true,
-  "engines": { "node": ">=26" },
+  "engines": {
+    "node": ">=26"
+  },
   "type": "module",
   "scripts": {
     "prestart": "npm --prefix web run --silent build -- --logLevel error && echo 'cockpit build ok' || echo 'cockpit build failed, serving the old page'",
