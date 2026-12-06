@@ -42,7 +42,7 @@ test('a week\'s bars are on one scale, a full bar being the whole week, and say 
     { week: '2026-W49', machineMs: 0, waitingMs: 170 * 3_600_000, waitingItems: 1 },
   ]);
   expect(rows).toEqual([
-    { week: 'w48', machineWidth: 25, waitingWidth: 50, text: 'machine 1d 18h · waiting 3d 12h (9 items)' },
-    { week: 'w49', machineWidth: 0, waitingWidth: 100, text: 'machine 0m · waiting 7d 2h (1 item)' },
+    { week: 'w48', machineWidth: 25, waitingWidth: 50, short: '1d 18h · 3d 12h', text: 'machine 1d 18h · waiting 3d 12h (9 items)' },
+    { week: 'w49', machineWidth: 0, waitingWidth: 100, short: '0m · 7d 2h', text: 'machine 0m · waiting 7d 2h (1 item)' },
   ]);
 });

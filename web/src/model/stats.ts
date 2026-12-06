@@ -60,7 +60,7 @@ export function weekDuration(ms: number): string {
 /**
  * Each week's machine and waiting time as bars on one scale, where a full bar is the whole week.
  * @param weeks the API's timeByWeek
- * @returns per week its label, both widths in percent (at most 100), and a line that says the numbers
+ * @returns per week its label, both widths in percent (at most 100), a short line of both times, and a line that says it all
  */
 export function weekRows(weeks: Stats['timeByWeek']) {
   const width = (ms: number) => Math.min(100, (ms / WEEK) * 100);
@@ -68,6 +68,7 @@ export function weekRows(weeks: Stats['timeByWeek']) {
     week: weekLabel(w.week),
     machineWidth: width(w.machineMs),
     waitingWidth: width(w.waitingMs),
+    short: `${weekDuration(w.machineMs)} · ${weekDuration(w.waitingMs)}`,
     text: `machine ${weekDuration(w.machineMs)} · waiting ${weekDuration(w.waitingMs)} (${w.waitingItems} ${w.waitingItems === 1 ? 'item' : 'items'})`,
   }));
 }

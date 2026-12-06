@@ -177,28 +177,26 @@ const weeks = computed(() => {
             v-for="w in weeks.rows"
             :key="w.week"
             class="wk"
+            :title="w.text"
           >
             <span class="faint mono xs">{{ w.week }}</span>
-            <div class="two">
-              <div class="trk">
-                <span
-                  class="m"
-                  :style="{ width: `${w.machineWidth}%` }"
-                />
-              </div>
-              <div class="trk">
-                <span
-                  class="w"
-                  :class="{ on: w.waitingWidth > 0 }"
-                  :style="{ width: `${w.waitingWidth}%` }"
-                />
-              </div>
+            <div class="trk">
+              <span
+                class="m"
+                :class="{ on: w.machineWidth > 0 }"
+                :style="{ width: `${w.machineWidth}%` }"
+              />
+              <span
+                class="w"
+                :class="{ on: w.waitingWidth > 0 }"
+                :style="{ width: `${w.waitingWidth}%` }"
+              />
             </div>
-            <span class="mono xs dim txt">{{ w.text }}</span>
+            <span class="mono xs c">{{ w.short }}</span>
           </div>
         </div>
-        <div class="faint xs">
-          all issues · time with a run going, and with something waiting for you · a full bar is one week
+        <div class="faint xs foot">
+          all issues · a full bar is one week
         </div>
       </BaseCard>
       <CostChart
@@ -242,11 +240,12 @@ const weeks = computed(() => {
 .hb{display:grid;grid-template-columns:10rem minmax(0,1fr) 1.5rem;gap:.6rem;align-items:center;font-size:var(--t-sm)}
 .hb-t{height:.8rem;border-radius:.2rem;background:var(--wait)}
 .wks{display:flex;flex-direction:column;gap:.6rem}
-.wk{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.25rem .6rem;align-items:center;font-size:var(--t-sm)}
-.wk .txt{grid-column:2}
-.two{display:flex;flex-direction:column;gap:2px}
-.trk{height:.5rem;border-radius:.2rem;background:var(--surface-3);overflow:hidden}
-.trk>span{display:block;height:100%;box-sizing:border-box;border-radius:.2rem}
+.wk{display:grid;grid-template-columns:3rem minmax(0,1fr) auto;gap:.6rem;align-items:center;font-size:var(--t-sm)}
+/* One bar per week: machine time solid, the waiting time drawn over it hatched with a dashed edge. */
+.trk{position:relative;height:1.1rem;border-radius:.25rem;background:var(--surface-3);overflow:hidden}
+.trk>span{position:absolute;left:0;top:0;bottom:0;box-sizing:border-box;border-radius:.25rem}
+/* A few hours of a 168h week is a sliver: keep it in sight. */
+.trk>.on{min-width:.3rem}
 .m{background:var(--run)}
 .w{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px)}
 .w.on,.sw.w{border:1px dashed var(--wait)}

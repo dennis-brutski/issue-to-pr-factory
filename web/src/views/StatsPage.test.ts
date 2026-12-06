@@ -75,7 +75,8 @@ test('rework, stops and time per week show their numbers', async () => {
   expect(page.find('.rw .pc').text()).toBe('25%');
   expect(page.findAll('.hb').map((r) => r.text())).toEqual(['a check failed3', 'not clear enough1']);
   expect(page.findAll('.hb-t').map((t) => t.attributes('style'))).toEqual(['width: 100%;', 'width: 33.33333333333333%;']);
-  expect(page.findAll('.wk').map((r) => r.text())).toEqual(['w48machine 30m · waiting 1d 18h (2 items)', 'w49machine 1h · waiting 0m (0 items)']);
+  expect(page.findAll('.wk').map((r) => r.text())).toEqual(['w4830m · 1d 18h', 'w491h · 0m']);
+  expect(page.findAll('.wk').map((r) => r.attributes('title'))).toEqual(['machine 30m · waiting 1d 18h (2 items)', 'machine 1h · waiting 0m (0 items)']);
 });
 
 test('time per week draws each bar on a whole week, not on the longest week', async () => {
@@ -84,7 +85,16 @@ test('time per week draws each bar on a whole week, not on the longest week', as
   await flushPromises();
   expect(page.findAll('.wk .m').map((b) => b.attributes('style'))).toEqual([`width: ${(0.5 / 168) * 100}%;`, `width: ${(1 / 168) * 100}%;`]);
   expect(page.findAll('.wk .w').map((b) => b.attributes('style'))).toEqual(['width: 25%;', 'width: 0%;']);
-  expect(page.find('[aria-label="Time per week"]').text()).toContain('a full bar is one week');
+  expect(page.find('[aria-label="Time per week"] .foot').text()).toBe('all issues · a full bar is one week');
+});
+
+test('time per week draws one bar per week, and a bar that is not zero can be seen', async () => {
+  serve((days) => makeStats({ days }));
+  const page = mount(StatsPage, { global: { plugins: [createPinia()] } });
+  await flushPromises();
+  expect(page.findAll('.wk').map((r) => r.findAll('.trk').length)).toEqual([1, 1]);
+  expect(page.findAll('.wk .m').map((b) => b.classes('on'))).toEqual([true, true]);
+  expect(page.findAll('.wk .w').map((b) => b.classes('on'))).toEqual([true, false]);
 });
 
 test('a chart whose data the API does not give is left out', async () => {
