@@ -241,6 +241,28 @@ test('a ready card shows the issue body formatted, and never its raw html', asyn
   expect(card.find('.detail img').exists()).toBe(false);
 });
 
+test('a ready card with a long body shows its first 600 characters, and the whole issue under a fold', async () => {
+  const body = `${'a'.repeat(600)}${'b'.repeat(100)}\n\n**the end**`;
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { body }) });
+  expect(card.find('.detail').text()).toBe('a'.repeat(600));
+  const more = card.find('details.more');
+  expect(more.find('summary').text()).toBe('Whole issue');
+  expect(more.find('.log').text()).toContain(`${'a'.repeat(600)}${'b'.repeat(100)}`);
+  expect(more.find('.log strong').text()).toBe('the end');
+});
+
+test('a ready card with a body of 600 characters has no fold', async () => {
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { body: 'a'.repeat(600) }) });
+  expect(card.find('.detail').text()).toBe('a'.repeat(600));
+  expect(card.find('details.more').exists()).toBe(false);
+});
+
+test('a compact ready card with a long body shows its start, without the fold', async () => {
+  const card = await mountCard({ kind: 'ready', item: makeReady(5, { body: 'a'.repeat(700) }) }, true);
+  expect(card.find('.detail').text()).toBe('a'.repeat(600));
+  expect(card.find('details.more').exists()).toBe(false);
+});
+
 test('a ready card approves for implement or explore', async () => {
   const card = await mountCard({ kind: 'ready', item: makeReady(5, { title: 'Dark mode', body: 'Follow the system setting.', priority: 'high', effort: 'small' }) });
   expect(card.attributes('aria-label')).toBe('#5 ready');
