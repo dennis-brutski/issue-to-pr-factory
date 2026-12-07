@@ -247,3 +247,15 @@ test("a session's decisions open from its timeline row", async () => {
   expect(rows[1].findAll('details.decisions dd').map((d) => d.text())).toEqual(['normal', 'a.ts', 'clarity 3']);
   expect(rows[3].find('details.decisions').exists()).toBe(false);
 });
+
+test("a factory step's name and an agent session's name have their hover, as do their blocks", async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  const names = page.findAll('.tl .tn .tn-name');
+  expect(names[0].text()).toBe('setup');
+  expect(names[0].attributes('title')).toBe("Runs the target's setup commands in the worktree, before the agent starts.");
+  expect(names[1].text()).toBe('gate');
+  expect(names[1].attributes('title')).toBe('Read the issue and the code, and judged whether it can be built as written. Changes no file.');
+  const blocks = page.findAll('.lanes .blk').map((b) => b.attributes('title'));
+  expect(blocks).toContain("setup\nRuns the target's setup commands in the worktree, before the agent starts.");
+});
