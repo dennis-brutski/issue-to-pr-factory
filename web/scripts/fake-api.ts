@@ -200,7 +200,7 @@ function historyAt(now: number): HistoryIssue[] {
   const pr = (n: number) => `https://github.com/dennis-brutski/score-pad/pull/${n}`;
   return [
     {
-      issue: 207, title: 'Sort players by score', pullRequest: { number: 208, url: pr(208) },
+      issue: 207, title: 'Sort players by score', pullRequest: { number: 208, url: pr(208), mergedAt: null, mergedBy: null, autoMerged: false },
       runs: [
         run({
           issue: 207, index: 1, startedAt: ago(9000), endedAt: ago(8400), nextAt: ago(5400), stage: 'implement',
@@ -221,7 +221,7 @@ function historyAt(now: number): HistoryIssue[] {
       ],
     },
     {
-      issue: 198, title: 'Undo the last round', pullRequest: { number: 199, url: pr(199) },
+      issue: 198, title: 'Undo the last round', pullRequest: { number: 199, url: pr(199), mergedAt: iso(ago(86_000)), mergedBy: 'dennis-brutski', autoMerged: true },
       runs: [
         run({
           issue: 198, index: 1, startedAt: ago(90_000), endedAt: ago(88_000), stage: 'implement',

@@ -13,7 +13,7 @@ import RefreshStatus from '../components/base/RefreshStatus.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
-import { duration, kindTitle, money } from '../model/format';
+import { dateTime, duration, kindTitle, money } from '../model/format';
 import { autoMergeShown, lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
 import type { HistoryIssue } from '../types';
 
@@ -29,6 +29,12 @@ const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
 const said = computed(() => (run.value ? outcomeText(run.value.outcome, run.value.text ?? null) : { detail: '', more: null }));
 const autoMerge = computed(() => (run.value ? autoMergeShown(run.value) : null));
+// When and by whom the issue's pull request was merged; null while it is not merged.
+const merged = computed(() => {
+  const pr = told.value?.pullRequest;
+  if (!pr?.mergedAt) return null;
+  return `merged by ${pr.autoMerged ? 'auto-merge' : pr.mergedBy ?? 'someone'} · ${dateTime(Date.parse(pr.mergedAt))}`;
+});
 const rows = computed(() => (run.value ? timelineOf(run.value, now.value) : []));
 const lanes = computed(() => (run.value ? lanesOf(run.value, now.value) : []));
 const waited = computed(() => (run.value?.waits.length ? waitedMs(run.value, now.value) : null));
@@ -292,6 +298,13 @@ const FITS = 12;
             rel="noopener"
             title="Open the pull request on GitHub in a new tab"
           >{{ run.outcome.url.replace(/^https:\/\//, '') }} ↗</a>
+          <div
+            v-if="run.outcome.kind === 'pull request' && merged"
+            class="dim small"
+            data-merged
+          >
+            {{ merged }}
+          </div>
           <div
             v-else-if="outcome.note"
             class="dim small"
