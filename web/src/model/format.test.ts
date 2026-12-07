@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, cachedPercent, clock, duration, kindTitle, money, sessionTitle, timeOfDay, tokens } from './format';
+import { ago, cachedPercent, clock, duration, kindTitle, money, sessionTitle, timeOfDay, tokens, dateTime } from './format';
 
 describe('clock', () => {
   it.each([
@@ -71,6 +71,13 @@ describe('timeOfDay', () => {
   it('is the local time as HH:MM:SS', () => {
     expect(timeOfDay(new Date(2026, 11, 3, 9, 5, 7).getTime())).toBe('09:05:07');
     expect(timeOfDay(new Date(2026, 11, 3, 23, 59, 0).getTime())).toBe('23:59:00');
+  });
+});
+
+describe('dateTime', () => {
+  it('is the local date and time as YYYY-MM-DD HH:MM', () => {
+    expect(dateTime(new Date(2026, 10, 3, 9, 5, 7).getTime())).toBe('2026-11-03 09:05');
+    expect(dateTime(new Date(2026, 0, 31, 23, 59).getTime())).toBe('2026-01-31 23:59');
   });
 });
 

@@ -29,7 +29,7 @@ const second: IssueRun = {
   outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, text: null, limited: false, usage: { ...usage, costUsd: 0.1 },
   steps: [], sessions: [session('rework', 1, min(100), 10 * 60_000)], waits: [],
 };
-const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411' }, runs: [first, second] };
+const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411', mergedAt: null, mergedBy: null, autoMerged: false }, runs: [first, second] };
 
 function answer(status: number, body: unknown) {
   const urls: string[] = [];
@@ -140,6 +140,35 @@ test('the outcome card says what became of auto-merge, from the run\'s auto-merg
   answer(200, issue);
   const old = await mountRun('/history/409?run=1');
   expect(old.page.find('[data-auto-merge]').exists()).toBe(false);
+});
+
+// 3 November 2026, 14:05 local time: the page shows its times in the local zone.
+const MERGED_AT = new Date(2026, 10, 3, 14, 5).toISOString();
+
+test('the outcome card says a pull request merged by auto-merge was, with the date and time', async () => {
+  answer(200, { ...issue, pullRequest: { ...issue.pullRequest, mergedAt: MERGED_AT, mergedBy: 'web-flow', autoMerged: true } });
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome] [data-merged]').text()).toBe('merged by auto-merge · 2026-11-03 14:05');
+});
+
+test('the outcome card says who merged a pull request by hand, with the date and time', async () => {
+  answer(200, { ...issue, pullRequest: { ...issue.pullRequest, mergedAt: MERGED_AT, mergedBy: 'dennis', autoMerged: false } });
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome] [data-merged]').text()).toBe('merged by dennis · 2026-11-03 14:05');
+});
+
+test('the outcome card of a pull request not merged has no merge line', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome] a').exists()).toBe(true);
+  expect(page.find('[data-merged]').exists()).toBe(false);
+  expect(page.find('[data-outcome]').text()).not.toContain('merged by');
+});
+
+test('the outcome card of a pull request not merged shows no #<n> note under the link', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome]').text()).not.toContain('#411');
 });
 
 test('while the run loads, the page shows the loading card', async () => {

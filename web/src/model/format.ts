@@ -95,6 +95,17 @@ export function timeOfDay(ms: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/**
+ * The local date and time, like `2026-11-03 09:05`.
+ *
+ * @param {number} ms In epoch milliseconds.
+ * @returns {string}
+ */
+export function dateTime(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** The hover text of a step's kind chip: who runs the step. */
 export function kindTitle(kind: string): string {
   return kind === 'factory' ? 'A step the factory runs itself, no agent' : 'A step an agent session runs';
