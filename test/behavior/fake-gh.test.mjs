@@ -559,6 +559,22 @@ describe("one item's history", () => {
     await assert.rejects(gh.issueTitle(cfg, 9), /404/);
   });
 
+  test('pullRequestMerge gives when and by whom a merged pull request was merged, in one read', async () => {
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    Object.assign(s.items[1], { state: 'MERGED', mergedAt: '2026-11-03T09:00:00Z', mergedBy: 'mallory' });
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(s));
+    assert.deepEqual(await gh.pullRequestMerge(cfg, 2), { mergedAt: '2026-11-03T09:00:00Z', mergedBy: 'mallory' });
+    const { calls } = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], 'repos/dennis-brutski/demo/pulls/2');
+    assert.ok(!calls[0].includes('-X'));
+  });
+
+  test('pullRequestMerge gives both null for an open pull request, and fails for one GitHub does not have', async () => {
+    assert.deepEqual(await gh.pullRequestMerge(cfg, 2), { mergedAt: null, mergedBy: null });
+    await assert.rejects(gh.pullRequestMerge(cfg, 9), /404/);
+  });
+
   test("repoName returns the repo's full name with one read, and fails with 404 when GitHub has no such repo", async () => {
     assert.equal(await gh.repoName(cfg), 'dennis-brutski/demo');
     const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));

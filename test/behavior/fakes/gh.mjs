@@ -7,6 +7,7 @@ import { PULLS_JQ, COMMENTS_JQ } from '../../../lib/github.mjs';
 import { OPEN_ISSUES_JQ } from '../../../lib/github.mjs';
 import { labelEventsJq } from '../../../lib/github.mjs';
 import { issueLabelEventsJq, ISSUE_TITLE_JQ } from '../../../lib/github.mjs';
+import { PULL_MERGE_JQ } from '../../../lib/github.mjs';
 
 const argv = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
@@ -151,6 +152,12 @@ try {
     // GitHub's issues API gives pull requests too; the jq leaves them out.
     const i = item(m[1]);
     out = i.kind === 'issue' ? JSON.stringify(i.title) : '';
+  } else if (pos[0] === 'api' && !opt.method && opt.jq === PULL_MERGE_JQ && apiPath(/^repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/)) {
+    // When and by whom a pull request was merged; mergedBy on the item, else the fake's login.
+    const i = item(m[1]);
+    if (i.kind !== 'pr') die(`fake gh: #${i.number} is not a pull request (HTTP 404)`);
+    const merged = i.state === 'MERGED';
+    out = JSON.stringify({ mergedAt: merged ? (i.mergedAt ?? now()) : null, mergedBy: merged ? (i.mergedBy ?? s.login) : null });
   } else if (pos[0] === 'api' && !opt.method && opt.jq === '.full_name' && apiPath(/^repos\/([^/]+\/[^/]+)$/)) {
     // The repo's full name; `repoMissing: true` in the state is a repo GitHub does not have or the token cannot see.
     if (s.repoMissing) die('gh: Not Found (HTTP 404)');
