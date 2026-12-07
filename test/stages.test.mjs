@@ -753,7 +753,8 @@ describe('step times', () => {
     assert.deepEqual(steps.map((s) => [s.step, s.ok]), [['setup', true], ['checks', true], ['auto-merge', true]]);
     assert.equal(steps[0].stage, 'implement'); // the setup step names the run's stage, for the history
     for (const s of steps) {
-      assert.deepEqual(Object.keys(s), ['step', 'start', 'ms', 'ok', ...(s.step === 'setup' ? ['stage'] : s.step === 'auto-merge' ? ['result'] : [])]);
+      const more = { setup: ['stage'], checks: ['commands', 'heldOut', 'failed'], 'auto-merge': ['result'] }[s.step] ?? [];
+      assert.deepEqual(Object.keys(s), ['step', 'start', 'ms', 'ok', ...more]);
       assert.ok(Number.isInteger(s.ms) && s.ms >= 0);
       assert.ok(!Number.isNaN(Date.parse(s.start)));
     }
@@ -772,6 +773,45 @@ describe('step times', () => {
     assert.deepEqual(lines(root).map((s) => [s.step, s.ok]), [
       ['setup', true], ['check slot', true], ['checks', false], ['check slot', true], ['checks', true], ['check slot', true], ['testFiles', true], ['auto-merge', true],
     ]);
+  });
+
+  test('the checks step names the checks as run and the one that failed', async () => {
+    const root = tempDir('factory-steps-');
+    const d = fakes({ agent: [gate(90), work(), review(), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    d.deps.cfg = { ...d.deps.cfg, checks: [['npm', ['test']], ['npm', ['run', 'lint']]] };
+    let n = 0;
+    d.deps.runChecks = async () => (n++ ? { ok: true, failed: null, output: '' } : { ok: false, failed: 'npm run lint', output: 'x' });
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    const checks = lines(root).filter((s) => s.step === 'checks');
+    assert.deepEqual(checks.map((s) => [s.commands, s.heldOut, s.failed]), [
+      [['npm test', 'npm run lint'], 0, 'npm run lint'], [['npm test', 'npm run lint'], 0, null],
+    ]);
+  });
+
+  test('held-out checks are counted on the checks step, their commands kept out', async () => {
+    const root = tempDir('factory-steps-');
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths };
+    d.deps.cfg = { ...d.deps.cfg, checks: [['npm', ['test']]], heldOutChecks: [['node', ['--test', '{heldOut}/a.test.js']], ['sh', ['{heldOut}/b.sh']]] };
+    assert.equal((await runItem(issue, 'implement', d.deps, 4201)).outcome, 'done');
+    const text = readFileSync(join(root, 'logs', 'issue-1', 'steps.jsonl'), 'utf8');
+    const checks = lines(root).find((s) => s.step === 'checks');
+    assert.deepEqual([checks.commands, checks.heldOut], [['npm test'], 2]);
+    assert.ok(!text.includes('heldOut}') && !text.includes('b.sh'), text);
+  });
+
+  test('the testFiles step counts the files run on the base, those that passed and those that timed out', async () => {
+    const root = tempDir('factory-steps-');
+    const d = fakes({ agent: [gate(90), work(), review()] });
+    const files = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js', 'test/helpers.js'];
+    d.deps.ws = { ...d.deps.ws, paths: fakeWorkspace({}, root).paths, testsOnBase: async (dir, sha, dirs, run) => run(files) };
+    d.deps.cfg = { ...d.deps.cfg, testFiles: [['node', ['--test', '{files}']]] };
+    d.deps.runTestFiles = async (dir, cfg, port, gitDir, [file]) => (file.endsWith('a.test.js') ? { passed: [file], timedOut: null }
+      : file.endsWith('b.test.js') ? { passed: [], timedOut: { failed: 'node', output: '' } } : { passed: [], timedOut: null });
+    await runItem(issue, 'implement', d.deps, 4201);
+    const step = lines(root).find((s) => s.step === 'testFiles');
+    assert.deepEqual([step.files, step.passed, step.timedOut], [3, 1, 1]);
   });
 
   test('a step time that cannot be written does not stop the run', async () => {

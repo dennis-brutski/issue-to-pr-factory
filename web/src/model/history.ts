@@ -92,12 +92,53 @@ export function waitedMs(run: IssueRun, now: number): number {
 
 /**
  * One row of a run's timeline: a session, a factory step, or a wait for the owner. `ms` is how long it took;
+ * `title` is the hover text of its name, empty when there is none;
  * `decisions` is what a session decided (decisionsOf), empty for other rows.
  */
 export interface TimelineRow {
-  kind: 'agent' | 'factory' | 'wait'; name: string; at: number; ms: number; failed: boolean; detail: string; note: string;
+  kind: 'agent' | 'factory' | 'wait'; name: string; title: string; at: number; ms: number; failed: boolean; detail: string; note: string;
   decisions: { key: string; text: string }[];
 }
+
+type Step = IssueRun['steps'][number];
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const CHECKS = "Runs the target's checks on the branch before the push.";
+
+// The factory's steps by their steps.jsonl name (lib/run.mjs, lib/stages.mjs): the words shown, the hover, the detail line.
+// Mapped here, not in steps.jsonl, so runs already on disk read the same. A step written before the counts has no detail.
+const STEPS: Record<string, { name: string; title: (s: Step) => string; detail?: (s: Step) => string }> = {
+  setup: { name: 'setup', title: () => "Runs the target's setup commands in the worktree, before the agent starts." },
+  checks: {
+    name: 'checks',
+    title: (s) => [CHECKS, ...(s.commands ?? []), ...(s.heldOut ? [`+ ${plural(s.heldOut, 'held-out check')}`] : [])].join('\n'),
+    detail: (s) => (s.commands ? [plural(s.commands.length + (s.heldOut ?? 0), 'check'), ...(s.failed ? [`failed: ${s.failed}`] : [])].join(' · ') : ''),
+  },
+  testFiles: {
+    name: 'tests on the base',
+    title: () => "Runs the branch's new and changed test files on the base branch's code, one file at a time. "
+      + 'A test that passes there does not show the change works.',
+    detail: (s) => (s.files === undefined ? ''
+      : [plural(s.files, 'test file'), `${s.passed ?? 0} pass on the base`, ...(s.timedOut ? [`${s.timedOut} timed out`] : [])].join(' · ')),
+  },
+  'check slot': { name: 'waiting for a check slot', title: () => 'Waited for a free check slot: only maxParallelChecks check runs go at a time.' },
+  'auto-merge': { name: 'auto-merge', title: () => "Whether the pull request was handed to GitHub's auto-merge, and why not." },
+};
+
+// The hover of an agent session, by its session name (prompts/<name>.md).
+const SESSIONS: Record<string, string> = {
+  gate: 'Read the issue and the code, and judged whether it can be built as written. Changes no file.',
+  implement: 'Built the issue on the branch, test-first, and committed.',
+  review: "Reviewed the branch's diff against the base. Changes no file.",
+  fix: 'Fixed what the review or a failed check found.',
+  rework: "Changed the branch to answer the owner's review comments on the pull request.",
+  merge: 'Resolved the conflicts of merging the base branch into this branch.',
+  explore: 'Investigated the issue and wrote up what it found. Changes no file.',
+};
+
+const stepRow = (s: Step) => {
+  const known = Object.hasOwn(STEPS, s.step) ? STEPS[s.step] : undefined;
+  return { name: known?.name ?? s.step, title: known?.title(s) ?? '', detail: s.result ?? known?.detail?.(s) ?? '' };
+};
 
 const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
   if (!u) return '';
@@ -114,18 +155,21 @@ const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
  */
 export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
   const rows: TimelineRow[] = [
-    ...run.steps.map((s) => ({ kind: 'factory' as const, name: s.step, at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, detail: s.result ?? '', note: '', decisions: [] })),
-    ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
+    ...run.steps.map((s) => ({ kind: 'factory' as const, ...stepRow(s), at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, note: '', decisions: [] })),
+    ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, title: Object.hasOwn(SESSIONS, s.name) ? SESSIONS[s.name] : '', at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
       detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}`, decisions: decisionsOf(s.output ?? null) })),
-    ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
+    ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', title: '', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
       detail: w.to === null ? 'still waiting' : '', note: '', decisions: [] })),
   ];
   const order = { factory: 0, agent: 1, wait: 2 };
   return rows.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
 }
 
-/** A block in a lane: where it starts and how wide it is, in % of the run's time, its colour class and its words. */
-export interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string }
+/**
+ * A block in a lane: where it starts and how wide it is, in % of the run's time, its colour class, its words, and its
+ * hover: the words, then the step's or session's hover text when it has one.
+ */
+export interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string; title: string }
 export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
 
 /**
@@ -139,13 +183,13 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
   const start = run.startedAt;
   const end = Math.max(run.endedAt, ...run.waits.map((w) => w.to ?? now));
   const span = end - start || 1;
-  const block = (from: number, to: number, tone: LaneBlock['tone'], text: string): LaneBlock => {
+  const block = (from: number, to: number, tone: LaneBlock['tone'], text: string, hover: string): LaneBlock => {
     const a = Math.min(Math.max(from, start), end), b = Math.min(Math.max(to, a), end);
-    return { left: ((a - start) / span) * 100, width: ((b - a) / span) * 100, tone, text };
+    return { left: ((a - start) / span) * 100, width: ((b - a) / span) * 100, tone, text, title: hover ? `${text}\n${hover}` : text };
   };
   const rows = timelineOf(run, now);
   const lane = (kind: TimelineRow['kind']) => rows.filter((r) => r.kind === kind)
-    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name));
+    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name, r.title));
   return [
     { name: 'agent' as const, blocks: lane('agent') },
     { name: 'factory' as const, blocks: lane('factory') },

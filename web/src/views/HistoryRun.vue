@@ -211,7 +211,10 @@ const FITS = 12;
               <span :class="['vs', r.kind === 'agent' ? 'a' : 'f', state(r)]"><AppIcon :name="icon(state(r))" /></span>
               <div>
                 <div class="tn">
-                  {{ r.name }} <BaseChip
+                  <span
+                    class="tn-name"
+                    :title="r.title || undefined"
+                  >{{ r.name }}</span> <BaseChip
                     :kind="r.kind === 'factory' ? 'factory' : 'default'"
                     :title="kindTitle(r.kind)"
                   >
@@ -272,7 +275,7 @@ const FITS = 12;
                 :key="i"
                 :class="['blk', b.tone]"
                 :style="{ left: `${b.left}%`, width: `${b.width}%` }"
-                :title="b.text"
+                :title="b.title"
               >
                 <template v-if="b.width >= FITS">
                   {{ b.text }}

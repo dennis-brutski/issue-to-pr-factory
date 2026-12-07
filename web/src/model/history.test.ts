@@ -205,3 +205,54 @@ test("an agent row carries its session's decisions; other rows have none", () =>
   const run = issueRun({ steps: [step('setup', min(0), 60_000)], sessions: [gate, session('implement', 2, min(12), 60_000)] });
   expect(timelineOf(run).map((r) => r.decisions)).toEqual([[], [{ key: 'difficulty', text: 'hard' }], []]);
 });
+
+test('a testFiles step with counts is named in words, with its counts and a hover', () => {
+  const run = issueRun({ steps: [{ ...step('testFiles', min(0), 1000), files: 5, passed: 3, timedOut: 1 }] });
+  const [row] = timelineOf(run);
+  expect([row.name, row.detail]).toEqual(['tests on the base', '5 test files · 3 pass on the base · 1 timed out']);
+  expect(row.title).toBe("Runs the branch's new and changed test files on the base branch's code, one file at a time. "
+    + 'A test that passes there does not show the change works.');
+});
+
+test('the timed-out part is left out when no test file timed out', () => {
+  const run = issueRun({ steps: [{ ...step('testFiles', min(0), 1000), files: 1, passed: 0, timedOut: 0 }] });
+  expect(timelineOf(run)[0].detail).toBe('1 test file · 0 pass on the base');
+});
+
+test("a checks step's hover lists the commands that ran and the held-out count; its detail the count and the failure", () => {
+  const run = issueRun({ steps: [
+    { ...step('checks', min(0), 1000, false), commands: ['npm test', 'npm run lint'], heldOut: 1, failed: 'npm run lint' },
+    { ...step('checks', min(1), 1000), commands: ['npm test'], heldOut: 0, failed: null },
+  ] });
+  const [failed, passed] = timelineOf(run);
+  expect([failed.name, failed.detail]).toEqual(['checks', '3 checks · failed: npm run lint']);
+  expect(failed.title).toBe("Runs the target's checks on the branch before the push.\nnpm test\nnpm run lint\n+ 1 held-out check");
+  expect([passed.detail, passed.title]).toEqual(['1 check', "Runs the target's checks on the branch before the push.\nnpm test"]);
+});
+
+test('a step written without counts has its name and hover, and no detail line', () => {
+  const run = issueRun({ steps: [step('testFiles', min(0), 1000), step('checks', min(1), 1000), step('check slot', min(2), 1000)] });
+  expect(timelineOf(run).map((r) => [r.name, r.detail, r.title !== ''])).toEqual([
+    ['tests on the base', '', true], ['checks', '', true], ['waiting for a check slot', '', true],
+  ]);
+  expect(timelineOf(run)[1].title).toBe("Runs the target's checks on the branch before the push.");
+});
+
+test('an unknown step keeps its raw name and has no hover', () => {
+  const [row] = timelineOf(issueRun({ steps: [step('somethingNew', min(0), 1000)] }));
+  expect([row.name, row.title, row.detail]).toEqual(['somethingNew', '', '']);
+});
+
+test('a session row has the hover of its session, an unknown session none', () => {
+  const rows = timelineOf(issueRun({ sessions: [session('review', 1, min(0), 1000), session('ponder', 2, min(1), 1000)] }));
+  expect(rows.map((r) => [r.name, r.title])).toEqual([
+    ['review', "Reviewed the branch's diff against the base. Changes no file."], ['ponder', ''],
+  ]);
+});
+
+test("a step's block in the lanes has its words and its hover", () => {
+  const [agent, factory] = lanesOf(issueRun({ steps: [step('testFiles', min(0), 60_000)], sessions: [session('ponder', 1, min(1), 60_000)] }), min(10));
+  expect(factory.blocks[0].text).toBe('tests on the base');
+  expect(factory.blocks[0].title).toContain("Runs the branch's new and changed test files");
+  expect(agent.blocks[0].title).toBe('ponder');
+});
