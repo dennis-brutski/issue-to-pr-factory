@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { readSettings } from '../lib/settings.mjs';
 import { dirname, join } from 'node:path';
 import { logPath, readLog } from '../lib/sessions.mjs';
-import { pullRequest, rework } from '../lib/comments.mjs';
+import { pullRequest, rework, mergedByAutoMerge } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 /** The routes with a fake board whose stop answers `running`, and the log lines they write. */
@@ -432,10 +432,11 @@ test('retry and approve answer 502 when gh cannot read the items, and change not
  * The history routes over a log folder with three runs: #7 implement (pull request #12) and review (pushed on #12),
  * #9 explore from older logs (stopped). A clock the test moves, and how often each gh list was read. `reads` has each
  * read of one item, like `comments 7`, in the order they were made. `gone` maps an item, or one read like `comments 7`, to the error it throws;
- * `repo` is read as `repo`, and fails with `fail` too.
- * @param {{ fail?: string | null, gone?: Map<number | string, string> }} [opts]
+ * `repo` is read as `repo`, and fails with `fail` too. `merged` is when and by whom pull request #12 was merged;
+ * `autoMerged` adds the factory's "Merged by auto-merge" comment on it.
+ * @param {{ fail?: string | null, gone?: Map<number | string, string>, merged?: { mergedAt: string, mergedBy: string } | null, autoMerged?: boolean }} [opts]
  */
-function historySetup({ fail = null, gone = new Map() } = {}) {
+function historySetup({ fail = null, gone = new Map(), merged = null, autoMerged = false } = {}) {
   const runDir = tempDir('cockpit-history-');
   const cfg = { ...config, repo: 'me/web', runDir };
   const H = Date.parse('2026-11-01T10:00:00Z'), iso = (ms) => new Date(ms).toISOString(), min = (m) => H + m * 60_000;
@@ -455,6 +456,7 @@ function historySetup({ fail = null, gone = new Map() } = {}) {
     { author: cfg.owner, body: 'please rename it', at: iso(min(40)), on: 12 },
     { author: cfg.owner, body: rework('Renamed.'), at: iso(min(65)), on: 12 },
     { author: cfg.owner, body: stopped('explore', reasons.noChanges(), cfg.states.needsHuman), at: iso(min(35)), on: 9 },
+    ...(autoMerged ? [{ author: cfg.owner, body: mergedByAutoMerge('abcdef1234', iso(min(90))), at: iso(min(90)), on: 12 }] : []),
   ];
   const events = [
     { issue: 7, event: 'labeled', at: iso(min(13)) }, { issue: 7, event: 'unlabeled', at: iso(min(50)) },
@@ -479,6 +481,7 @@ function historySetup({ fail = null, gone = new Map() } = {}) {
     listIssueComments: async (_, n) => { read('comments', n); return comments.filter((c) => c.on === n); },
     listIssueLabelEvents: async (_, n) => { read('events', n); return events.filter((e) => e.issue === n); },
     issueTitle: async (_, n) => { read('title', n); return titles.get(n) ?? null; },
+    pullRequestMerge: async (_, n) => { read('merge', n); return n === 12 && merged ? merged : { mergedAt: null, mergedBy: null }; },
     repoName: async () => { reads.push('repo'); if (fail) throw new Error(fail); return cfg.repo; },
   };
   /** @type {string[]} */
@@ -565,7 +568,7 @@ test("one issue's history has its runs in full, with outcome, waits and its pull
   const r = await one(7);
   assert.equal(r.status, 200);
   assert.equal(r.body.issue, 7);
-  assert.deepEqual(r.body.pullRequest, { number: 12, url: pr });
+  assert.deepEqual(r.body.pullRequest, { number: 12, url: pr, mergedAt: null, mergedBy: null, autoMerged: false });
   const [first, second] = r.body.runs;
   assert.deepEqual(first.sessions.map((s) => [s.name, s.seq, s.confidence]), [['gate', 1, 82], ['implement', 2, null]]);
   assert.deepEqual(first.steps.map((s) => s.step), ['setup', 'checks']);
@@ -586,7 +589,19 @@ test("one issue's history reads only that issue and its pull request from GitHub
   const { one, calls, titleReads, reads } = historySetup();
   assert.equal((await one(7)).status, 200);
   assert.deepEqual([calls.comments, calls.events, titleReads.count], [0, 0, 0]);
-  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 7', 'events 12', 'events 7', 'title 7']);
+  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 7', 'events 12', 'events 7', 'merge 12', 'title 7']);
+});
+
+test("one issue's history says when and by whom its pull request was merged by hand", async () => {
+  const { one, pr } = historySetup({ merged: { mergedAt: '2026-11-01T12:00:00Z', mergedBy: 'dennis' } });
+  assert.deepEqual((await one(7)).body.pullRequest,
+    { number: 12, url: pr, mergedAt: '2026-11-01T12:00:00Z', mergedBy: 'dennis', autoMerged: false });
+});
+
+test("one issue's history says its pull request was merged by auto-merge only with the factory's comment on it", async () => {
+  const { one, pr } = historySetup({ merged: { mergedAt: '2026-11-01T11:30:00Z', mergedBy: 'dennis' }, autoMerged: true });
+  assert.deepEqual((await one(7)).body.pullRequest,
+    { number: 12, url: pr, mergedAt: '2026-11-01T11:30:00Z', mergedBy: 'dennis', autoMerged: true });
 });
 
 test("one issue's history without a pull request reads only the issue", async () => {
@@ -633,7 +648,7 @@ test("within the 60 s, ?fresh=1 on one issue's history reads its gh lists again"
   await one(7);
   later(10_000);
   assert.equal((await one(7, 'fresh=1')).status, 200);
-  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 12', 'comments 7', 'comments 7', 'events 12', 'events 12', 'events 7', 'events 7', 'title 7', 'title 7']);
+  assert.deepEqual([...reads].sort(), ['comments 12', 'comments 12', 'comments 7', 'comments 7', 'events 12', 'events 12', 'events 7', 'events 7', 'merge 12', 'merge 12', 'title 7', 'title 7']);
 });
 
 test('another value of fresh on the history routes is 400 and calls no gh', async () => {
