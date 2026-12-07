@@ -257,6 +257,17 @@ test('close ends open streams and frees the port', async (t) => {
   await again.close();
 });
 
+test('close sends a change still inside the wait before it ends the streams', async (t) => {
+  const { web, set } = await serve(t);
+  const stream = events(await fetch(`${web.url}/api/events`, { headers: { cookie: cookieFor(web.url) } }));
+  await stream.next();
+  set({ ...fresh(), phase: 'stopped' });
+  web.changed();
+  await web.close();
+  assert.equal((await stream.next(1000))?.data.phase, 'stopped');
+  assert.equal(await stream.next(1000), null);
+});
+
 // The home network listener, on 127.0.0.2 so it differs from the plain one on 127.0.0.1.
 const LAN = '127.0.0.2';
 const lanCert = selfSigned({ ip: LAN, now: Date.now() });
