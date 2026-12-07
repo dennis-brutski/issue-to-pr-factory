@@ -290,21 +290,22 @@ const FITS = 12;
           <div :class="['oc', 'big', outcome.tone]">
             {{ outcome.mark }} {{ run.stage }} · {{ outcome.label }}
           </div>
-          <a
-            v-if="run.outcome.kind === 'pull request'"
-            class="mono dim small"
-            :href="run.outcome.url"
-            target="_blank"
-            rel="noopener"
-            title="Open the pull request on GitHub in a new tab"
-          >{{ run.outcome.url.replace(/^https:\/\//, '') }} ↗</a>
-          <div
-            v-if="run.outcome.kind === 'pull request' && merged"
-            class="dim small"
-            data-merged
-          >
-            {{ merged }}
-          </div>
+          <template v-if="run.outcome.kind === 'pull request'">
+            <a
+              class="mono dim small"
+              :href="run.outcome.url"
+              target="_blank"
+              rel="noopener"
+              title="Open the pull request on GitHub in a new tab"
+            >{{ run.outcome.url.replace(/^https:\/\//, '') }} ↗</a>
+            <div
+              v-if="merged"
+              class="dim small"
+              data-merged
+            >
+              {{ merged }}
+            </div>
+          </template>
           <div
             v-else-if="outcome.note"
             class="dim small"

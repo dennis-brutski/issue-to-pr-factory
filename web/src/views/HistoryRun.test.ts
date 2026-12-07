@@ -165,6 +165,12 @@ test('the outcome card of a pull request not merged has no merge line', async ()
   expect(page.find('[data-outcome]').text()).not.toContain('merged by');
 });
 
+test('the outcome card of a pull request not merged shows no #<n> note under the link', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/409?run=1');
+  expect(page.find('[data-outcome]').text()).not.toContain('#411');
+});
+
 test('while the run loads, the page shows the loading card', async () => {
   let reply: (r: Response) => void = () => {};
   vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { reply = resolve; }));
