@@ -159,7 +159,7 @@ test('items without agent:needs-human are not stopped', () => {
   assert.deepEqual(inbox({ candidates: [item(13, [], { labels: [] })], openIssues: [], cfg }).stopped, []);
 });
 
-test('ready: the issues readiness lets through, in sortReady order, body cut to 600 characters', () => {
+test('ready: the issues readiness lets through, in sortReady order, with the whole body', () => {
   const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
     body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
     priority: null, effort: null, ...o });
@@ -173,7 +173,7 @@ test('ready: the issues readiness lets through, in sortReady order, body cut to 
   assert.deepEqual(ready.map((r) => r.number), [3, 2, 1]);
   assert.deepEqual(ready[1], { number: 2, title: 'Issue 2', url: 'https://github.com/me/web/issues/2', priority: 'Urgent',
     effort: 'High', body: 'Body 2' });
-  assert.equal(ready[0].body, 'x'.repeat(600));
+  assert.equal(ready[0].body, 'x'.repeat(700));
 });
 
 test('backlog: the open issues with the backlog label, shaped and sorted like ready, and not in ready', () => {
@@ -190,7 +190,7 @@ test('backlog: the open issues with the backlog label, shaped and sorted like re
   assert.deepEqual(backlog.map((r) => r.number), [3, 2]);
   assert.deepEqual(backlog[0], { number: 3, title: 'Issue 3', url: 'https://github.com/me/web/issues/3', priority: 'High',
     effort: null, body: 'Body 3' });
-  assert.equal(backlog[1].body, 'x'.repeat(600));
+  assert.equal(backlog[1].body, 'x'.repeat(700));
 });
 
 // A labelled issue as gh.listCandidates gives it: the owner put the trigger on.

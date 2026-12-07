@@ -59,6 +59,10 @@ const shown = computed(() => {
   // A not-clear stop always has its Questions paragraph too, so detailOf's `more` is the whole stop after its heading.
   return { detail: b?.contradictions[0] ?? b?.wrongClaims[0] ?? '', more: detail.value.more };
 });
+// A ready or backlog card shows the start of the issue; a longer body is whole under its fold.
+const START = 600;
+const body = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? props.entry.item.body : ''));
+const start = computed(() => body.value.slice(0, START));
 const open = computed(() => store.answering.includes(n.value));
 const progress = ref({ sha: '', read: 0, total: 0 });
 const allRead = computed(() => progress.value.total > 0 && progress.value.read === progress.value.total);
@@ -222,8 +226,14 @@ function approveCommit() {
       <template v-else-if="entry.kind === 'ready' || entry.kind === 'backlog'">
         <MarkdownText
           class="dim small detail"
-          :text="entry.item.body"
+          :text="start"
         />
+        <MoreDetails
+          v-if="body.length > START && !compact"
+          label="Whole issue"
+        >
+          <MarkdownText :text="body" />
+        </MoreDetails>
         <div
           v-if="entry.item.priority || entry.item.effort"
           class="chips"
