@@ -1,7 +1,6 @@
 // What the History pages show of past runs: the search and filters, the totals, the outcome, the timeline and the lanes.
 import type { HistoryIssue, HistoryItem } from '../types';
 import { duration, money, tokens } from './format';
-import { detailOf } from './inbox';
 
 type Outcome = HistoryItem['outcome'];
 type IssueRun = HistoryIssue['runs'][number];
@@ -199,14 +198,16 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
 
 /**
  * What the outcome card says of the comment that told a run's outcome: for a stop, the reason's first paragraph and
- * the whole reason (detailOf); for a write-up, a push or a usage-limit wait, the whole comment as details.
+ * the whole reason, as the server split them; for a write-up, a push or a usage-limit wait, the whole comment as details.
  * @param outcome what the run ended in
  * @param text the comment that told it; null when none did
+ * @param reason the run's `detail` and `more`, which the server sets for a stop only
  * @returns the line to show and the details; empty and null when there is nothing to add (a pull request links itself)
  */
-export function outcomeText(outcome: Outcome, text: string | null): { detail: string; more: string | null } {
+export function outcomeText(outcome: Outcome, text: string | null,
+  reason: { detail: string | null; more: string | null } = { detail: null, more: null }): { detail: string; more: string | null } {
   if (text === null || outcome.kind === 'pull request' || outcome.kind === 'unknown') return { detail: '', more: null };
-  if (outcome.kind === 'stopped') return detailOf(text);
+  if (outcome.kind === 'stopped') return { detail: reason.detail ?? '', more: reason.more };
   return { detail: '', more: text };
 }
 

@@ -13,7 +13,7 @@ import MarkdownText from '../base/MarkdownText.vue';
 import MoreDetails from '../base/MoreDetails.vue';
 import { useNow } from '../../composables/useNow';
 import { ago } from '../../model/format';
-import { detailOf, type Item } from '../../model/inbox';
+import type { Item } from '../../model/inbox';
 import { useInboxStore } from '../../stores/inbox';
 import AnswerForm from './AnswerForm.vue';
 import ConfidenceBar from './ConfidenceBar.vue';
@@ -33,7 +33,8 @@ const when = computed(() => {
   return a === 'now' ? a : `${a} ago`;
 });
 const stop = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? null : props.entry.item));
-const detail = computed(() => detailOf(stop.value?.stop ?? null));
+// The server splits the stop: its reason's first paragraph, and the whole reason when it says more.
+const detail = computed(() => ({ detail: stop.value?.detail ?? '', more: stop.value?.more ?? null }));
 const notClear = computed(() => stop.value?.confidence != null && stop.value?.needs != null);
 const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`;
 // What blocked a not-clear stop, in words; empty when the stop names nothing, and the card looks as it always did.
@@ -56,7 +57,7 @@ const questions = computed(() => stop.value?.blockers?.questions ?? 0);
 const shown = computed(() => {
   if (!blocked.value) return detail.value;
   const b = stop.value?.blockers;
-  // A not-clear stop always has its Questions paragraph too, so detailOf's `more` is the whole stop after its heading.
+  // `more` is the whole reason after the heading, as the server gives it.
   return { detail: b?.contradictions[0] ?? b?.wrongClaims[0] ?? '', more: detail.value.more };
 });
 // A ready or backlog card shows the start of the issue; a longer body is whole under its fold.

@@ -65,7 +65,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 function issueRun(over: Partial<IssueRun> = {}): IssueRun {
   return {
-    issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, text: null, usage,
+    issue: 7, index: 1, startedAt: min(0), endedAt: min(10), nextAt: null, stage: 'implement', outcome: { kind: 'unknown' }, text: null, detail: null, more: null, usage,
     sessions: [], steps: [], waits: [], limited: false, ...over,
   };
 }
@@ -165,11 +165,11 @@ test('every outcome kind has one mark, and outcomeShown draws it', () => {
   expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
 });
 
-test("a stop's text shows its first paragraph after the heading, and the rest of it as details", () => {
+test("a stop shows the first paragraph and the whole reason the run carries, not its own reading of the text", () => {
   const stop = '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough.\n\n**Questions**\n\n1. Which page?';
-  expect(outcomeText({ kind: 'stopped', label: 'not clear enough', stage: 'implement' }, stop))
-    .toEqual({ detail: 'The issue is not clear enough.', more: 'The issue is not clear enough.\n\n**Questions**\n\n1. Which page?' });
-  expect(outcomeText({ kind: 'stopped', label: 'x', stage: null }, null)).toEqual({ detail: '', more: null });
+  expect(outcomeText({ kind: 'stopped', label: 'not clear enough', stage: 'implement' }, stop, { detail: 'Given detail', more: 'Given more' }))
+    .toEqual({ detail: 'Given detail', more: 'Given more' });
+  expect(outcomeText({ kind: 'stopped', label: 'x', stage: null }, null, { detail: null, more: null })).toEqual({ detail: '', more: null });
 });
 
 test('a write-up, a push or a usage-limit wait shows the whole comment as details; a pull request shows none', () => {

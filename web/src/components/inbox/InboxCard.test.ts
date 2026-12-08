@@ -47,6 +47,12 @@ const head = (card: { find(s: string): { text(): string } }) => card.find('.ic-h
 const lastToast = () => useToasts().toasts.value.at(-1)?.text;
 const stopped = (over = {}): Item => ({ kind: 'stopped', item: makeStopped({ number: 1, title: 'Keep scores after reload', reworks: 2, ...over }) });
 
+test('a stopped card shows the detail and the whole reason the answer gives, not its own reading of the stop', async () => {
+  const card = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\nOne.\n\nTwo.', detail: 'Given detail', more: 'Given more' }));
+  expect(card.find('.detail').text()).toBe('Given detail');
+  expect(card.find('details.more .log').text()).toBe('Given more');
+});
+
 test('a stopped card shows the issue, its stage, the reason, when, the detail and the whole stop under Details', async () => {
   const card = await mountCard(stopped());
   expect(card.attributes('aria-label')).toBe('#1 stopped');
@@ -60,15 +66,15 @@ test('a stopped card shows the issue, its stage, the reason, when, the detail an
 });
 
 test('a stop that says more shows it under Details', async () => {
-  const card = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n`npm test` failed:\n\nexpected 1, got 2' }));
+  const card = await mountCard(stopped({ detail: '`npm test` failed:', more: '`npm test` failed:\n\nexpected 1, got 2' }));
   expect(card.find('.detail').text()).toBe('npm test failed:');
   expect(card.find('.detail code').text()).toBe('npm test');
   expect(card.findAll('details.more .log p').map((p) => p.text())).toEqual(['npm test failed:', 'expected 1, got 2']);
 });
 
 test('a stop shows its markdown formatted, with code blocks kept as they are', async () => {
-  const stop = '🏭 **Factory stopped (implement).**\n\n**A check failed.**\n\n- `npm test`\n\n```\nexpected 1\ngot 2\n```';
-  const card = await mountCard(stopped({ stop }));
+  const more = '**A check failed.**\n\n- `npm test`\n\n```\nexpected 1\ngot 2\n```';
+  const card = await mountCard(stopped({ detail: '**A check failed.**', more }));
   expect(card.find('.detail strong').text()).toBe('A check failed.');
   expect(card.find('details.more .log li code').text()).toBe('npm test');
   expect(card.find('details.more .log pre').text()).toBe('expected 1\ngot 2');
@@ -76,9 +82,9 @@ test('a stop shows its markdown formatted, with code blocks kept as they are', a
 
 test('a failed check shows its folded output without the raw details tags', async () => {
   // The shape folded() in lib/run.mjs writes into checkFailed stops.
-  const stop = '🏭 **Factory stopped (implement).**\n\n`npm test` failed when the factory ran the checks:\n\n'
-    + '<details><summary>Output (2 lines)</summary>\n\n```\n✖ scores survive\nexpected 1\n```\n\n</details>';
-  const card = await mountCard(stopped({ stop }));
+  const detail = '`npm test` failed when the factory ran the checks:';
+  const all = `${detail}\n\n<details><summary>Output (2 lines)</summary>\n\n\`\`\`\n✖ scores survive\nexpected 1\n\`\`\`\n\n</details>`;
+  const card = await mountCard(stopped({ detail, more: all }));
   const more = card.find('details.more .log');
   expect(more.text()).not.toContain('<details>');
   expect(more.text()).not.toContain('</details>');
@@ -88,13 +94,13 @@ test('a failed check shows its folded output without the raw details tags', asyn
 });
 
 test('the line under the title stays one line, without breaks or list and fence markers', async () => {
-  const lines = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n✖ scores survive\nexpected 1\n✖ clearing\n\nmore' }));
+  const lines = await mountCard(stopped({ detail: '✖ scores survive\nexpected 1\n✖ clearing', more: '✖ scores survive\nexpected 1\n✖ clearing\n\nmore' }));
   expect(lines.find('.detail br').exists()).toBe(false);
   expect(lines.find('.detail').text()).toBe('✖ scores survive expected 1 ✖ clearing');
-  const list = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\nThe branch changes CI workflow files:\n- `.github/workflows/ci.yml`\n\nmore' }));
+  const list = await mountCard(stopped({ detail: 'The branch changes CI workflow files:\n- `.github/workflows/ci.yml`', more: 'The branch changes CI workflow files:\n- `.github/workflows/ci.yml`\n\nmore' }));
   expect(list.find('.detail').text()).toBe('The branch changes CI workflow files: .github/workflows/ci.yml');
   expect(list.find('.detail code').text()).toBe('.github/workflows/ci.yml');
-  const fenced = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\n```\nfoo\n```\n\nmore' }));
+  const fenced = await mountCard(stopped({ detail: '```\nfoo\n```', more: '```\nfoo\n```\n\nmore' }));
   expect(fenced.find('.detail').text()).toBe('foo');
 });
 
@@ -105,10 +111,11 @@ test('a stop that was not clear shows the confidence and puts Answer and retry f
 });
 
 // A not-clear stop whose confidence passed, blocked by two contradictions, a wrong claim and a checkable score of 1.
-const NOT_CLEAR = '🏭 **Factory stopped (gate).**\n\nThis issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).'
+const NOT_CLEAR_REASON = 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).'
   + '\n\nContradictions:\n\n- Title says rows, body says columns\n- B\n\nClaims the code does not support:\n\n- C: d\n\nQuestions:\n\n- Which page?\n\nAnswer in a comment, then remove the label.';
 const blocked = (over = {}): Item => stopped({
-  label: 'not clear enough', stage: 'gate', confidence: 85, needs: 70, stop: NOT_CLEAR,
+  label: 'not clear enough', stage: 'gate', confidence: 85, needs: 70, stop: `🏭 **Factory stopped (gate).**\n\n${NOT_CLEAR_REASON}`,
+  detail: NOT_CLEAR_REASON.split('\n\n')[0], more: NOT_CLEAR_REASON,
   blockers: { contradictions: ['Title says rows, body says columns', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 }, ...over,
 });
 
@@ -176,8 +183,8 @@ test('a compact blocked card shows the same, without Details', async () => {
 
 test('a not-clear stop with nothing to name, or without blockers, looks as before', async () => {
   for (const blockers of [null, { contradictions: [], wrongClaims: [], low: [], questions: 1 }]) {
-    const stop = '🏭 **Factory stopped (gate).**\n\nThis issue is not clear enough (confidence 85 of 100, needs 70).\n\nQuestions:\n\n- Which page?';
-    const card = await mountCard(blocked({ stop, blockers }));
+    const detail = 'This issue is not clear enough (confidence 85 of 100, needs 70).';
+    const card = await mountCard(blocked({ detail, more: `${detail}\n\nQuestions:\n\n- Which page?`, blockers }));
     expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('not clear enough ×2');
     expect(card.findComponent(ConfidenceBar).props()).toEqual({ confidence: 85, needs: 70 });
     expect(card.find('.passed').exists()).toBe(false);
