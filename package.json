@@ -19,11 +19,13 @@
     "stats": "node stats.mjs",
     "sync-skills": "node sync-skills.mjs",
     "lint": "biome lint --error-on-warnings",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "deadcode": "knip"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "26.6.11",
+    "knip": "6.53.0",
     "typescript": "7.0.2"
   }
 }
