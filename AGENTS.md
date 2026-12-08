@@ -10,12 +10,13 @@ Claude Code agents confined in a sandbox.
 npm test          # unit and behaviour tests (node --test) with a coverage floor, about 30 seconds; no network or logins needed
 npm run lint      # Biome; warnings fail too
 npm run typecheck # tsc on the .mjs files (checkJs, not strict)
+npm run deadcode  # knip: unused exports, files and dependencies (`npm --prefix web run deadcode` for web/)
 npm run smoke     # for the human, not agents: one real Claude session checks 10 ways out of the worktree are closed (uses Claude usage)
 ```
 
 Needs Linux with `bwrap` and Node (tested on 26). Tests that need real bwrap or network skip themselves where those are missing.
 
-`npm test`, `npm run lint` and `npm run typecheck` must pass before any change is done, once each is a check of this repo (see `.github/workflows/ci.yml`).
+`npm test`, `npm run lint`, `npm run typecheck` and `npm run deadcode` must pass before any change is done, once each is a check of this repo (see `.github/workflows/ci.yml`).
 
 ## Where things go
 
