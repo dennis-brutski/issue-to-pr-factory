@@ -585,6 +585,14 @@ test("one issue's history gives each run the text of the comment that told its o
   assert.ok((await list()).body.runs.every((x) => !('text' in x)));
 });
 
+test("one issue's history gives a stopped run its reason's first paragraph and the whole reason; other runs none", async () => {
+  const { one } = historySetup();
+  const [run] = (await one(9)).body.runs;
+  assert.equal(run.detail, 'The agent produced no changes.');
+  assert.equal(run.more, `The agent produced no changes.\n\nRemove the \`${config.states.needsHuman}\` label to try again.`);
+  assert.deepEqual((await one(7)).body.runs.map((x) => [x.detail, x.more]), [[null, null], [null, null]]);
+});
+
 test("one issue's history reads only that issue and its pull request from GitHub, none of the repo-wide lists", async () => {
   const { one, calls, titleReads, reads } = historySetup();
   assert.equal((await one(7)).status, 200);
