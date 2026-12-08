@@ -1,11 +1,22 @@
 // The fake factory that `npm run shots` and `npm run e2e` run the built page against: the built page, any other path
-// its index, and the cockpit's routes with fixed data. It records each request it gets and answers writes too, keeping
-// what they change (a retried item leaves the inbox, a changed setting shows as the page's) until it is closed.
-import { createReadStream, existsSync, statSync } from 'node:fs';
+// its index, and the cockpit's real routes (lib/cockpit-api.mjs) over a fake GitHub kept in memory and log folders in a
+// temp folder. It records each request it gets. Writes change the fake GitHub (a retried item leaves the inbox) and the
+// settings file in the temp folder, until it is closed.
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join } from 'node:path';
-import type { CockpitState, HistoryIssue, HistoryItem, Inbox, Run, Settings, Stats } from '../src/types';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join } from 'node:path';
+import { config } from '../../config.mjs';
+import { cockpitRoutes } from '../../lib/cockpit-api.mjs';
+import { approveSetup, mergedByAutoMerge, pullRequest, reasons, rework, stopped } from '../../lib/comments.mjs';
+import { logPath } from '../../lib/sessions.mjs';
+import { type Config, DEFAULTS } from '../../lib/settings.mjs';
+import { fence, list } from '../../lib/text.mjs';
+import { WRITES } from '../../lib/web-auth.mjs';
+import { match, readJson } from '../../lib/web-routes.mjs';
+import { paths } from '../../lib/workspace.mjs';
+import type { CockpitState, Run } from '../src/types';
 
 // Two running runs (one in its second round after failed checks), one ended run and a warning, timed back from now.
 function stateAt(now: number): CockpitState {
@@ -15,7 +26,7 @@ function stateAt(now: number): CockpitState {
     denials: 0, sessions: 0, steps: [], activity: [], ...r,
   });
   return {
-    repo: 'dennis-brutski/score-pad', phase: 'running', poll: null, nextCheckAt: null,
+    repo: REPO, phase: 'running', poll: null, nextCheckAt: null,
     warnings: ['heldOutDir is not set: pull requests are never auto-merged.'],
     runs: [
       run({
@@ -53,131 +64,16 @@ function stateAt(now: number): CockpitState {
   };
 }
 
-// The idle limit for "Since last step", which the page may change, and one trust setting it may not.
-const SETTINGS: Settings = {
-  settings: [
-    { key: 'sessionIdleMin', value: 25, source: 'default', editable: true, applies: 'now', fileValue: 25 },
-    // No setting starts on the page: the e2e test expects only its own change to show 'page' and a reset button.
-    { key: 'pollSec', value: 120, source: 'local', editable: true, applies: 'now', fileValue: 120 },
-    { key: 'maxParallel', value: 3, source: 'local', editable: true, applies: 'now', fileValue: 3 },
-    { key: 'maxParallelChecks', value: 1, source: 'default', editable: true, applies: 'restart', fileValue: 1 },
-    { key: 'model', value: 'opus', source: 'default', editable: true, applies: 'next session', fileValue: 'opus' },
-    { key: 'gateModel', value: 'sonnet', source: 'default', editable: true, applies: 'next session', fileValue: 'sonnet' },
-    { key: 'maxBudgetUsd', value: 5, source: 'local', editable: true, applies: 'next session', fileValue: 5 },
-    { key: 'confidenceThreshold', value: 70, source: 'default', editable: true, applies: 'next session', fileValue: 70 },
-    {
-      key: 'turns', value: { gate: 30, review: 60, explore: 80, implement: 80 }, source: 'default', editable: true,
-      applies: 'next session', fileValue: { gate: 30, review: 60, explore: 80, implement: 80 },
-    },
-    { key: 'target', value: 'score-pad', source: 'local', editable: false, applies: 'restart' },
-    { key: 'repo', value: 'dennis-brutski/score-pad', source: 'target', editable: false, applies: 'restart' },
-    { key: 'baseBranch', value: 'main', source: 'target', editable: false, applies: 'restart' },
-    { key: 'setup', value: [['npm', ['ci']]], source: 'target', editable: false, applies: 'restart' },
-    { key: 'checks', value: [['npm', ['test']], ['npm', ['run', 'e2e']]], source: 'target', editable: false, applies: 'restart' },
-    { key: 'protectedFiles', value: ['playwright.config.js', 'package.json', 'package-lock.json'], source: 'target', editable: false, applies: 'restart' },
-    { key: 'testDirs', value: ['test/', 'e2e/'], source: 'target', editable: false, applies: 'restart' },
-    { key: 'setupHosts', value: ['registry.npmjs.org'], source: 'target', editable: false, applies: 'restart' },
-    { key: 'env', value: { E2E_PORT: '…', npm_config_cache: '…' }, source: 'target', editable: false, applies: 'restart' },
-    { key: 'autoMerge', value: false, source: 'default', editable: false, applies: 'restart' },
-    { key: 'webHost', value: 'lan', source: 'local', editable: false, applies: 'restart' },
-  ],
-  restartNeeded: [],
+const REPO = 'dennis-brutski/score-pad';
+const OWNER = 'dennis-brutski';
+// The settings layers as readSettings reads them: the shared defaults, then local.mjs, then the target's file.
+// No setting starts on the page: the e2e test expects only its own change to show 'page' and a reset button.
+const LOCAL = { owner: OWNER, pollSec: 120, maxParallel: 3, maxBudgetUsd: 5, webHost: 'lan' };
+const TARGET = {
+  repo: REPO, baseBranch: 'main', setup: [['npm', ['ci']]], checks: [['npm', ['test']], ['npm', ['run', 'e2e']]],
+  protectedFiles: ['playwright.config.js', 'package.json', 'package-lock.json'], testDirs: ['test/', 'e2e/'],
+  setupHosts: ['registry.npmjs.org'], env: { E2E_PORT: '{port}', npm_config_cache: '{runDir}/npm-cache' },
 };
-
-// `days` days of stats ending today, the same on every run: a quiet day every week, the rest varied by a fixed pattern.
-function statsFor(days: number, now: number): Stats {
-  const DAY = 86_400_000;
-  const list = Array.from({ length: days }, (_, i) => {
-    const day = new Date(now - (days - 1 - i) * DAY).toISOString().slice(0, 10);
-    const quiet = i % 7 === 3;
-    const k = (i * 7 + 3) % 5;
-    return { day, quiet, k };
-  });
-  const pullRequestsByDay = list.map(({ day, quiet, k }) => (quiet
-    ? { day, merged: 0, open: 0, draft: 0, closedUnmerged: 0 }
-    : { day, merged: 1 + (k % 3), open: k === 4 ? 1 : 0, draft: k === 1 ? 1 : 0, closedUnmerged: k === 2 ? 1 : 0 }));
-  const costByDay = list.map(({ day, quiet, k }) => ({ day, costUsd: quiet ? 0 : 1.2 + k * 1.15 }));
-  const sum = (f: (d: (typeof pullRequestsByDay)[number]) => number) => pullRequestsByDay.reduce((n, d) => n + f(d), 0);
-  const merged = sum((d) => d.merged);
-  const pullRequests = sum((d) => d.merged + d.open + d.draft + d.closedUnmerged);
-  const stopsByCause = [
-    { label: 'a check failed', count: Math.ceil(days / 5) }, { label: 'not clear enough', count: Math.ceil(days / 10) },
-    { label: 'needs a human', count: Math.ceil(days / 15) }, { label: 'over budget', count: Math.ceil(days / 30) },
-  ];
-  const weeks = Math.ceil(days / 7);
-  const timeByWeek = Array.from({ length: weeks }, (_, i) => {
-    const d = new Date(now - (weeks - 1 - i) * 7 * DAY);
-    const jan1 = Date.UTC(d.getUTCFullYear(), 0, 1);
-    const week = Math.ceil(((d.getTime() - jan1) / DAY + new Date(jan1).getUTCDay() + 1) / 7);
-    return { week: `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`, machineMs: (3 + (i % 3)) * 3_600_000,
-      waitingMs: (20 + 15 * (i % 3)) * 3_600_000, waitingItems: 2 + (i % 4) };
-  });
-  return {
-    days,
-    totals: {
-      pullRequests, merged, stops: stopsByCause.reduce((n, s) => n + s.count, 0),
-      costUsd: Math.round(costByDay.reduce((n, d) => n + d.costUsd, 0) * 100) / 100, medianToPrMs: 38 * 60_000,
-    },
-    pullRequestsByDay, stopsByCause, costByDay, rework: { issues: pullRequests, reworked: Math.round(pullRequests / 4) }, timeByWeek,
-  };
-}
-
-// What waits, as in the prototype: a not-clear stop, a failed check reworked twice, a setup approval and a ready issue;
-// and the queue: #420 waits for a free slot, #423 waits for #420.
-function inboxAt(now: number): Inbox {
-  const ago = (s: number) => new Date(now - s * 1000).toISOString();
-  const url = (n: number) => `https://github.com/dennis-brutski/score-pad/issues/${n}`;
-  const stopped = (n: number, title: string, over: Partial<Inbox['stopped'][number]>): Inbox['stopped'][number] => ({
-    number: n, kind: 'issue', title, url: url(n), body: '', stop: null, answers: [], worktree: null, label: null, at: null,
-    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, blockers: null, writeup: null,
-    detail: 'The label was set by hand.', more: null, ...over,
-  });
-  return {
-    stopped: [
-      stopped(401, 'Support three players', {
-        // Confidence passed, so the card names what blocked it: a contradiction and a checkable score of 1.
-        label: 'not clear enough', at: ago(5 * 3600), stage: 'gate', confidence: 85, needs: 70,
-        blockers: { contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'], questions: 2 },
-        stop: '🏭 **Factory stopped (gate).**\n\n'
-          + 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).\n\n'
-          + 'Contradictions:\n\n- The title says three players, the body says "up to four".\n\n'
-          + 'Questions:\n\n- Does the third player get their own column, or do rounds rotate the dealer across three?\n'
-          + '- What happens to games saved with two players?\n\n'
-          + 'Answer in a comment, then remove the label.',
-        detail: 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).',
-        more: 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).\n\n'
-          + 'Contradictions:\n\n- The title says three players, the body says "up to four".\n\n'
-          + 'Questions:\n\n- Does the third player get their own column, or do rounds rotate the dealer across three?\n'
-          + '- What happens to games saved with two players?\n\n'
-          + 'Answer in a comment, then remove the label.',
-      }),
-      stopped(398, 'Keep scores after reload', {
-        label: 'a check failed', at: ago(3 * 3600), reworks: 2,
-        stop: '🏭 **Factory stopped (implement).** `npm run e2e` failed when the factory ran the checks:\n\n✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present',
-        detail: '✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present',
-        more: null,
-      }),
-    ],
-    setup: [{
-      ...stopped(407, 'Bump Playwright', {
-        label: 'protected files (before setup)', at: ago(6 * 3600), stage: 'implement',
-        stop: '🏭 **Factory stopped (implement).** The change touches protected files before setup: package.json, package-lock.json.',
-        detail: '🏭 **Factory stopped (implement).** The change touches protected files before setup: package.json, package-lock.json.',
-        more: null,
-      }),
-      sha: SETUP_SHA, files: ['package.json', 'package-lock.json'],
-    }],
-    ready: [{
-      number: 430, title: 'Dark mode', url: url(430), priority: 'high', effort: 'small',
-      body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.',
-    }],
-    backlog: [],
-    queued: [
-      { number: 420, title: 'Undo the last score entry', url: url(420), stage: 'implement', priority: 'high', effort: 'small', waitsFor: [], slot: 420 },
-      { number: 423, title: 'Export a game as CSV', url: url(423), stage: 'implement', priority: null, effort: null, waitsFor: ['#420'], slot: 423 },
-    ],
-  };
-}
 
 export const SETUP_SHA = 'a1b2c3d'.padEnd(40, '0');
 // The setup diff of #407: the scripts and the Playwright version in package.json, the lock file's versions.
@@ -195,66 +91,188 @@ const SETUP_DIFF = [
   '',
 ].join('\n');
 
-// Two runs of #207 (a stop that asked a question, then the review that opened #208) and one run of #198 (handed to
-// auto-merge), timed back from now.
-function historyAt(now: number): HistoryIssue[] {
-  const ago = (s: number) => now - s * 1000;
+type Gh = Parameters<typeof cockpitRoutes>[0]['gh'];
+type Comment = { author: string; body: string; at: string; on: number };
+type LabelEvent = Awaited<ReturnType<Gh['listLabelEvents']>>[number];
+type PullRequest = Awaited<ReturnType<Gh['listAllPullRequests']>>[number];
+/** An issue of the fake GitHub; its comments and needs-human events are kept apart, by number, as GitHub lists them. */
+type Issue = {
+  number: number; title: string; body: string; open: boolean; labels: string[];
+  labelEvents: { label: string; actor: string; at: string }[]; blockedBy: { number: number; repo: string; open: boolean }[];
+  pullRequests: { number: number; open: boolean }[]; priority: string | null; effort: string | null;
+};
+type GitHub = { issues: Issue[]; comments: Comment[]; events: LabelEvent[]; pulls: PullRequest[]; merges: Map<number, { mergedAt: string; mergedBy: string }> };
+
+const issueUrl = (n: number) => `https://github.com/${REPO}/issues/${n}`;
+const pullUrl = (n: number) => `https://github.com/${REPO}/pull/${n}`;
+
+/**
+ * The fake GitHub, timed back from `now`. What waits, as in the prototype: a not-clear stop, a failed check reworked
+ * twice, a setup approval and a ready issue; the queue: #420 waits for a free slot, #423 waits for #420. History:
+ * #207 stopped once, then its review opened #208; #198's pull request #199 was merged by auto-merge. Stats: a pull
+ * request or two and a stop most days of the last 90, a quiet day every week.
+ */
+function gitHubAt(now: number, cfg: Config): GitHub {
   const iso = (ms: number) => new Date(ms).toISOString();
-  const usage = { turns: 0, durationMs: 0, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0, models: [], denials: 0, reason: undefined };
-  type IssueRun = HistoryIssue['runs'][number];
-  const session = (name: string, seq: number, at: number, ms: number, output: Record<string, unknown> | null = null) => ({
-    name, seq, at, confidence: null, limited: false, output,
-    usage: { ...usage, durationMs: ms, turns: 6, tokensIn: 40_000, cachedIn: 30_000, tokensOut: 2_000, costUsd: 0.6 },
-  }) as IssueRun['sessions'][number];
-  const step = (name: string, at: number, ms: number) => ({ step: name, start: iso(at), ms, ok: true });
-  const run = (r: Omit<IssueRun, 'nextAt' | 'limited' | 'waits' | 'text' | 'detail' | 'more'> & Partial<IssueRun>): IssueRun =>
-    ({ nextAt: null, limited: false, waits: [], text: null, detail: null, more: null, ...r });
-  const pr = (n: number) => `https://github.com/dennis-brutski/score-pad/pull/${n}`;
-  return [
-    {
-      issue: 207, title: 'Sort players by score', pullRequest: { number: 208, url: pr(208), mergedAt: null, mergedBy: null, autoMerged: false },
-      runs: [
-        run({
-          issue: 207, index: 1, startedAt: ago(9000), endedAt: ago(8400), nextAt: ago(5400), stage: 'implement',
-          outcome: { kind: 'stopped', label: 'not clear enough', stage: 'implement' }, usage: { ...usage, costUsd: 0.6 },
-          text: '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
-          detail: 'The issue is not clear enough to build.',
-          more: 'The issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
-          steps: [step('setup', ago(9000), 30_000)], waits: [{ from: ago(8400), to: ago(5400) }],
-          sessions: [session('gate', 1, ago(8970), 500_000, {
-            confidence: 55, difficulty: 'simple', files: ['src/players.ts'], missing: ['the sort order'], contradictions: [],
-            scores: { clarity: 1, size: 3, checkable: 2 }, questions: [{ question: 'Sort high to low, or low to high?', options: ['High to low', 'Low to high'], recommended: 0 }],
-          })],
-        }),
-        run({
-          issue: 207, index: 2, startedAt: ago(5400), endedAt: ago(3900), stage: 'review',
-          outcome: { kind: 'pull request', url: pr(208) }, usage: { ...usage, costUsd: 1.8, denials: 1 },
-          steps: [step('setup', ago(5400), 30_000), step('checks', ago(4100), 180_000)],
-          sessions: [session('rework', 1, ago(5370), 1_200_000), session('fix', 2, ago(4000), 90_000)],
-        }),
-      ],
-    },
-    {
-      issue: 198, title: 'Undo the last round', pullRequest: { number: 199, url: pr(199), mergedAt: iso(ago(86_000)), mergedBy: 'dennis-brutski', autoMerged: true },
-      runs: [
-        run({
-          issue: 198, index: 1, startedAt: ago(90_000), endedAt: ago(88_000), stage: 'implement',
-          outcome: { kind: 'pull request', url: pr(199) }, usage: { ...usage, costUsd: 1.1 },
-          steps: [step('setup', ago(90_000), 30_000), { ...step('auto-merge', ago(88_100), 1_000), result: 'handed to auto-merge' }],
-          sessions: [session('implement', 1, ago(89_900), 1_500_000)],
-        }),
-      ],
-    },
+  const ago = (s: number) => iso(now - s * 1000);
+  const { needsHuman, inProgress } = cfg.states;
+  const issues: Issue[] = [];
+  const comments: Comment[] = [];
+  const events: LabelEvent[] = [];
+  const issue = (n: number, title: string, over: Partial<Issue> = {}) => issues.push({
+    number: n, title, body: '', open: true, labels: [], labelEvents: [], blockedBy: [], pullRequests: [], priority: null, effort: null, ...over,
+  });
+  const say = (on: number, at: string, body: string) => comments.push({ author: OWNER, body, at, on });
+  // A stop: its comment, and needs-human added then.
+  const park = (n: number, at: string, stage: string, reason: string) => {
+    say(n, at, stopped(stage, reason, needsHuman));
+    events.push({ issue: n, event: 'labeled', at });
+  };
+  const approved = (label: string, at: string) => ({ labels: [label], labelEvents: [{ label, actor: OWNER, at }] });
+  // An issue approved for implement a day ago that stopped: it keeps its trigger, and needs-human is on.
+  const waiting = () => ({ labels: [cfg.triggers.implement, needsHuman], labelEvents: [{ label: cfg.triggers.implement, actor: OWNER, at: ago(86_400) }] });
+
+  // The inbox.
+  issue(401, 'Support three players', { ...waiting(), body: 'Let up to four people keep score.' });
+  park(401, ago(5 * 3600), 'gate', reasons.notClear(85, 70, [
+    '- Does the third player get their own column, or do rounds rotate the dealer across three?',
+    '- What happens to games saved with two players?',
+  ].join('\n'), '- The title says three players, the body says "up to four".', '', { clarity: 2, size: 3, checkable: 1 }));
+  issue(398, 'Keep scores after reload', waiting());
+  say(398, ago(8 * 3600), rework('Saved the scores in localStorage.'));
+  say(398, ago(6 * 3600), rework('Read the saved scores back on load.'));
+  park(398, ago(3 * 3600), 'implement', reasons.checkFailed('npm run e2e', [
+    '✖ scores survive a reload (412 ms)', '  expected "Ann 12" but got ""',
+    '✖ clearing the game removes saved scores (380 ms)', '  localStorage key "score-pad" still present',
+  ].join('\n')));
+  // lib/verify.mjs's park text for a branch that changes protected files before setup.
+  issue(407, 'Bump Playwright', waiting());
+  park(407, ago(6 * 3600), 'implement', 'The branch changes protected files, so the factory did not run setup with network on it:\n'
+    + `${list(['package.json', 'package-lock.json'])}\nReview them in \`${paths(cfg.runDir, 407).worktree}\`; to go ahead, merge or revert them, then remove the label.`
+    + `\n\nOr, once you have read them and they are right, approve setup for the branch as it is now, at ${SETUP_SHA}, with this comment, then remove the label:\n\n${fence(approveSetup(SETUP_SHA))}`);
+  issue(430, 'Dark mode', {
+    priority: 'High', effort: 'Low',
+    body: 'Follow the system setting, with a switch in the menu to force light or dark. Scores and the round table must stay readable in both.',
+  });
+  issue(420, 'Undo the last score entry', { priority: 'High', effort: 'Low', ...approved(cfg.triggers.implement, ago(2 * 3600)) });
+  issue(423, 'Export a game as CSV', { blockedBy: [{ number: 420, repo: REPO, open: true }], ...approved(cfg.triggers.implement, ago(3600)) });
+  // The runs on Live.
+  issue(214, 'Keep the scores when the page reloads', approved(inProgress, ago(1472)));
+  issue(219, 'Show the dealer for each hand', approved(inProgress, ago(310)));
+
+  // History: #207's first run stopped not clear; the owner answered 50 minutes later, and its review opened #208.
+  issue(207, 'Sort players by score', { pullRequests: [{ number: 208, open: true }] });
+  park(207, ago(8400), 'implement', reasons.notClear(55, 70, '1. Sort high to low, or low to high?\n   a. High to low\n   b. Low to high',
+    '', '- the sort order', { clarity: 1, size: 3, checkable: 2 }, true));
+  say(207, ago(5500), '1a');
+  events.push({ issue: 207, event: 'unlabeled', at: ago(5400) });
+  say(207, ago(3910), pullRequest(pullUrl(208)));
+  issue(198, 'Undo the last round', { open: false });
+  say(198, ago(88_050), pullRequest(pullUrl(199)));
+  say(199, ago(86_000), mergedByAutoMerge('9f8e7d6c5b', ago(86_000)));
+  const pulls: PullRequest[] = [
+    { number: 208, ref: 'factory/issue-207', repo: REPO, state: 'open', merged: false, at: ago(3910), mergedAt: null, title: 'Sort players by score', body: '', draft: false },
+    { number: 199, ref: 'factory/issue-198', repo: REPO, state: 'closed', merged: true, at: ago(88_050), mergedAt: ago(86_000), title: 'Undo the last round', body: '', draft: false },
   ];
+
+  // Stats: each day of the last 90 but a quiet one a week, one closed issue with its pull requests, and a stop most days.
+  const DAY = 86_400_000;
+  const causes = [
+    () => reasons.checkFailed('npm test', '✖ 1 test failed'), () => reasons.noChanges(),
+    () => reasons.couldNotFinish('The tests need a browser.'), () => reasons.checkFailed('npm run e2e', '✖ 2 tests failed'),
+    () => reasons.notClear(60, 70, '- Which file?'),
+  ];
+  for (let i = 1; i <= 90; i++) {
+    if (i % 7 === 3) continue;
+    const n = 100 + i, k = (i * 7 + 3) % 5, day = now - i * DAY;
+    issue(n, `Past issue ${n}`, { open: false });
+    for (let p = 0; p < 1 + (k % 3); p++) {
+      const at = iso(day + p * 3_600_000), merged = k !== 2 || p > 0, draft = k === 1 && p === 0 && i < 4;
+      pulls.push({ number: 1000 + i * 10 + p, ref: `factory/issue-${n}`, repo: REPO, state: merged ? 'closed' : 'open', merged,
+        at, mergedAt: merged ? iso(day + (p + 2) * 3_600_000) : null, title: `Past issue ${n}`, body: '', draft });
+    }
+    if (k !== 4) {
+      park(n, iso(day - 2 * 3_600_000), 'implement', causes[i % causes.length]());
+      events.push({ issue: n, event: 'unlabeled', at: iso(day + (2 + 5 * k) * 3_600_000) });
+    }
+  }
+  return { issues, comments, events, pulls, merges: new Map([[199, { mergedAt: ago(86_000), mergedBy: OWNER }]]) };
 }
 
-/** The History list of these issues: every run, newest first. */
-function historyList(issues: HistoryIssue[]): HistoryItem[] {
-  return issues.flatMap(({ title, runs }) => runs.map((run) => {
-    const { sessions, steps, waits, ...r } = run;
-    void waits; // the list has no waits, as the factory's
-    return { ...r, title, sessionCount: sessions.length, stepCount: steps.length };
-  })).sort((a, b) => b.startedAt - a.startedAt);
+/**
+ * The log folders of the History runs, under `logs`, as the factory writes them: one file per session with its result
+ * line, and the factory's own steps in steps.jsonl. Timed back from `now`.
+ */
+function writeLogs(logs: string, now: number) {
+  const ago = (s: number) => now - s * 1000;
+  const put = (file: string, text: string) => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  const session = (n: number, seq: number, name: string, at: number, ms: number, cost: number, more: Record<string, unknown> = {}) =>
+    put(logPath(join(logs, `issue-${n}`), seq, name, at), `${JSON.stringify({
+      type: 'result', num_turns: 6, duration_ms: ms, total_cost_usd: cost,
+      usage: { input_tokens: 10_000, cache_read_input_tokens: 30_000, output_tokens: 2_000 }, ...more,
+    })}\n--- stderr ---\n`);
+  const steps = (n: number, ...list: Record<string, unknown>[]) =>
+    put(join(logs, `issue-${n}`, 'steps.jsonl'), list.map((s) => `${JSON.stringify({ ok: true, ...s })}\n`).join(''));
+  const step = (step: string, at: number, ms: number, more: Record<string, unknown> = {}) => ({ step, start: new Date(at).toISOString(), ms, ...more });
+
+  session(207, 1, 'gate', ago(8970), 500_000, 0.6, { structured_output: {
+    confidence: 55, difficulty: 'simple', files: ['src/players.ts'], missing: ['the sort order'], contradictions: [],
+    scores: { clarity: 1, size: 3, checkable: 2 }, questions: [{ question: 'Sort high to low, or low to high?', options: ['High to low', 'Low to high'], recommended: 0 }],
+  } });
+  session(207, 1, 'rework', ago(5370), 1_200_000, 1.2, { permission_denials: [{ tool_name: 'Bash' }] });
+  session(207, 2, 'fix', ago(4000), 90_000, 0.6);
+  steps(207, step('setup', ago(9000), 30_000, { stage: 'implement' }), step('setup', ago(5400), 30_000, { stage: 'review' }),
+    step('checks', ago(4100), 180_000));
+  session(198, 1, 'implement', ago(89_900), 1_500_000, 1.1);
+  steps(198, step('setup', ago(90_000), 30_000, { stage: 'implement' }), step('auto-merge', ago(88_100), 1_000, { result: 'handed to auto-merge' }));
+}
+
+/** The fake GitHub's reads and writes, as lib/github.mjs answers them; a write changes what the next read gives. */
+function fakeGh(hub: GitHub, cfg: Config) {
+  const { issues, comments, events, pulls, merges } = hub;
+  const factoryLabels = [...Object.values(cfg.triggers), ...Object.values(cfg.states)];
+  const find = (n: number) => issues.find((i) => i.number === n);
+  const on = (n: number) => comments.filter((c) => c.on === n);
+  const relabel = (n: number, label: string, add: boolean) => {
+    const item = find(n);
+    if (!item) throw new Error(`gh api failed: Not Found (HTTP 404)`);
+    const at = new Date().toISOString();
+    item.labels = add ? [...new Set([...item.labels, label])] : item.labels.filter((l) => l !== label);
+    if (add) item.labelEvents.push({ label, actor: OWNER, at });
+    if (label === cfg.states.needsHuman) events.push({ issue: n, event: add ? 'labeled' : 'unlabeled', at });
+  };
+  return {
+    listCandidates: async () => issues.filter((i) => i.open && i.labels.some((l) => factoryLabels.includes(l))).map((i) => ({
+      number: i.number, kind: 'issue', title: i.title, body: i.body, author: OWNER, bodyEditedAt: null, labels: [...i.labels],
+      labelEvents: i.labelEvents, renames: [], comments: on(i.number), blockedBy: i.blockedBy, headRef: null, headRepo: null,
+      priority: i.priority, effort: i.effort,
+    })),
+    listOpenIssues: async () => issues.filter((i) => i.open).map((i) => ({
+      number: i.number, title: i.title, url: issueUrl(i.number), body: i.body, labels: [...i.labels], blockedBy: i.blockedBy,
+      subIssues: { total: 0, completed: 0 }, pullRequests: i.pullRequests, priority: i.priority, effort: i.effort,
+    })),
+    listAllIssueComments: async () => [...comments],
+    listIssueTitles: async () => issues.map((i) => ({ number: i.number, title: i.title })),
+    listIssueComments: async (_cfg, n) => on(n),
+    listIssueLabelEvents: async (_cfg, n) => events.flatMap((e) => (e.issue === n && (e.event === 'labeled' || e.event === 'unlabeled')
+      ? [{ issue: n, event: e.event, at: e.at }] : [])),
+    issueTitle: async (_cfg, n) => {
+      if (pulls.some((p) => p.number === n)) return null;
+      const item = find(n);
+      if (!item) throw new Error(`gh api failed: Not Found (HTTP 404)`);
+      return item.title;
+    },
+    pullRequestMerge: async (_cfg, n) => merges.get(n) ?? { mergedAt: null, mergedBy: null },
+    listAllPullRequests: async () => [...pulls],
+    listLabelEvents: async () => [...events],
+    repoName: async () => REPO,
+    comment: async (_cfg, n, body) => { comments.push({ author: OWNER, body, at: new Date().toISOString(), on: n }); },
+    addLabel: async (_cfg, n, label) => relabel(n, label, true),
+    removeLabel: async (_cfg, n, label) => relabel(n, label, false),
+  } satisfies Gh;
 }
 
 const TYPES: Record<string, string> = {
@@ -268,111 +286,29 @@ export type Got = { method: string; path: string; query: string; contentType: st
 /** A running fake API: its address, every request it got so far (oldest first), and how to stop it. */
 export type FakeApi = { base: string; requests: Got[]; close(): Promise<void> };
 
-type Reply = { status: number; body: unknown } | 'hang';
-type Handler = (params: Record<string, string>, body: Record<string, unknown>, query: URLSearchParams) => Reply;
-
-const ok = (body: unknown): Reply => ({ status: 200, body });
-const no = (status: number, error: string): Reply => ({ status, body: { error } });
-
 /**
- * Starts the fake factory on a free port of 127.0.0.1.
+ * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading
- * @returns the running server; each one starts from the same data
+ * @returns the running server; each one starts from the same data. `close` stops it and deletes its temp folder.
  */
 export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' }): Promise<FakeApi> {
   const { dist } = options;
   const requests: Got[] = [];
   const now = Date.now();
-  const inbox = inboxAt(now);
-  const issues = historyAt(now);
-  const settings: Settings = structuredClone(SETTINGS);
-  const before = new Map(settings.settings.map((s) => [s.key, s.source]));
-
-  // Each route as the server keys it (CockpitApi), so a path the page gets wrong finds no route here.
-  const routes: Record<string, Handler> = {
-    'POST /api/runs/:issue/stop': ({ issue }) => {
-      const run = stateAt(now).runs.find((r) => r.issue === Number(issue) && r.status === 'running');
-      return run ? ok({ stopped: run.issue }) : no(404, `#${issue} is not running`);
-    },
-    'GET /api/inbox': () => ok(inbox),
-    'GET /api/history': () => (options.history === 'hang' ? 'hang' : ok({ runs: historyList(issues) })),
-    'GET /api/history/:issue': ({ issue }) => {
-      const found = issues.find((i) => i.issue === Number(issue));
-      return found ? ok(found) : no(404, `#${issue} has no run logs`);
-    },
-    'GET /api/stats': (_, __, query) => {
-      const days = Number(query.get('days'));
-      return ok(statsFor([7, 30, 90].includes(days) ? days : 30, Date.now()));
-    },
-    'POST /api/items/:n/retry': ({ n }, body) => {
-      const i = inbox.stopped.findIndex((s) => s.number === Number(n));
-      if (i < 0) return no(409, `#${n} no longer waits`);
-      if (body.answer !== undefined && typeof body.answer !== 'string') return no(400, 'answer must be text');
-      inbox.stopped.splice(i, 1);
-      return ok({ retried: Number(n) });
-    },
-    'POST /api/issues/:n/approve': ({ n }, body) => {
-      const i = inbox.ready.findIndex((r) => r.number === Number(n));
-      if (i < 0) return no(409, `#${n} is not ready`);
-      if (body.stage !== 'implement' && body.stage !== 'explore') return no(400, 'stage must be implement or explore');
-      inbox.ready.splice(i, 1);
-      return ok({ approved: Number(n), stage: body.stage });
-    },
-    'POST /api/issues/:n/backlog': ({ n }, body) => {
-      if (typeof body.backlog !== 'boolean') return no(400, 'backlog must be true or false');
-      const [from, to] = body.backlog ? [inbox.ready, inbox.backlog] : [inbox.backlog, inbox.ready];
-      const i = from.findIndex((r) => r.number === Number(n));
-      if (i < 0) return no(409, body.backlog ? `#${n} is not ready` : `#${n} is not in the backlog`);
-      to.push(...from.splice(i, 1));
-      return ok({ number: Number(n), backlog: body.backlog });
-    },
-    'GET /api/items/:n/setup-diff': ({ n }) => {
-      const item = inbox.setup.find((s) => s.number === Number(n));
-      return item ? ok({ sha: item.sha, files: item.files, diff: SETUP_DIFF }) : no(404, `#${n} waits for no setup`);
-    },
-    'POST /api/items/:n/approve-setup': ({ n }, body) => {
-      const i = inbox.setup.findIndex((s) => s.number === Number(n));
-      if (i < 0) return no(404, `#${n} waits for no setup`);
-      if (body.sha !== inbox.setup[i].sha) return no(409, 'the branch moved');
-      inbox.setup.splice(i, 1);
-      return ok({ approvedSetup: Number(n), sha: body.sha });
-    },
-    'GET /api/settings': () => ok(settings),
-    'PATCH /api/settings': (_, body) => {
-      for (const [key, value] of Object.entries(body)) {
-        const s = settings.settings.find((x) => x.key === key);
-        if (!s?.editable) return no(400, `${key} cannot be changed here`);
-        if (typeof value !== typeof s.fileValue) return no(400, `${key} must be a ${typeof s.fileValue}`);
-      }
-      for (const [key, value] of Object.entries(body)) {
-        const s = settings.settings.find((x) => x.key === key)!;
-        s.value = value;
-        s.source = 'page';
-      }
-      return ok(settings);
-    },
-    'DELETE /api/settings/:key': ({ key }) => {
-      const s = settings.settings.find((x) => x.key === key);
-      if (!s || s.source !== 'page') return no(404, `the page did not change ${key}`);
-      s.value = s.fileValue;
-      s.source = before.get(key)!;
-      return ok(settings);
-    },
-    'GET /api/access': () => ok({ local: 'http://127.0.0.1:7777/', home: null, homeLink: null, fingerprint: null }),
-  };
-
-  /** The route a request matches, with the values of its `:names`. */
-  function match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
-    for (const [key, handler] of Object.entries(routes)) {
-      const [m, pattern] = key.split(' ');
-      if (m !== method) continue;
-      const names: string[] = [];
-      const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, name: string) => { names.push(name); return '([^/]+)'; })}$`);
-      const found = re.exec(path);
-      if (found) return { handler, params: Object.fromEntries(names.map((name, i) => [name, decodeURIComponent(found[i + 1])])) };
-    }
-    return null;
-  }
+  const dir = mkdtempSync(join(tmpdir(), 'cockpit-fake-'));
+  const runDir = join(dir, 'runs', 'score-pad');
+  writeLogs(join(runDir, 'logs'), now);
+  const layers = { default: DEFAULTS, config, local: LOCAL, target: TARGET, page: {} };
+  // config.mjs's empty setup and checks type them as lists of nothing, so the target's commands need the cast.
+  const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: 'score-pad', runDir } as unknown as Config;
+  const cfg = { ...file };
+  const routes = cockpitRoutes({
+    cfg, gh: fakeGh(gitHubAt(now, cfg), cfg), log: () => {}, settings: { dir, file, layers },
+    board: { stop: (issue) => stateAt(Date.now()).runs.some((r) => r.issue === issue && r.status === 'running') },
+    ws: { paths: (n) => paths(runDir, n), protectedDiff: async () => SETUP_DIFF },
+    access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }),
+  });
+  if (options.history === 'hang') routes['GET /api/history'] = () => new Promise(() => {});
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const method = req.method ?? 'GET';
@@ -390,18 +326,22 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     const contentType = req.headers['content-type'] ?? null;
     requests.push({ method, path: url.pathname, query: url.search, contentType, body });
 
-    const route = match(method, url.pathname);
-    let reply: Reply;
-    if (!route) reply = no(404, `no route ${method} ${url.pathname}`);
-    // As the factory does: a write that is not JSON is refused, and an empty body reads as {}.
-    else if (method !== 'GET' && (contentType ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
-      reply = no(400, 'send the body as application/json');
-    } else if (method !== 'GET' && text && (typeof body !== 'object' || body === null || Array.isArray(body))) {
-      reply = no(400, 'the body is not a JSON object');
-    } else reply = route.handler(route.params, (body ?? {}) as Record<string, unknown>, url.searchParams);
-    if (reply === 'hang') return;
-    res.writeHead(reply.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(reply.body));
+    // As the factory's server does (lib/web.mjs): a write that is not JSON is refused, and an empty body reads as {}.
+    const send = (status: number, answer: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(answer));
+    };
+    const route = match(method, url.pathname, routes);
+    if (!route) return send(404, { error: 'not found' });
+    let parsed: unknown = {};
+    if (WRITES.includes(method.toUpperCase())) {
+      if ((contentType ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') return send(400, { error: 'send the body as application/json' });
+      const read = readJson(text);
+      if ('error' in read) return send(400, { error: read.error });
+      parsed = read.value;
+    }
+    const reply = await route.handler({ params: route.params, body: parsed, query: url.searchParams });
+    send(reply.status, reply.body);
   }
 
   const server = createServer((req, res) => {
@@ -427,7 +367,10 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     close: () => new Promise<void>((done) => {
-      server.close(() => done());
+      server.close(() => {
+        rmSync(dir, { recursive: true, force: true });
+        done();
+      });
       server.closeAllConnections();
     }),
   };
