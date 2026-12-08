@@ -114,3 +114,43 @@ test('another key shows its own data, and reads it', async () => {
   await flushPromises();
   expect(shown.text()).toBe('bee||false');
 });
+
+test('a null key reads nothing and shows no data, until it has a key', async () => {
+  const key = ref<string | null>(null);
+  let cached!: ReturnType<typeof useCached<string>>;
+  mount(defineComponent({
+    setup() {
+      cached = useCached<string>(() => key.value, reader('a'));
+      return () => h('span');
+    },
+  }), { global: { plugins: [pinia] } });
+  expect(asked).toEqual([]);
+  expect(cached.data.value).toBeNull();
+  expect(cached.loading.value).toBe(false);
+  key.value = 'a';
+  await flushPromises();
+  expect(asked).toEqual([{ key: 'a', fresh: false }]);
+});
+
+test('every reads the key again that often, not fresh, while it has a key and the component lives', async () => {
+  vi.useFakeTimers();
+  const key = ref<string | null>('a');
+  const shown = mount(defineComponent({
+    setup() {
+      useCached<string>(() => key.value, reader('a'), { every: 60_000 });
+      return () => h('span');
+    },
+  }), { global: { plugins: [pinia] } });
+  vi.advanceTimersByTime(60_000);
+  expect(asked).toEqual([{ key: 'a', fresh: false }, { key: 'a', fresh: false }]);
+  key.value = null;
+  await flushPromises();
+  vi.advanceTimersByTime(120_000);
+  expect(asked).toHaveLength(2);
+  key.value = 'a';
+  await flushPromises();
+  expect(asked).toHaveLength(3);
+  shown.unmount();
+  vi.advanceTimersByTime(120_000);
+  expect(asked).toHaveLength(3);
+});

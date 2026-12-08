@@ -21,21 +21,31 @@ export type Cached<T> = {
  * One read the page keeps between visits (in memory only: a full page reload starts empty). Kept data shows at once,
  * and a read in the background checks it each time a component starts using it, and each time the key changes.
  * Call it in a component's setup.
- * @param key the route and its params, like `/api/history/409`; it may change
+ * @param key the route and its params, like `/api/history/409` (see pathOf); it may change. Null reads nothing and shows no data.
  * @param read how to read it
+ * @param options `every`: read again that often, in milliseconds, without fresh, while the key is not null
  * @returns the data, when it came, whether a read is under way, the last error, and reload
  */
-export function useCached<T>(key: MaybeRefOrGetter<string>, read: Reader<T>): Cached<T> {
+export function useCached<T>(key: MaybeRefOrGetter<string | null>, read: Reader<T>, { every }: { every?: number } = {}): Cached<T> {
   const store = useReadsStore();
   const k = computed(() => toValue(key));
-  const entry = computed(() => store.entries[k.value]);
+  const entry = computed(() => (k.value === null ? undefined : store.entries[k.value]));
+  let timer: ReturnType<typeof setInterval> | undefined;
 
   watch(k, (now, before) => {
-    if (before !== undefined) store.unwatch(before);
+    clearInterval(timer);
+    if (before != null) store.unwatch(before);
+    if (now === null) return;
     store.watch(now, read);
     void store.read(now, read);
+    if (every) timer = setInterval(() => void store.read(now, read), every);
   }, { immediate: true });
-  if (getCurrentScope()) onScopeDispose(() => store.unwatch(k.value));
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      clearInterval(timer);
+      if (k.value !== null) store.unwatch(k.value);
+    });
+  }
 
   return {
     data: computed(() => (entry.value?.data ?? null) as T | null),
@@ -43,6 +53,8 @@ export function useCached<T>(key: MaybeRefOrGetter<string>, read: Reader<T>): Ca
     loading: computed(() => entry.value?.loading ?? false),
     error: computed(() => entry.value?.error ?? null),
     status: computed(() => entry.value?.status ?? null),
-    reload: () => store.read(k.value, read, true),
+    reload: async () => {
+      if (k.value !== null) await store.read(k.value, read, true);
+    },
   };
 }

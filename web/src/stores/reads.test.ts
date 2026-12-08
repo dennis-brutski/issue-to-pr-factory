@@ -107,3 +107,90 @@ test('a read sent before a run ended does not clear the out-of-date mark', async
   await reads.read('/api/history', list);
   expect(list).toHaveBeenLastCalledWith(true);
 });
+
+test('put keeps the data with the time, clears the error, and an older read does not overwrite it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(5000);
+  const reads = useReadsStore();
+  let answer: (told: { ok: true; answer: string }) => void = () => {};
+  const slow = vi.fn(() => new Promise<{ ok: true; answer: string }>((resolve) => { answer = resolve; }));
+  await reads.read('/api/settings', () => Promise.resolve({ ok: false as const, status: 502, error: 'gh failed' }));
+  const older = reads.read('/api/settings', slow);
+  reads.put('/api/settings', 'changed');
+  expect(reads.entries['/api/settings']).toMatchObject({ data: 'changed', at: 5000, error: null, status: null, loading: false });
+  answer({ ok: true, answer: 'old' });
+  await older;
+  expect(reads.entries['/api/settings'].data).toBe('changed');
+  vi.useRealTimers();
+});
+
+test('only the last started read counts, so an older answer or failure does not overwrite a newer one', async () => {
+  const reads = useReadsStore();
+  const answers: ((told: { ok: true; answer: string } | { ok: false; status: number; error: string }) => void)[] = [];
+  const slow = () => new Promise<{ ok: true; answer: string } | { ok: false; status: number; error: string }>((resolve) => { answers.push(resolve); });
+  const older = reads.read('/api/inbox', slow);
+  const newer = reads.read('/api/inbox', slow);
+  answers[1]({ ok: true, answer: 'new' });
+  await newer;
+  answers[0]({ ok: false, status: 502, error: 'gh failed' });
+  await older;
+  expect(reads.entries['/api/inbox']).toMatchObject({ data: 'new', error: null });
+});
+
+test('invalidate with every reads a key on screen at most that often, and once more at the end when asked in between', async () => {
+  vi.useFakeTimers();
+  const reads = useReadsStore();
+  const inbox = good('inbox');
+  reads.watch('/api/inbox', inbox);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  expect(inbox).toHaveBeenCalledTimes(1);
+  await flushPromises();
+  vi.advanceTimersByTime(3000);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  expect(inbox).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(6999);
+  expect(inbox).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  expect(inbox).toHaveBeenCalledTimes(2);
+  await flushPromises();
+  vi.advanceTimersByTime(20_000);
+  expect(inbox).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
+});
+
+test('a read in between counts for every: the late read waits from it, not from the read before', async () => {
+  vi.useFakeTimers();
+  const reads = useReadsStore();
+  const inbox = good('inbox');
+  reads.watch('/api/inbox', inbox);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  vi.advanceTimersByTime(3000);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  await reads.read('/api/inbox', inbox);
+  vi.advanceTimersByTime(1000);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  vi.advanceTimersByTime(6000);
+  expect(inbox).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(2999);
+  expect(inbox).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(1);
+  expect(inbox).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
+});
+
+test('a late read of a key no longer on screen is left out, and a later invalidate reads it again', async () => {
+  vi.useFakeTimers();
+  const reads = useReadsStore();
+  const inbox = good('inbox');
+  reads.watch('/api/inbox', inbox);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  reads.unwatch('/api/inbox');
+  vi.advanceTimersByTime(10_000);
+  expect(inbox).toHaveBeenCalledTimes(1);
+  reads.watch('/api/inbox', inbox);
+  reads.invalidate(['/api/inbox'], { every: 10_000 });
+  expect(inbox).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
+});
