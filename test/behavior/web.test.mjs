@@ -89,10 +89,29 @@ test('a port in use gives a warning and the page starts on a free port instead',
     const f = w.start();
     await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
     assert.match(f.output(), new RegExp(`warning: cockpit port ${port} is in use: it runs on a free port instead`));
+    assert.doesNotMatch(f.output(), /home network link|webPort/);
     const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
     assert.notEqual(Number(new URL(link).port), port);
     assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);
     await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
+    f.signal('SIGINT'); await f.exited;
+  } finally {
+    w.close();
+    taken.close();
+  }
+});
+
+test('with webHost set, a port in use gives a warning that names webPort and the home network', async () => {
+  const taken = createServer();
+  await new Promise((ok) => taken.listen(0, '127.0.0.1', () => ok(undefined)));
+  const port = /** @type {import('node:net').AddressInfo} */ (taken.address()).port;
+  const w = await world({ settings: { webPort: port, webHost: '10.255.255.254' } });
+  try {
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    assert.match(f.output(), new RegExp(`warning: cockpit port ${port} is in use: it runs on a free port instead`));
+    assert.match(f.output(), /home network link changes on every start/);
+    assert.match(f.output(), /own `webPort`/);
     f.signal('SIGINT'); await f.exited;
   } finally {
     w.close();
