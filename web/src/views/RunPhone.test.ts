@@ -99,6 +99,22 @@ test('an ended run still in the state keeps showing its details', async () => {
   expect(run.text()).not.toContain('is not running');
 });
 
+test('an ended run has no Stop button', async () => {
+  const ended = { ...twoRounds, status: 'done' as const, endedAt: NOW, end: 'merged' as const };
+  const run = await mountRun([ended], '/run/13');
+  expect(run.findComponent(StopButton).exists()).toBe(false);
+});
+
+test('an ended run stops its clocks at its end', async () => {
+  const ended = { ...twoRounds, status: 'failed' as const, lastStepAt: NOW - 300_000, endedAt: NOW - 240_000, end: 'failed' as const };
+  const run = await mountRun([ended], '/run/13');
+  expect(run.find('[data-elapsed]').text()).toBe('6:00');
+  expect(run.find('[data-idle]').text()).toBe('1:00');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(run.find('[data-elapsed]').text()).toBe('6:00');
+  expect(run.find('[data-idle]').text()).toBe('1:00');
+});
+
 test('while connecting, the page says so in the loading card', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);

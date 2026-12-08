@@ -16,11 +16,13 @@ const now = useNow();
 const settings = useSettingsStore();
 
 const lastAt = computed(() => props.run.lastStepAt ?? props.run.startedAt);
+// An ended run's idle time stops at its end.
+const until = computed(() => props.run.endedAt ?? now.value);
 const idleLimit = computed(() => (settings.idleMin === null ? null : clock(settings.idleMin * 60)));
 // How much of the idle limit has passed, in whole percent up to 100; past 80 the gauge warns.
 const idlePercent = computed(() => {
   if (settings.idleMin === null) return 0;
-  const passed = (now.value - lastAt.value) / (settings.idleMin * 60_000);
+  const passed = (until.value - lastAt.value) / (settings.idleMin * 60_000);
   return Math.round(Math.min(100, Math.max(0, passed * 100)));
 });
 </script>
@@ -34,7 +36,7 @@ const idlePercent = computed(() => {
       <span
         class="idle mono"
         data-idle
-      >{{ clock((now - lastAt) / 1000) }}</span>
+      >{{ clock((until - lastAt) / 1000) }}</span>
       <span
         v-if="idleLimit"
         class="mono faint limit"

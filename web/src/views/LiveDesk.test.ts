@@ -146,11 +146,35 @@ test('/run/99 for an issue that is not running says so and links to its history'
   expect(desk.find('.head .tag').exists()).toBe(false);
 });
 
-test('/run/13 for a run that has ended says it is not running, with the link to its history', async () => {
-  const { desk } = await mountDesk([makeRun({ issue: 13, status: 'done', endedAt: NOW, end: 'merged' })], '/run/13');
-  expect(desk.find('.empty').text()).toContain('#13 is not running.');
-  expect(desk.find('.empty a').attributes('href')).toBe('/history/13');
-  expect(desk.text()).not.toContain('Nothing to do.');
+test('/run/13 for a run that has ended shows its details, with no Stop button', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13, title: 'Thirteen', status: 'done', endedAt: NOW, end: 'merged' })], '/run/13');
+  expect(desk.find('.head .tag').text()).toBe('#13');
+  expect(desk.find('h1').text()).toBe('Thirteen');
+  expect(desk.text()).not.toContain('is not running');
+  expect(desk.findComponent(StopButton).exists()).toBe(false);
+});
+
+test('/run/13 for an ended run shows it, not another run that runs', async () => {
+  const { desk } = await mountDesk([
+    makeRun({ issue: 12 }), makeRun({ issue: 13, title: 'Thirteen', status: 'failed', endedAt: NOW, end: 'failed' }),
+  ], '/run/13');
+  expect(desk.find('.head .tag').text()).toBe('#13');
+});
+
+test('an ended run on /run/13 stops its clocks at its end', async () => {
+  const { desk } = await mountDesk([
+    makeRun({ issue: 13, status: 'done', startedAt: NOW - 600_000, lastStepAt: NOW - 300_000, endedAt: NOW - 240_000, end: 'merged' }),
+  ], '/run/13');
+  expect(desk.find('[data-elapsed]').text()).toBe('6:00');
+  expect(desk.find('[data-idle]').text()).toBe('1:00');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(desk.find('[data-elapsed]').text()).toBe('6:00');
+  expect(desk.find('[data-idle]').text()).toBe('1:00');
+});
+
+test('/live does not show an ended run, even when it is the only one', async () => {
+  const { desk } = await mountDesk([makeRun({ issue: 13, status: 'done', endedAt: NOW, end: 'merged' })], '/live?run=13');
+  expect(desk.find('.empty').text()).toContain('Nothing to do.');
 });
 
 test('while connecting, the desk says so in the loading card, not Nothing to do.', async () => {
