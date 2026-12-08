@@ -151,7 +151,13 @@ function approveCommit() {
   >
     <div class="ic-b">
       <div class="ic-h">
-        <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip
+        <a
+          class="issue"
+          :href="entry.item.url"
+          target="_blank"
+          rel="noopener"
+          title="Open the issue on GitHub in a new tab"
+        ><IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span></a><BaseChip
           v-if="stop?.stage"
           title="The stage the run stopped in"
         >
@@ -420,6 +426,8 @@ function approveCommit() {
 .ic-b{padding:1rem 1.15rem;display:flex;flex-direction:column;gap:.6rem}
 .ic-h{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .ic-title{font-weight:600}
+.issue{display:inline-flex;align-items:center;gap:.55rem;flex-wrap:wrap;min-width:0;color:inherit;text-decoration:none}
+.issue:hover>*{text-decoration:underline}
 .ic-reason{font-size:var(--t-lg);font-weight:600;display:flex;align-items:center;gap:.5rem}
 .ic-reason.sm{font-size:var(--t-md)}
 .ic-a{display:flex;gap:.5rem;flex-wrap:wrap;padding:.8rem 1.15rem;border-top:1px solid var(--line);align-items:center}
