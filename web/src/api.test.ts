@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  access, approveIssue, approveSetup, call, changeSetting, connect, history, historyRun, inbox, resetSetting, retry, settings,
+  access, approveIssue, approveSetup, call, changeSetting, connect, history, historyRun, inbox, pathOf, resetSetting, retry, settings,
   setupDiff, stats, stopFactory, stopRun,
 } from './api';
 
@@ -151,7 +151,28 @@ test('a 401 answers its status, so the page can show it is logged out', async ()
 
 test('a network failure answers status 0', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
-  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 0, error: 'could not reach the factory' });
+  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 0, error: 'The factory did not answer.' });
+});
+
+test('a param that is not in the path goes into the query string, and one left undefined is left out', async () => {
+  answers(200, '{}');
+  await call('GET /api/stats', { days: 7, fresh: 1 });
+  await call('GET /api/history/:issue', { issue: 8, fresh: undefined });
+  await call('GET /api/history', { stage: 'review', outcome: 'merged' });
+  expect(sent.map((s) => s.url)).toEqual(['/api/stats?days=7&fresh=1', '/api/history/8', '/api/history?stage=review&outcome=merged']);
+});
+
+test('pathOf builds the path call() asks, for a key of the kept reads', () => {
+  expect(pathOf('GET /api/history/:issue', { issue: 409 })).toBe('/api/history/409');
+  expect(pathOf('GET /api/stats', { days: 30 })).toBe('/api/stats?days=30');
+  expect(pathOf('DELETE /api/settings/:key', { key: 'a b' })).toBe('/api/settings/a%20b');
+});
+
+test('a query param the route does not take is a type error', () => {
+  answers(200, '{}');
+  // @ts-expect-error the inbox takes no days
+  void call('GET /api/inbox', { days: 7 });
+  expect(sent).toHaveLength(1);
 });
 
 test('an error body that is not JSON answers the status', async () => {
@@ -161,6 +182,7 @@ test('an error body that is not JSON answers the status', async () => {
 
 test('a missing param throws and sends nothing', () => {
   answers(200, '{}');
+  // @ts-expect-error retry needs :n
   expect(() => call('POST /api/items/:n/retry', {}, {})).toThrow(/\bn\b/);
   expect(sent).toEqual([]);
 });

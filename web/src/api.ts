@@ -45,23 +45,53 @@ export type Answer<K extends keyof CockpitApi> =
   | { ok: true; answer: CockpitApi[K]['answer'] }
   | { ok: false; status: number; error: string };
 
+/** The `:name` parts of a route's path. */
+type PathNames<S extends string> = S extends `${string}:${infer N}/${infer R}`
+  ? N | PathNames<R>
+  : S extends `${string}:${infer N}` ? N : never;
+
+/** The query string a route reads, as CockpitApi types it; none for most. */
+type Query<K extends keyof CockpitApi> = CockpitApi[K] extends { query: infer Q } ? Q : Record<never, never>;
+
+/** What a route takes besides its body: a value for each `:name` in its path, and its query string. None is `{}` only. */
+export type Params<K extends keyof CockpitApi> = [PathNames<K> | keyof Query<K>] extends [never]
+  ? Record<string, never>
+  : { [N in PathNames<K>]: string | number } & { [Q in keyof Query<K>]?: Query<K>[Q] | undefined };
+
+/**
+ * The path a route asks: each `:name` filled in, and the other params in the query string. Also the key of a kept read.
+ * @param route the key, like `'GET /api/history/:issue'`
+ * @param params a value for each `:name` in the path; a missing one throws. A query param left undefined is left out.
+ * @returns the path, like `/api/history/409` or `/api/stats?days=30`
+ */
+export function pathOf<K extends keyof CockpitApi>(route: K, params: Params<K>): string {
+  const values = params as Record<string, string | number | undefined>;
+  const used = new Set<string>();
+  const path = route.slice(route.indexOf(' ') + 1).replace(/:(\w+)/g, (_, name: string) => {
+    if (values[name] === undefined) throw new Error(`${route} needs a value for :${name}`);
+    used.add(name);
+    return encodeURIComponent(values[name]);
+  });
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(values)) if (!used.has(name) && value !== undefined) query.set(name, String(value));
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
 /**
  * Calls a cockpit route, typed by its key in CockpitApi. Never throws for an HTTP error or a lost network.
  * @param route the key, like `'POST /api/issues/:n/approve'`
- * @param params a value for each `:name` in the path; a missing one throws, and nothing is sent
+ * @param params a value for each `:name` in the path, and the route's query params; a missing `:name` throws, and nothing is sent
  * @param body the route's JSON body; a read takes none, and every write says it is JSON, with or without one
+ * @returns the answer, or the status and the server's error; status 0 and "The factory did not answer." when it could not be reached
  */
 export function call<K extends keyof CockpitApi>(
   route: K,
-  params: Record<string, string | number>,
+  params: Params<K>,
   ...body: CockpitApi[K]['body'] extends never ? [] : [CockpitApi[K]['body']]
 ): Promise<Answer<K>> {
-  const space = route.indexOf(' ');
-  const method = route.slice(0, space);
-  const path = route.slice(space + 1).replace(/:(\w+)/g, (_, name: string) => {
-    if (params[name] === undefined) throw new Error(`${route} needs a value for :${name}`);
-    return encodeURIComponent(params[name]);
-  });
+  const method = route.slice(0, route.indexOf(' '));
+  const path = pathOf(route, params);
   // The server refuses a write that is not JSON, even one without a body: it reads an empty body as {}.
   const init: RequestInit =
     method === 'GET' ? { method } : { method, headers: { 'content-type': 'application/json' } };
@@ -78,7 +108,7 @@ export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false
   const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
   const r = await send<'POST /api/runs/:issue/stop'>(`/api/runs/${issue}/stop`, init);
   if (r.ok) return { ok: true };
-  return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+  return { ok: false, error: r.error };
 }
 
 /** An inbox call's answer: ok with what the server sent, or the error to show. */
@@ -88,7 +118,7 @@ export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 async function result<K extends keyof CockpitApi, T>(sent: Promise<Answer<K>>, ok: (a: CockpitApi[K]['answer']) => T): Promise<Result<T>> {
   const r = await sent;
   if (r.ok) return { ok: true, ...ok(r.answer) };
-  return { ok: false, error: r.status === 0 ? 'The factory did not answer.' : r.error };
+  return { ok: false, error: r.error };
 }
 
 /**
@@ -164,7 +194,7 @@ export function approveSetup(n: number, sha: string): Promise<Result<{ approvedS
  * @returns the stats, or the status and the server's error (status 0 when the factory could not be reached)
  */
 export function stats(days: 7 | 30 | 90, fresh = false): Promise<Answer<'GET /api/stats'>> {
-  return send<'GET /api/stats'>(`/api/stats?days=${days}${fresh ? '&fresh=1' : ''}`, { method: 'GET' });
+  return call('GET /api/stats', { days, fresh: fresh ? 1 : undefined });
 }
 
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {
@@ -172,7 +202,7 @@ async function send<K extends keyof CockpitApi>(path: string, init: RequestInit)
   try {
     res = await fetch(path, init);
   } catch {
-    return { ok: false, status: 0, error: 'could not reach the factory' };
+    return { ok: false, status: 0, error: 'The factory did not answer.' };
   }
   if (res.ok) {
     try {
@@ -226,8 +256,7 @@ export function access(): Promise<Answer<'GET /api/access'>> {
  * @returns the runs, or why they could not be read
  */
 export function history(fresh = false): Promise<Answer<'GET /api/history'>> {
-  if (fresh) return send<'GET /api/history'>('/api/history?fresh=1', { method: 'GET' });
-  return call('GET /api/history', {});
+  return call('GET /api/history', { fresh: fresh ? 1 : undefined });
 }
 
 /**
@@ -237,6 +266,5 @@ export function history(fresh = false): Promise<Answer<'GET /api/history'>> {
  * @returns the runs, or why they could not be read: a 404 when the issue has no run logs
  */
 export function historyRun(issue: number, fresh = false): Promise<Answer<'GET /api/history/:issue'>> {
-  if (fresh) return send<'GET /api/history/:issue'>(`/api/history/${encodeURIComponent(issue)}?fresh=1`, { method: 'GET' });
-  return call('GET /api/history/:issue', { issue });
+  return call('GET /api/history/:issue', { issue, fresh: fresh ? 1 : undefined });
 }
