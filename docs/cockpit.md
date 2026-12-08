@@ -4,7 +4,7 @@
 
 What each screen of the cockpit page shows. To start the page, see [Cockpit page](../README.md#cockpit-page) in the README. Apart from Live, the pictures show made-up data.
 
-The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, the time of the **next check** of GitHub for labelled issues, plan usage and any usage-limit wait, warnings, the Stop factory button, where the page opens, and the theme. Where the page opens is **this computer only**, or **home network**, which leads to Access in Settings. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then.
+The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, the time of the **next check** of GitHub for labelled issues, plan usage and any usage-limit wait, warnings, the Stop factory button, where the page opens, and the theme. Where the page opens is **this computer only**, or **home network**, which leads to Access in Settings.
 
 The rail lists the running, queued, stopped and finished issues, and its links lead to the screens below. **Queued** lists the labelled issues and pull requests the factory would start next, or that wait for other issues, in the order it takes them. Each says what it waits for, other issues or a free slot, and opens on GitHub.
 
@@ -47,6 +47,6 @@ The last 7, 30 or 90 days: pull requests, merged, stops, cost, and the median ti
 
 ## Settings
 
-**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then. **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
+**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. For the home network, give each target its own `webPort` and let it in through the firewall: see `webHost` in [Settings you change](settings.md). **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
 
 ![Settings: the page's address, an operating setting with its source, and the read-only trust settings](img/cockpit-settings.png)
