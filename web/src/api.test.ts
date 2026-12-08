@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  access, approveIssue, approveSetup, call, changeSetting, connect, history, historyRun, inbox, resetSetting, retry, settings,
-  setupDiff, stats, stopFactory, stopRun,
+  access, call, changeSetting, connect, history, historyRun, pathOf, resetSetting, settings, stats,
 } from './api';
 
 class FakeEventSource {
@@ -151,7 +150,28 @@ test('a 401 answers its status, so the page can show it is logged out', async ()
 
 test('a network failure answers status 0', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
-  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 0, error: 'could not reach the factory' });
+  expect(await call('GET /api/inbox', {})).toEqual({ ok: false, status: 0, error: 'The factory did not answer.' });
+});
+
+test('a param that is not in the path goes into the query string, and one left undefined is left out', async () => {
+  answers(200, '{}');
+  await call('GET /api/stats', { days: 7, fresh: 1 });
+  await call('GET /api/history/:issue', { issue: 8, fresh: undefined });
+  await call('GET /api/history', { stage: 'review', outcome: 'merged' });
+  expect(sent.map((s) => s.url)).toEqual(['/api/stats?days=7&fresh=1', '/api/history/8', '/api/history?stage=review&outcome=merged']);
+});
+
+test('pathOf builds the path call() asks, for a key of the kept reads', () => {
+  expect(pathOf('GET /api/history/:issue', { issue: 409 })).toBe('/api/history/409');
+  expect(pathOf('GET /api/stats', { days: 30 })).toBe('/api/stats?days=30');
+  expect(pathOf('DELETE /api/settings/:key', { key: 'a b' })).toBe('/api/settings/a%20b');
+});
+
+test('a query param the route does not take is a type error', () => {
+  answers(200, '{}');
+  // @ts-expect-error the inbox takes no days
+  void call('GET /api/inbox', { days: 7 });
+  expect(sent).toHaveLength(1);
 });
 
 test('an error body that is not JSON answers the status', async () => {
@@ -161,6 +181,7 @@ test('an error body that is not JSON answers the status', async () => {
 
 test('a missing param throws and sends nothing', () => {
   answers(200, '{}');
+  // @ts-expect-error retry needs :n
   expect(() => call('POST /api/items/:n/retry', {}, {})).toThrow(/\bn\b/);
   expect(sent).toEqual([]);
 });
@@ -216,77 +237,34 @@ test("historyRun(issue) reads one issue's runs, and an unknown issue answers 404
   expect(sent).toEqual([{ url: '/api/history/8', method: 'GET' }]);
 });
 
-test('stopRun(12) posts {} to the run\'s stop route as JSON', async () => {
-  answers(200, '{"stopped":12}');
-  expect(await stopRun(12)).toEqual({ ok: true });
-  expect(sent).toEqual([{ url: '/api/runs/12/stop', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }]);
-});
-
-test('stopRun answers the server\'s error', async () => {
-  answers(409, '{"error":"#12 has no session running"}');
-  expect(await stopRun(12)).toEqual({ ok: false, error: '#12 has no session running' });
-});
-
-test('stopRun says the factory did not answer when fetch fails', async () => {
-  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
-  expect(await stopRun(12)).toEqual({ ok: false, error: 'The factory did not answer.' });
-});
-
-test('stopFactory() posts to the factory\'s stop route as JSON and answers the step taken', async () => {
+test('the factory\'s stop route answers the step taken', async () => {
   answers(200, '{"step":"finish"}');
-  expect(await stopFactory()).toEqual({ ok: true, step: 'finish' });
+  expect(await call('POST /api/factory/stop', {})).toEqual({ ok: true, answer: { step: 'finish' } });
   expect(sent).toEqual([{ url: '/api/factory/stop', method: 'POST', headers: { 'content-type': 'application/json' } }]);
 });
 
-test('stopFactory says the factory did not answer when fetch fails', async () => {
-  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
-  expect(await stopFactory()).toEqual({ ok: false, error: 'The factory did not answer.' });
-});
-
-test('inbox() reads /api/inbox', async () => {
-  answers(200, '{"stopped":[],"ready":[],"setup":[]}');
-  expect(await inbox()).toEqual({ ok: true, inbox: { stopped: [], ready: [], setup: [] } });
-  expect(sent).toEqual([{ url: '/api/inbox', method: 'GET' }]);
-});
-
-test('retry(7) posts {} and retry(7, answer) posts the answer', async () => {
+test('retry posts {}, or the answer', async () => {
   answers(200, '{"retried":7}');
-  expect(await retry(7)).toEqual({ ok: true, retried: 7 });
-  expect(await retry(7, 'Use three columns.')).toEqual({ ok: true, retried: 7 });
+  expect(await call('POST /api/items/:n/retry', { n: 7 }, {})).toEqual({ ok: true, answer: { retried: 7 } });
+  await call('POST /api/items/:n/retry', { n: 7 }, { answer: 'Use three columns.' });
   expect(sent.map((s) => [s.url, s.method, s.body])).toEqual([
     ['/api/items/7/retry', 'POST', '{}'],
     ['/api/items/7/retry', 'POST', '{"answer":"Use three columns."}'],
   ]);
 });
 
-test('approveIssue posts the stage', async () => {
-  answers(200, '{"approved":7,"stage":"explore"}');
-  expect(await approveIssue(7, 'explore')).toEqual({ ok: true, approved: 7, stage: 'explore' });
-  expect(sent[0]).toMatchObject({ url: '/api/issues/7/approve', method: 'POST', body: '{"stage":"explore"}' });
-});
-
-test('setupDiff reads the diff, approveSetup posts the sha', async () => {
+test('the setup diff is read, and approve-setup posts the sha', async () => {
   const sha = 'a'.repeat(40);
   answers(200, JSON.stringify({ sha, files: ['package.json'], diff: '' }));
-  expect(await setupDiff(7)).toEqual({ ok: true, sha, files: ['package.json'], diff: '' });
+  expect(await call('GET /api/items/:n/setup-diff', { n: 7 })).toEqual({ ok: true, answer: { sha, files: ['package.json'], diff: '' } });
   answers(200, JSON.stringify({ approvedSetup: 7, sha }));
-  expect(await approveSetup(7, sha)).toEqual({ ok: true, approvedSetup: 7, sha });
+  expect(await call('POST /api/items/:n/approve-setup', { n: 7 }, { sha })).toEqual({ ok: true, answer: { approvedSetup: 7, sha } });
   expect(sent[0]).toMatchObject({ url: '/api/items/7/approve-setup', method: 'POST', body: JSON.stringify({ sha }) });
 });
 
-test('an inbox action answers the server\'s error', async () => {
+test('a write the server refuses answers its error', async () => {
   answers(409, '{"error":"#7 is not waiting for you"}');
-  expect(await retry(7)).toEqual({ ok: false, error: '#7 is not waiting for you' });
-});
-
-test('an inbox call says the factory did not answer when fetch fails', async () => {
-  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('network')));
-  expect(await inbox()).toEqual({ ok: false, error: 'The factory did not answer.' });
-});
-
-test('an inbox call does not throw on an answer that is not JSON', async () => {
-  answers(200, '<html></html>');
-  expect(await inbox()).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
+  expect(await call('POST /api/items/:n/retry', { n: 7 }, {})).toEqual({ ok: false, status: 409, error: '#7 is not waiting for you' });
 });
 
 test('stats(7) reads the last 7 days', async () => {
@@ -312,5 +290,5 @@ test('an ok answer that is not JSON answers its status and does not throw', asyn
   answers(200, '{"runs":[');
   expect(await history()).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
   expect(await stats(7)).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
-  expect(await stopRun(7)).toEqual({ ok: false, error: 'The factory did not answer with JSON.' });
+  expect(await call('POST /api/runs/:issue/stop', { issue: 7 })).toEqual({ ok: false, status: 200, error: 'The factory did not answer with JSON.' });
 });

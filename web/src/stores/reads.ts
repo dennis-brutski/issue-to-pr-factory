@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, watch as follow } from 'vue';
+import { pathOf } from '../api';
 import { useCockpitStore } from './cockpit';
 
 /** What a read answered: its answer, or the status and the error (status 0 when the factory could not be reached). */
@@ -24,7 +25,8 @@ export type Entry = {
   stale: boolean;
 };
 
-const empty = (): Entry => ({ data: null, at: null, error: null, status: null, loading: false, stale: false });
+/** An entry before any read. */
+export const emptyEntry = (): Entry => ({ data: null, at: null, error: null, status: null, loading: false, stale: false });
 
 /**
  * The answers of the cockpit's reads, by key (the route and its params, like `/api/history/409`), with when each came.
@@ -40,8 +42,12 @@ export const useReadsStore = defineStore('reads', () => {
   const last = new Map<string, number>();
   /** How many times each key was marked out of date: a read sent before the last mark cannot clear it. */
   const marks = new Map<string, number>();
+  /** When the last read of each key started, in milliseconds. */
+  const started = new Map<string, number>();
+  /** The late read each key waits for, when `invalidate` was asked sooner than its `every`. */
+  const later = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const entry = (key: string): Entry => (entries.value[key] ??= empty());
+  const entry = (key: string): Entry => (entries.value[key] ??= emptyEntry());
 
   /**
    * Reads a key and keeps the answer. A failure keeps the last data and sets `error` and `status`.
@@ -52,6 +58,9 @@ export const useReadsStore = defineStore('reads', () => {
   async function read<T>(key: string, read: Reader<T>, fresh = false) {
     const n = (last.get(key) ?? 0) + 1;
     last.set(key, n);
+    started.set(key, Date.now());
+    clearTimeout(later.get(key));
+    later.delete(key);
     entry(key).loading = true;
     const marked = marks.get(key) ?? 0;
     const told = await read(fresh || entry(key).stale);
@@ -62,6 +71,16 @@ export const useReadsStore = defineStore('reads', () => {
     const stale = e.stale && (marks.get(key) ?? 0) !== marked;
     if (told.ok) Object.assign(e, { data: told.answer, at: Date.now(), error: null, status: null, stale });
     else Object.assign(e, { error: told.error, status: told.status });
+  }
+
+  /**
+   * Keeps data a write answered, as if a read brought it. A read started before it no longer counts.
+   * @param key the key
+   * @param data the data
+   */
+  function put(key: string, data: unknown) {
+    last.set(key, (last.get(key) ?? 0) + 1);
+    Object.assign(entry(key), { data, at: Date.now(), error: null, status: null, loading: false });
   }
 
   /**
@@ -88,13 +107,22 @@ export const useReadsStore = defineStore('reads', () => {
   /**
    * Marks keys out of date, and reads again the ones on screen.
    * @param keys the keys
+   * @param every the least time in milliseconds between two reads of a key; asked sooner, it reads once when that time
+   *   is up (if the key is still on screen). Left out, it reads at once.
    */
-  function invalidate(keys: string[]) {
+  function invalidate(keys: string[], { every = 0 }: { every?: number } = {}) {
     for (const key of keys) {
       entry(key).stale = true;
       marks.set(key, (marks.get(key) ?? 0) + 1);
-      const on = shown.get(key);
-      if (on) void read(key, on.read);
+      if (!shown.has(key) || later.has(key)) continue;
+      const wait = (started.get(key) ?? -Infinity) + every - Date.now();
+      const again = () => {
+        later.delete(key);
+        const on = shown.get(key);
+        if (on) void read(key, on.read);
+      };
+      if (wait <= 0) again();
+      else later.set(key, setTimeout(again, wait));
     }
   }
 
@@ -102,8 +130,8 @@ export const useReadsStore = defineStore('reads', () => {
   const live = useCockpitStore();
   follow(() => live.running.map((r) => r.issue), (now, before) => {
     const ended = before.filter((issue) => !now.includes(issue));
-    if (ended.length) invalidate(['/api/history', ...ended.map((issue) => `/api/history/${issue}`)]);
+    if (ended.length) invalidate([pathOf('GET /api/history', {}), ...ended.map((issue) => pathOf('GET /api/history/:issue', { issue }))]);
   }, { flush: 'sync' }); // every state counts, even two in one tick
 
-  return { entries, read, watch, unwatch, invalidate };
+  return { entries, read, put, watch, unwatch, invalidate };
 });

@@ -1,13 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, type Pinia, setActivePinia } from 'pinia';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { stopFactory } from '../../api';
+import { type Answer, call } from '../../api';
 import { useCockpitStore } from '../../stores/cockpit';
 import type { CockpitState } from '../../types';
 import FactoryStop from './FactoryStop.vue';
 
-vi.mock('../../api', () => ({ stopFactory: vi.fn() }));
-const stop = vi.mocked(stopFactory);
+vi.mock('../../api', () => ({ call: vi.fn() }));
+const stop = vi.mocked(call as (route: 'POST /api/factory/stop', params: object) => Promise<Answer<'POST /api/factory/stop'>>);
 
 let pinia: Pinia;
 
@@ -33,7 +33,7 @@ test('a running factory offers Stop factory, which says on hover that running ag
 });
 
 test('the first click shows the factory stopping and offers Kill all now', async () => {
-  stop.mockResolvedValue({ ok: true, step: 'finish' });
+  stop.mockResolvedValue({ ok: true, answer: { step: 'finish' } });
   const part = mountStop();
   await part.find('[data-stop-factory]').trigger('click');
   await flushPromises();
@@ -46,7 +46,7 @@ test('the first click shows the factory stopping and offers Kill all now', async
 });
 
 test('after Ctrl-C in the terminal the page offers Kill all now, and its click is the second step', async () => {
-  stop.mockResolvedValue({ ok: true, step: 'kill' });
+  stop.mockResolvedValue({ ok: true, answer: { step: 'kill' } });
   const part = mountStop(state({ phase: 'stopping' }));
   expect(part.find('[data-stop-factory]').exists()).toBe(false);
   await part.find('[data-kill-all]').trigger('click');
@@ -58,7 +58,7 @@ test('after Ctrl-C in the terminal the page offers Kill all now, and its click i
 
 test('once the connection is gone after a stop, the page shows the factory stopped', async () => {
   // Stop is clicked and the stream is lost before a stopping state arrives: the store is not halted, so it stays offline.
-  stop.mockResolvedValue({ ok: true, step: 'finish' });
+  stop.mockResolvedValue({ ok: true, answer: { step: 'finish' } });
   const part = mountStop();
   await part.find('[data-stop-factory]').trigger('click');
   await flushPromises();
@@ -77,7 +77,7 @@ test('a lost connection without a stop is not shown as stopped', async () => {
 });
 
 test('a refused stop leaves the button and shows the error', async () => {
-  stop.mockResolvedValue({ ok: false, error: 'changes are only taken from the cockpit page itself' });
+  stop.mockResolvedValue({ ok: false, status: 403, error: 'changes are only taken from the cockpit page itself' });
   const part = mountStop();
   await part.find('[data-stop-factory]').trigger('click');
   await flushPromises();

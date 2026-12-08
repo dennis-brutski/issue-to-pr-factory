@@ -1,15 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { setupDiff } from '../../api';
+import { type Answer, call } from '../../api';
 import { DIFF, SHA, scrollDiff } from './fixtures';
 import SetupDiff from './SetupDiff.vue';
 
-vi.mock('../../api', () => ({ setupDiff: vi.fn() }));
-const read = vi.mocked(setupDiff);
+vi.mock('../../api', () => ({ call: vi.fn() }));
+const read = vi.mocked(call as (route: 'GET /api/items/:n/setup-diff', params: object) => Promise<Answer<'GET /api/items/:n/setup-diff'>>);
 
 beforeEach(() => {
   read.mockReset();
-  read.mockResolvedValue({ ok: true, sha: SHA, files: ['package.json', '.npmrc'], diff: DIFF });
+  read.mockResolvedValue({ ok: true, answer: { sha: SHA, files: ['package.json', '.npmrc'], diff: DIFF } });
 });
 
 async function mountDiff() {
@@ -20,7 +20,7 @@ async function mountDiff() {
 
 test('the diff of the item shows each file with its counts, the first one open', async () => {
   const diff = await mountDiff();
-  expect(read).toHaveBeenCalledWith(407);
+  expect(read).toHaveBeenCalledWith('GET /api/items/:n/setup-diff', { n: 407 });
   const heads = diff.findAll('.df-h');
   expect(heads.map((h) => h.text())).toEqual(['package.json+2−1', '.npmrc+1−0']);
   expect(heads.map((h) => h.attributes('aria-expanded'))).toEqual(['true', 'false']);
@@ -52,7 +52,7 @@ test('a file counts as read once its diff is scrolled to the end', async () => {
 });
 
 test('a diff that cannot be read says why', async () => {
-  read.mockResolvedValue({ ok: false, error: '#407 is not waiting for setup approval' });
+  read.mockResolvedValue({ ok: false, status: 409, error: '#407 is not waiting for setup approval' });
   const diff = await mountDiff();
   expect(diff.find('[role=alert]').text()).toBe('#407 is not waiting for setup approval');
   expect(diff.find('.diff').exists()).toBe(false);
@@ -63,7 +63,7 @@ test('a file whose diff has no lines counts as read once it is opened', async ()
 index 1111111..2222222 100644
 Binary files a/x.png and b/x.png differ
 `;
-  read.mockResolvedValue({ ok: true, sha: SHA, files: ['package.json', 'x.png'], diff: DIFF.split('diff --git a/.npmrc')[0] + binary });
+  read.mockResolvedValue({ ok: true, answer: { sha: SHA, files: ['package.json', 'x.png'], diff: DIFF.split('diff --git a/.npmrc')[0] + binary } });
   const diff = await mountDiff();
   await scrollDiff(diff.find('.df-b'), 200);
   expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 1, total: 2 }]);
@@ -73,7 +73,7 @@ Binary files a/x.png and b/x.png differ
 });
 
 test('a first file whose diff has no lines counts as read as soon as it shows', async () => {
-  read.mockResolvedValue({ ok: true, sha: SHA, files: ['x.png'], diff: 'diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n' });
+  read.mockResolvedValue({ ok: true, answer: { sha: SHA, files: ['x.png'], diff: 'diff --git a/x.png b/x.png\nBinary files a/x.png and b/x.png differ\n' } });
   const diff = await mountDiff();
   expect(diff.emitted('progress')?.at(-1)).toEqual([{ sha: SHA, read: 1, total: 1 }]);
 });

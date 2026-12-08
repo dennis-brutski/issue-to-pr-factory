@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Settings } from '../types';
+import { useReadsStore } from './reads';
 import { useSettingsStore } from './settings';
 
 function settingsOf(idle: unknown): Settings {
@@ -80,4 +81,24 @@ test('an idle limit that is not a number gives none', async () => {
   const store = useSettingsStore();
   await store.load();
   expect(store.idleMin).toBeNull();
+});
+
+test('a load sent before a change does not overwrite what the change wrote', async () => {
+  let answerLoad: (r: Response) => void = () => {};
+  vi.stubGlobal('fetch', (_url: string, init: { method: string }) => {
+    if (init.method === 'GET') return new Promise<Response>((resolve) => { answerLoad = resolve; });
+    return Promise.resolve(new Response(JSON.stringify(settingsOf(40)), { status: 200 }));
+  });
+  const store = useSettingsStore();
+  const load = store.load();
+  expect(await store.change('sessionIdleMin', 40)).toBeNull();
+  answerLoad(new Response(JSON.stringify(settingsOf(30)), { status: 200 }));
+  await load;
+  expect(store.idleMin).toBe(40);
+});
+
+test('the settings are kept in the reads store, under their route', async () => {
+  replies([200, settingsOf(30)]);
+  await useSettingsStore().load();
+  expect(useReadsStore().entries['/api/settings'].data).toEqual(settingsOf(30));
 });

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { approveIssue, approveSetup, backlogIssue, retry } from '../../api';
+import { call } from '../../api';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import BaseCard from '../base/BaseCard.vue';
@@ -84,24 +84,26 @@ async function answer() {
 }
 
 function retryNow() {
-  void store.act(n.value, () => retry(n.value), `#${n.value} retry queued`);
+  void store.act(n.value, () => call('POST /api/items/:n/retry', { n: n.value }, {}), `#${n.value} retry queued`);
 }
 
 async function post(text: string) {
-  if (await store.act(n.value, () => retry(n.value, text), `Answer posted on #${n.value} · retry queued`)) setAnswering(false);
+  if (await store.act(n.value, () => call('POST /api/items/:n/retry', { n: n.value }, { answer: text }), `Answer posted on #${n.value} · retry queued`)) {
+    setAnswering(false);
+  }
 }
 
 function approve(stage: 'implement' | 'explore') {
-  void store.act(n.value, () => approveIssue(n.value, stage), `#${n.value} labelled agent:${stage}`);
+  void store.act(n.value, () => call('POST /api/issues/:n/approve', { n: n.value }, { stage }), `#${n.value} labelled agent:${stage}`);
 }
 
 function backlog(on: boolean) {
-  void store.act(n.value, () => backlogIssue(n.value, on), on ? `#${n.value} put in the backlog` : `#${n.value} back to ready`);
+  void store.act(n.value, () => call('POST /api/issues/:n/backlog', { n: n.value }, { backlog: on }), on ? `#${n.value} put in the backlog` : `#${n.value} back to ready`);
 }
 
 function approveCommit() {
   const { sha } = progress.value;
-  void store.act(n.value, () => approveSetup(n.value, sha), `Setup approved for ${sha.slice(0, 7)} · runs on the next poll`);
+  void store.act(n.value, () => call('POST /api/items/:n/approve-setup', { n: n.value }, { sha }), `Setup approved for ${sha.slice(0, 7)} · runs on the next poll`);
 }
 </script>
 

@@ -1,12 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { stopRun } from '../../api';
+import { type Answer, call } from '../../api';
 import AppToasts from '../shell/AppToasts.vue';
 import StopButton from './StopButton.vue';
 
-vi.mock('../../api', () => ({ stopRun: vi.fn() }));
-const stop = vi.mocked(stopRun);
+vi.mock('../../api', () => ({ call: vi.fn() }));
+const stop = vi.mocked(call as (route: 'POST /api/runs/:issue/stop', params: object) => Promise<Answer<'POST /api/runs/:issue/stop'>>);
 
 /** The button with the page's toasts beside it, in the document so focus works. */
 function mountStop() {
@@ -68,8 +68,8 @@ test('Keep running closes it without a request', async () => {
   page.unmount();
 });
 
-test('Stop run calls stopRun once and is disabled until it answers', async () => {
-  let answer: (r: { ok: true }) => void = () => {};
+test('Stop run calls the stop route once and is disabled until it answers', async () => {
+  let answer: (r: { ok: true; answer: { stopped: number } }) => void = () => {};
   stop.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
   const page = mountStop();
   await page.find('.btn-stop').trigger('click');
@@ -77,9 +77,9 @@ test('Stop run calls stopRun once and is disabled until it answers', async () =>
   await confirm.trigger('click');
   await confirm.trigger('click');
   expect(stop).toHaveBeenCalledTimes(1);
-  expect(stop).toHaveBeenCalledWith(12);
+  expect(stop).toHaveBeenCalledWith('POST /api/runs/:issue/stop', { issue: 12 });
   expect(confirm.attributes('disabled')).toBeDefined();
-  answer({ ok: true });
+  answer({ ok: true, answer: { stopped: 12 } });
   await flushPromises();
   expect(page.find('[role=dialog]').exists()).toBe(false);
   expect(page.find('.toast').text()).toContain('#12 stopped');
@@ -87,7 +87,7 @@ test('Stop run calls stopRun once and is disabled until it answers', async () =>
 });
 
 test('an error shows as a toast', async () => {
-  stop.mockResolvedValue({ ok: false, error: '#12 has no session running' });
+  stop.mockResolvedValue({ ok: false, status: 409, error: '#12 has no session running' });
   const page = mountStop();
   await page.find('.btn-stop').trigger('click');
   await page.find('[data-confirm]').trigger('click');

@@ -1,21 +1,40 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { inbox as readInbox, type Result } from '../api';
+import { call, pathOf } from '../api';
 import { useToasts } from '../composables/useToasts';
 import { backlogOf, itemsOf } from '../model/inbox';
 import type { Inbox } from '../types';
 import { useCockpitStore } from './cockpit';
+import { emptyEntry, type Reader, useReadsStore } from './reads';
 
 /** The least time between two loads that follow the live state, in milliseconds. */
 const EVERY = 10_000;
 
+/** The inbox's key in the reads store. */
+const KEY = pathOf('GET /api/inbox', {});
+const readInbox: Reader<Inbox> = () => call('GET /api/inbox', {});
+
 /**
- * What waits for the owner (`/api/inbox`), and the actions on it. The inbox page loads it, and so does every change of
- * the live state, at most every 10 s; an action loads it again.
+ * What waits for the owner (`/api/inbox`, kept in the reads store), and the actions on it. The inbox page loads it, and
+ * so does every change of the live state, at most every 10 s; an action loads it again. It is always read again: the
+ * tab's title and icon count it on every page.
  */
 export const useInboxStore = defineStore('inbox', () => {
-  const inbox = ref<Inbox | null>(null);
-  const error = ref<string | null>(null);
+  const reads = useReadsStore();
+  reads.watch(KEY, readInbox);
+  const entry = computed(() => reads.entries[KEY]);
+  /** The last inbox read, or null before one came; setting it keeps it as if read. */
+  const inbox = computed({
+    get: () => (entry.value?.data ?? null) as Inbox | null,
+    set: (data: Inbox | null) => reads.put(KEY, data),
+  });
+  /** Why the last read failed, or null. */
+  const error = computed({
+    get: () => entry.value?.error ?? null,
+    set: (e: string | null) => {
+      reads.entries[KEY] = { ...(reads.entries[KEY] ?? emptyEntry()), error: e };
+    },
+  });
   /** The items with an action under way. */
   const busy = ref<number[]>([]);
   /** The items whose answer form is open, so a compact card on Live can open it on the inbox page. */
@@ -44,41 +63,25 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The first read has not answered yet, so nobody knows yet what waits. */
   const loading = computed(() => error.value === null && inbox.value === null);
   const { toast } = useToasts();
-  let lastAt = -Infinity;
-  let later: ReturnType<typeof setTimeout> | undefined;
-  /** The number of the last read started: only its answer counts. */
-  let last = 0;
 
   /** Reads the inbox now. A failure keeps the last inbox and sets `error`. Only the last started read's answer counts. */
-  async function load() {
-    clearTimeout(later);
-    later = undefined;
-    lastAt = Date.now();
-    const n = ++last;
-    const r = await readInbox();
-    if (n !== last) return; // a later read answers instead
-    if (r.ok) {
-      inbox.value = r.inbox;
-      error.value = null;
-    } else error.value = r.error;
+  function load() {
+    return reads.read(KEY, readInbox);
   }
 
   /** Reads the inbox at most every 10 s: asked sooner, it reads once when the 10 s are up. */
   function refresh() {
-    if (later) return;
-    const wait = lastAt + EVERY - Date.now();
-    if (wait <= 0) void load();
-    else later = setTimeout(() => void load(), wait);
+    reads.invalidate([KEY], { every: EVERY });
   }
 
   /**
    * Runs one action on an item, unless one is under way on it, then shows its outcome as a toast and loads the inbox again.
    * @param n the item
-   * @param action the API call
+   * @param action the API call, like `() => call('POST /api/items/:n/retry', { n }, {})`
    * @param done the toast's text when it worked
    * @returns whether the action ran and worked
    */
-  async function act(n: number, action: () => Promise<Result<unknown>>, done: string): Promise<boolean> {
+  async function act(n: number, action: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string): Promise<boolean> {
     if (busy.value.includes(n)) return false;
     busy.value = [...busy.value, n];
     const r = await action();

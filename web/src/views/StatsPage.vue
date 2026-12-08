@@ -1,7 +1,7 @@
 <!-- prototype: statsH, statsSkelH -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { stats as readStats } from '../api';
+import { pathOf, stats as readStats } from '../api';
 import BaseCard from '../components/base/BaseCard.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
 import CostChart from '../components/stats/CostChart.vue';
@@ -17,7 +17,7 @@ const PERIODS: Days[] = [7, 30, 90];
 
 const days = ref<Days>(30);
 // Each period is kept apart, so an answer for another period never shows under the one chosen.
-const read = useCached<Stats>(() => `/api/stats?days=${days.value}`, (fresh) => readStats(days.value, fresh));
+const read = useCached<Stats>(() => pathOf('GET /api/stats', { days: days.value }), (fresh) => readStats(days.value, fresh));
 const stats = read.data;
 /** Only for a period with no numbers, and not while it is read again: then the skeleton shows. */
 const error = computed(() => (stats.value || read.loading.value || !read.error.value ? '' : `Could not load the stats: ${read.error.value}`));

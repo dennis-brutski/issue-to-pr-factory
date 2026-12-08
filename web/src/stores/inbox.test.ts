@@ -1,21 +1,21 @@
 import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { inbox } from '../api';
+import { type Answer, call } from '../api';
 import { makeInbox, makeQueued, makeReady, makeSetup, makeStopped } from '../components/inbox/fixtures';
 import { makeRun } from '../components/live/fixtures';
 import { useToasts } from '../composables/useToasts';
 import { useCockpitStore } from './cockpit';
 import { useInboxStore } from './inbox';
 
-vi.mock('../api', () => ({ inbox: vi.fn() }));
-const read = vi.mocked(inbox);
+vi.mock('../api', async (actual) => ({ ...(await actual<typeof import('../api')>()), call: vi.fn() }));
+const read = vi.mocked(call as (route: 'GET /api/inbox', params: object) => Promise<Answer<'GET /api/inbox'>>);
 
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.useFakeTimers();
   read.mockReset();
-  read.mockResolvedValue({ ok: true, inbox: makeInbox() });
+  read.mockResolvedValue({ ok: true, answer: makeInbox() });
 });
 
 afterEach(() => {
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 test('load keeps the inbox, and count is what waits, a setup stop once', async () => {
-  read.mockResolvedValue({ ok: true, inbox: makeInbox({ stopped: [makeStopped({ number: 1 }), makeStopped({ number: 2 })], setup: [makeSetup({ number: 2 })], ready: [makeReady(4)] }) });
+  read.mockResolvedValue({ ok: true, answer: makeInbox({ stopped: [makeStopped({ number: 1 }), makeStopped({ number: 2 })], setup: [makeSetup({ number: 2 })], ready: [makeReady(4)] }) });
   const store = useInboxStore();
   expect(store.count).toBe(0);
   await store.load();
@@ -33,8 +33,8 @@ test('load keeps the inbox, and count is what waits, a setup stop once', async (
 });
 
 test('a failed load keeps the last inbox and the error', async () => {
-  read.mockResolvedValueOnce({ ok: true, inbox: makeInbox({ ready: [makeReady(4)] }) });
-  read.mockResolvedValueOnce({ ok: false, error: 'gh failed' });
+  read.mockResolvedValueOnce({ ok: true, answer: makeInbox({ ready: [makeReady(4)] }) });
+  read.mockResolvedValueOnce({ ok: false, status: 502, error: 'gh failed' });
   const store = useInboxStore();
   await store.load();
   await store.load();
@@ -84,33 +84,33 @@ test('a refused action shows its error and loads the inbox again', async () => {
 });
 
 test('only the last started load counts, so an older answer does not bring a handled item back', async () => {
-  const answers: ((r: Awaited<ReturnType<typeof inbox>>) => void)[] = [];
+  const answers: ((r: Answer<'GET /api/inbox'>) => void)[] = [];
   read.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
   const store = useInboxStore();
   const older = store.load();
   const newer = store.load();
-  answers[1]({ ok: true, inbox: makeInbox() });
+  answers[1]({ ok: true, answer: makeInbox() });
   await newer;
-  answers[0]({ ok: true, inbox: makeInbox({ stopped: [makeStopped({ number: 7 })] }) });
+  answers[0]({ ok: true, answer: makeInbox({ stopped: [makeStopped({ number: 7 })] }) });
   await older;
   expect(store.count).toBe(0);
 });
 
 test('an older failed load does not set the error over a newer answer', async () => {
-  const answers: ((r: Awaited<ReturnType<typeof inbox>>) => void)[] = [];
+  const answers: ((r: Answer<'GET /api/inbox'>) => void)[] = [];
   read.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
   const store = useInboxStore();
   const older = store.load();
   const newer = store.load();
-  answers[1]({ ok: true, inbox: makeInbox() });
+  answers[1]({ ok: true, answer: makeInbox() });
   await newer;
-  answers[0]({ ok: false, error: 'gh failed' });
+  answers[0]({ ok: false, status: 502, error: 'gh failed' });
   await older;
   expect(store.error).toBeNull();
 });
 
 test('queued leaves out the issues running now, and does not count as waiting for you', async () => {
-  read.mockResolvedValue({ ok: true, inbox: makeInbox({ queued: [makeQueued(3), makeQueued(1), makeQueued(2)] }) });
+  read.mockResolvedValue({ ok: true, answer: makeInbox({ queued: [makeQueued(3), makeQueued(1), makeQueued(2)] }) });
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null,
     runs: [makeRun({ issue: 1 }), makeRun({ issue: 2, status: 'done', endedAt: 1, end: 'merged' })] });
   const store = useInboxStore();
@@ -121,7 +121,7 @@ test('queued leaves out the issues running now, and does not count as waiting fo
 });
 
 test('queued leaves out a pull request whose issue runs now: it shares the issue\'s slot', async () => {
-  read.mockResolvedValue({ ok: true, inbox: makeInbox({ queued: [makeQueued(9, { stage: 'review', slot: 4 }), makeQueued(5)] }) });
+  read.mockResolvedValue({ ok: true, answer: makeInbox({ queued: [makeQueued(9, { stage: 'review', slot: 4 }), makeQueued(5)] }) });
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null,
     runs: [makeRun({ issue: 4 })] });
   const store = useInboxStore();
