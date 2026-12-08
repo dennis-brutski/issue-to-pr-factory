@@ -1,6 +1,6 @@
 // A git diff split into its files and lines, for the setup approval (prototype: the .diff part of inboxCardH).
 
-export type DiffLine = { n: string; sign: '+' | '-' | ' ' | '@'; text: string };
+type DiffLine = { n: string; sign: '+' | '-' | ' ' | '@'; text: string };
 export type DiffFile = { name: string; add: number; del: number; lines: DiffLine[] };
 
 /**
