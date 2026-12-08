@@ -26,7 +26,7 @@ const first: IssueRun = {
 };
 const second: IssueRun = {
   issue: 409, index: 2, startedAt: min(100), endedAt: min(110), nextAt: null, stage: 'review',
-  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, text: null, detail: null, more: null, limited: false, usage: { ...usage, costUsd: 0.1 },
+  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review', questions: [] }, text: null, detail: null, more: null, limited: false, usage: { ...usage, costUsd: 0.1 },
   steps: [], sessions: [session('rework', 1, min(100), 10 * 60_000)], waits: [],
 };
 const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411', mergedAt: null, mergedBy: null, autoMerged: false }, runs: [first, second] };
@@ -255,6 +255,26 @@ test("a stop's outcome card shows the reason's first paragraph, and the whole re
   expect(card.find('details summary').text()).toBe('Details');
   expect(card.find('details').text()).toContain('The tests in a.test.ts kept failing.');
   expect(card.find('details code').text()).toBe('a.test.ts');
+});
+
+test("a not-clear stop's outcome card lists its questions under the reason, outside Details", async () => {
+  const detail = 'This issue is not clear enough to build without guessing (confidence 60 of 100, needs 70).';
+  const more = `${detail}\n\nQuestions:\n\n1. Should this run build that plan?\n   a. yes\n   b. no`;
+  const outcome = { kind: 'stopped' as const, label: 'not clear enough', stage: 'gate', questions: ['Should this run build that plan?', 'Which `page`?'] };
+  answer(200, { ...issue, runs: [first, { ...second, outcome, text: `🏭 **Factory stopped (gate).**\n\n${more}`, detail, more }] });
+  const { page } = await mountRun('/history/409?run=2');
+  const card = page.find('[data-outcome]');
+  const listed = card.findAll('ol.questions > li');
+  expect(listed.map((li) => li.text())).toEqual(['Should this run build that plan?', 'Which page?']);
+  expect(card.find('ol.questions code').text()).toBe('page');
+  expect(card.find('details ol.questions').exists()).toBe(false);
+  expect(card.find('.reason + ol.questions + details').exists()).toBe(true);
+});
+
+test("another stop's outcome card lists no questions", async () => {
+  answer(200, { ...issue, runs: [first, { ...second, text: stopText, detail: 'The agent could not finish.', more: 'More.' }] });
+  const { page } = await mountRun('/history/409?run=2');
+  expect(page.find('[data-outcome] .questions').exists()).toBe(false);
 });
 
 test("a write-up's outcome card shows the write-up under Details", async () => {

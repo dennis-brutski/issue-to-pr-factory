@@ -16,7 +16,7 @@ function item(issue: number, over: Partial<HistoryItem> = {}): HistoryItem {
 
 const items = [
   item(409, { title: 'Show the history on the cockpit page' }),
-  item(410, { title: 'Stats for the owner', stage: 'review', outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' } }),
+  item(410, { title: 'Stats for the owner', stage: 'review', outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review', questions: [] } }),
   item(4091, { title: 'Something else', stage: 'explore', outcome: { kind: 'write-up' } }),
   item(12, { title: 'Fix the History link', stage: 'review', outcome: { kind: 'pushed' } }),
 ];
@@ -53,7 +53,7 @@ test('the totals add up the cost and the machine time of the runs shown', () => 
 
 test('an outcome shows as the prototype draws it, a stop with its label as the note', () => {
   expect(outcomeShown({ kind: 'pull request', url: 'https://github.com/acme/web/pull/12' })).toEqual({ mark: '✔', label: 'pull request', tone: 'oc-done', note: '#12' });
-  expect(outcomeShown({ kind: 'stopped', label: 'not clear enough', stage: 'implement' })).toEqual({ mark: '⏸', label: 'stopped', tone: 'oc-wait', note: 'not clear enough' });
+  expect(outcomeShown({ kind: 'stopped', label: 'not clear enough', stage: 'implement', questions: [] })).toEqual({ mark: '⏸', label: 'stopped', tone: 'oc-wait', note: 'not clear enough' });
   expect(outcomeShown({ kind: 'write-up' })).toMatchObject({ label: 'write-up', tone: 'oc-done', note: '' });
   expect(outcomeShown({ kind: 'pushed' })).toMatchObject({ label: 'pushed', tone: 'oc-done', note: '' });
   expect(outcomeShown({ kind: 'unknown' })).toMatchObject({ label: 'unknown', tone: 'oc-unknown', note: '' });
@@ -163,14 +163,14 @@ test('the run shown is the one in ?run, else the newest', () => {
 test('every outcome kind has one mark, and outcomeShown draws it', () => {
   expect(OUTCOME_MARKS).toEqual({ 'pull request': '✔', stopped: '⏸', 'write-up': '✔', pushed: '✔', 'usage limit': '⏳', unknown: '?' });
   for (const kind of ['write-up', 'pushed', 'usage limit', 'unknown'] as const) expect(outcomeShown({ kind }).mark).toBe(OUTCOME_MARKS[kind]);
-  expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review' }).mark).toBe(OUTCOME_MARKS.stopped);
+  expect(outcomeShown({ kind: 'stopped', label: 'x', stage: 'review', questions: [] }).mark).toBe(OUTCOME_MARKS.stopped);
 });
 
 test("a stop shows the first paragraph and the whole reason the run carries, not its own reading of the text", () => {
   const stop = '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough.\n\n**Questions**\n\n1. Which page?';
-  expect(outcomeText({ kind: 'stopped', label: 'not clear enough', stage: 'implement' }, stop, { detail: 'Given detail', more: 'Given more' }))
+  expect(outcomeText({ kind: 'stopped', label: 'not clear enough', stage: 'implement', questions: [] }, stop, { detail: 'Given detail', more: 'Given more' }))
     .toEqual({ detail: 'Given detail', more: 'Given more' });
-  expect(outcomeText({ kind: 'stopped', label: 'x', stage: null }, null, { detail: null, more: null })).toEqual({ detail: '', more: null });
+  expect(outcomeText({ kind: 'stopped', label: 'x', stage: null, questions: [] }, null, { detail: null, more: null })).toEqual({ detail: '', more: null });
 });
 
 test('a write-up, a push or a usage-limit wait shows the whole comment as details; a pull request shows none', () => {

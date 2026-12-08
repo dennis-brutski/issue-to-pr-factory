@@ -462,12 +462,17 @@ describe('what kind of stop it is, written by lib/comments.mjs and read back her
     const { text, coded } = gateQuestions([{ question: 'Which page?', options: ['home', 'about'], recommended: 0 }, 'Why?']);
     const stop = stopped('gate', reasons.notClear(85, 70, text, list(['A\n  more', 'B']), list(['M']),
       { clarity: 1, size: 3, checkable: 1 }, coded, list(['C: d'])), LABEL);
-    assert.deepEqual(blockersOf(stop), { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['clarity', 'checkable'], questions: 2 });
+    assert.deepEqual(blockersOf(stop), { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['clarity', 'checkable'], questions: ['Which page?', 'Why?'] });
+  });
+
+  test('blockersOf gives the texts of plain questions', () => {
+    const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?', 'Which width?']).text), LABEL);
+    assert.deepEqual(blockersOf(stop)?.questions, ['Which page?', 'Which width?']);
   });
 
   test('blockersOf: an older not-clear stop without scores or lists has empty blockers', () => {
     const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions([]).text), LABEL);
-    assert.deepEqual(blockersOf(stop), { contradictions: [], wrongClaims: [], low: [], questions: 0 });
+    assert.deepEqual(blockersOf(stop), { contradictions: [], wrongClaims: [], low: [], questions: [] });
   });
 
   test('blockersOf is null for another stop, even when its output quotes the sections', () => {

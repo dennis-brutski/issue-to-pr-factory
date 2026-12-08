@@ -528,7 +528,7 @@ test('the history route lists every run, newest first, with its stage and outcom
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.runs.map((x) => [x.issue, x.index, x.stage, x.outcome, x.sessionCount, x.stepCount]), [
     [7, 2, 'review', { kind: 'pushed' }, 1, 1],
-    [9, 1, 'explore', { kind: 'stopped', label: 'no changes', stage: 'explore' }, 1, 0],
+    [9, 1, 'explore', { kind: 'stopped', label: 'no changes', stage: 'explore', questions: [] }, 1, 0],
     [7, 1, 'implement', { kind: 'pull request', url: pr }, 2, 2],
   ]);
   assert.equal(r.body.runs[2].usage.turns, 7);
