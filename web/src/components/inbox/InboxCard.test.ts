@@ -373,3 +373,10 @@ test('a compact setup card explains its pill on hover', async () => {
   const card = await mountCard({ kind: 'setup', item: makeSetup({ number: 7 }) }, true);
   expect(card.find('.ic-h .pill').attributes('title')).toBe('Protected files changed: setup waits for you to read and approve them');
 });
+
+test('a stopped card folds the explore write-up away, a compact one leaves it out', async () => {
+  const card = await mountCard(stopped({ writeup: '## Use knip' }));
+  expect(card.find('[data-writeup] summary').text()).toBe('Write-up');
+  expect(card.find('[data-writeup] .log').text()).toContain('Use knip');
+  expect((await mountCard(stopped({ writeup: '## Use knip' }), true)).find('[data-writeup]').exists()).toBe(false);
+});

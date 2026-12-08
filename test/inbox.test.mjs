@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from './fixtures/config.mjs';
 import { inbox } from '../lib/inbox.mjs';
-import { stopped, didNotStart, reasons, approveSetup, rework, gateQuestions } from '../lib/comments.mjs';
+import { stopped, didNotStart, reasons, approveSetup, rework, gateQuestions, explore } from '../lib/comments.mjs';
 import { list, fence } from '../lib/text.mjs';
 
 const OWNER = config.owner;
@@ -239,4 +239,14 @@ test('queued: each item names its slot, the issue a factory pull request belongs
     url: 'https://github.com/me/web/pull/9', labelEvents: [{ label: config.triggers.review, actor: OWNER, at: at(1) }] });
   const queued = inbox({ candidates: [pr, labelled(5)], openIssues: [], cfg }).queued;
   assert.deepEqual(queued.map((q) => [q.number, q.slot]), [[5, 5], [9, 4]]);
+});
+
+test('a needs-decision stop carries the explore write-up, any other stop none', () => {
+  const at = '2026-12-08T00:00:00Z';
+  const of = (reason) => one([{ number: 1, kind: 'issue', title: 't', body: '', labels: [NEEDS], headRef: null, comments: [
+    { author: cfg.owner, body: explore('Use knip.', false, false), at },
+    { author: cfg.owner, body: stopped('explore', reason, NEEDS), at },
+  ] }]);
+  assert.match(of(reasons.needsDecision('agent:explore', 'agent:implement')).writeup, /^Use knip\./);
+  assert.equal(of(reasons.noChanges()).writeup, null);
 });

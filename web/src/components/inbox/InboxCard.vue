@@ -222,6 +222,13 @@ function approveCommit() {
         <MoreDetails v-if="shown.more && !compact">
           <MarkdownText :text="shown.more" />
         </MoreDetails>
+        <MoreDetails
+          v-if="entry.item.writeup && !compact"
+          label="Write-up"
+          data-writeup
+        >
+          <MarkdownText :text="entry.item.writeup" />
+        </MoreDetails>
       </template>
       <template v-else-if="entry.kind === 'ready' || entry.kind === 'backlog'">
         <MarkdownText
