@@ -34,6 +34,8 @@ const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', wid
 // Until the inbox is read, nobody knows what is queued: the count shows a dash and no "empty" line.
 const known = computed(() => inbox.inbox !== null);
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
+// A stopped run whose issue is queued again was answered: it no longer waits for the owner.
+const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== undefined;
 </script>
 
 <template>
@@ -154,12 +156,22 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
           :to="`/history/${r.issue}`"
           :title="`Open the history of #${r.issue}`"
         >
-          <StatusDot :tone="tones[r.status]" />
+          <StatusDot :tone="answered(r) ? 'idle' : tones[r.status]" />
           <div class="rr-b">
             <div class="rr-t">
               <IssueTag :issue="r.issue" /><span class="rr-title dim">{{ r.title }}</span>
             </div>
-            <div class="rr-meta">
+            <div
+              v-if="answered(r)"
+              class="rr-meta"
+              title="Answered: runs again when a slot is free"
+            >
+              <span class="mono dim">{{ r.stage }}</span> · answered · queued
+            </div>
+            <div
+              v-else
+              class="rr-meta"
+            >
               <span class="mono dim">{{ r.stage }}</span><template v-if="r.end">
                 · {{ r.end }}
               </template>

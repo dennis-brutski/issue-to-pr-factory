@@ -15,6 +15,8 @@ import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
 import { dateTime, duration, kindTitle, money } from '../model/format';
 import { autoMergeShown, lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
+import { queuedWait } from '../model/inbox';
+import { useInboxStore } from '../stores/inbox';
 import type { HistoryIssue } from '../types';
 
 const route = useRoute();
@@ -29,6 +31,15 @@ const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
 const said = computed(() => (run.value ? outcomeText(run.value.outcome, run.value.text ?? null,
   { detail: run.value.detail ?? null, more: run.value.more ?? null }) : { detail: '', more: null }));
+const inbox = useInboxStore();
+// The issue was answered and is queued again: its newest run, if stopped, no longer waits for the owner.
+const queued = computed(() => {
+  const runs = told.value?.runs ?? [];
+  if (!run.value || run.value !== runs.at(-1) || run.value.outcome.kind !== 'stopped') return null;
+  const q = inbox.queuedAs(issue.value);
+  return q ? `Answered: queued, ${q.waitsFor.length ? queuedWait(q) : 'runs when a slot is free'}` : null;
+});
+const head = computed(() => (queued.value ? { mark: '↻', label: 'queued', tone: 'oc-unknown' } : outcome.value));
 const autoMerge = computed(() => (run.value ? autoMergeShown(run.value) : null));
 // When and by whom the issue's pull request was merged; null while it is not merged.
 const merged = computed(() => {
@@ -90,7 +101,11 @@ const FITS = 12;
       <BaseChip title="The stage this run did">
         {{ run.stage }}
       </BaseChip>
-      <span :class="['oc', outcome.tone]">{{ outcome.mark }} {{ outcome.label }}</span>
+      <span
+        v-if="head"
+        :class="['oc', head.tone]"
+        :title="queued ?? undefined"
+      >{{ head.mark }} {{ head.label }}</span>
       <span class="grow" />
       <RefreshStatus
         :at="read.at.value"
@@ -346,6 +361,13 @@ const FITS = 12;
               />
             </li>
           </ol>
+          <div
+            v-if="queued"
+            class="dim small"
+            data-queued
+          >
+            {{ queued }}
+          </div>
           <MoreDetails v-if="said.more">
             <MarkdownText :text="said.more" />
           </MoreDetails>

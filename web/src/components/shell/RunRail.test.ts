@@ -224,3 +224,26 @@ test('while the inbox is not read, Queued shows a dash, not empty', async () => 
   expect(queued.find('.rail-h').text()).toBe('Queued—');
   expect(queued.text()).not.toContain('empty');
 });
+
+test('a stopped run whose issue is queued again says answered · queued, not its reason', async () => {
+  const rail = await mountRail([
+    run(609, { status: 'parked', endedAt: NOW - 1000, end: 'This issue is not clear' }),
+    run(7, { status: 'parked', endedAt: NOW - 2000, end: 'needs a human' }),
+  ]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(612, { slot: 609 })] });
+  await rail.vm.$nextTick();
+  expect(issues(rail, 'stopped')).toEqual(['#609', '#7']);
+  const [answered, stopped] = rail.findAll('[data-section=stopped] .rrow');
+  expect(answered.find('.rr-meta').text()).toBe('implement · answered · queued');
+  expect(answered.find('.rr-meta').text()).not.toContain('not clear');
+  expect(answered.find('.rr-meta').attributes('title')).toBe('Answered: runs again when a slot is free');
+  expect(answered.find('.dot').classes()).not.toContain('wait');
+  expect(stopped.find('.rr-meta').text()).toBe('implement · needs a human');
+  expect(stopped.find('.dot').classes()).toContain('wait');
+});
+
+test('until the inbox is read, a stopped run shows its reason', async () => {
+  const rail = await mountRail([run(609, { status: 'parked', endedAt: NOW, end: 'This issue is not clear' })]);
+  expect(rail.find('[data-section=stopped] .rr-meta').text()).toBe('implement · This issue is not clear');
+  expect(rail.find('[data-section=stopped] .dot').classes()).toContain('wait');
+});

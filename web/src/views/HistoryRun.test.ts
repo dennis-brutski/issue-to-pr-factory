@@ -1,9 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
+import { makeInbox, makeQueued } from '../components/inbox/fixtures';
 import { createAppRouter } from '../router';
-import type { HistoryIssue } from '../types';
+import { useInboxStore } from '../stores/inbox';
+import type { HistoryIssue, Queued } from '../types';
 import HistoryRun from './HistoryRun.vue';
 
 type IssueRun = HistoryIssue['runs'][number];
@@ -317,4 +319,46 @@ test("a factory step's name and an agent session's name have their hover, as do 
   expect(names[1].attributes('title')).toBe('Read the issue and the code, and judged whether it can be built as written. Changes no file.');
   const blocks = page.findAll('.lanes .blk').map((b) => b.attributes('title'));
   expect(blocks).toContain("setup\nRuns the target's setup commands in the worktree, before the agent starts.");
+});
+
+async function mountQueued(path: string, queued: Queued[]) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useInboxStore().inbox = makeInbox({ queued });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  const page = mount(HistoryRun, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  return page;
+}
+
+const stoppedFirst: IssueRun = { ...first, outcome: { kind: 'stopped', label: 'not clear enough', stage: 'gate', questions: [] } };
+
+test('the newest stopped run of a queued issue says queued, and the outcome card that it was answered', async () => {
+  answer(200, { ...issue, runs: [stoppedFirst, second] });
+  const page = await mountQueued('/history/409', [makeQueued(409)]);
+  expect(page.find('.head .oc').text()).toBe('↻ queued');
+  expect(page.find('.head .oc').classes()).toContain('oc-unknown');
+  expect(page.find('[data-outcome] .oc').text()).toBe('⏸ review · stopped');
+  expect(page.find('[data-queued]').text()).toBe('Answered: queued, runs when a slot is free');
+});
+
+test('the Answered line says what a queued issue waits for', async () => {
+  answer(200, issue);
+  const page = await mountQueued('/history/409', [makeQueued(412, { slot: 409, waitsFor: ['#420'] })]);
+  expect(page.find('[data-queued]').text()).toBe('Answered: queued, waits for #420');
+});
+
+test('an older stopped run of a queued issue still says stopped', async () => {
+  answer(200, { ...issue, runs: [stoppedFirst, second] });
+  const page = await mountQueued('/history/409?run=1', [makeQueued(409)]);
+  expect(page.find('.head .oc').text()).toBe('⏸ stopped');
+  expect(page.find('[data-queued]').exists()).toBe(false);
+});
+
+test('a stopped run of an issue not queued says stopped', async () => {
+  answer(200, issue);
+  const page = await mountQueued('/history/409', [makeQueued(5)]);
+  expect(page.find('.head .oc').text()).toBe('⏸ stopped');
+  expect(page.find('[data-queued]').exists()).toBe(false);
 });
