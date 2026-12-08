@@ -1046,9 +1046,9 @@ test('the access route gives the local link only without the home network', asyn
 /**
  * Every cockpit read over one fake gh that counts each of its reads: the inbox, the history list, #7's history and the
  * stats. #7 waits after a stop, #8 waits for a setup approval, #9 is a ready issue. The clock stays still, so every kept
- * read is within its time.
+ * read is within its time. `write` is every gh write (comment, add and remove a label), one that does nothing when left out.
  */
-async function writesSetup() {
+async function writesSetup(write = async () => {}) {
   const runDir = tempDir('cockpit-writes-');
   const cfg = { ...config, repo: 'me/web', runDir, protectedFiles: ['package.json'] };
   const logs7 = join(runDir, 'logs', 'issue-7');
@@ -1070,7 +1070,7 @@ async function writesSetup() {
     listAllIssueComments: count('all comments', []), listIssueTitles: count('titles', [{ number: 7, title: 'Item 7' }]),
     listIssueComments: count('issue comments', []), listIssueLabelEvents: count('issue events', []), issueTitle: count('title', 'Item 7'),
     listAllPullRequests: count('pull requests', []), listLabelEvents: count('label events', []),
-    comment: async () => {}, addLabel: async () => {}, removeLabel: async () => {},
+    comment: write, addLabel: write, removeLabel: write,
   };
   const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => 1_000_000 }));
   const call = (route, params = {}, body = {}) => /** @type {any} */ (routes[route]({ params, body, query: new URLSearchParams() }));
@@ -1099,6 +1099,43 @@ for (const [what, route, params, body] of /** @type {[string, string, any, any][
     const again = Object.keys(before).filter((k) => reads[k] > written[k]).sort();
     assert.deepEqual(again, ['all comments', 'candidates', 'issue comments', 'issue events', 'label events', 'open', 'pull requests', 'title', 'titles']);
   });
+}
+
+for (const [what, route, params, body] of /** @type {[string, string, any, any][]} */ ([
+  ['a retry', 'POST /api/items/:n/retry', { n: 7 }, {}],
+  ['an approve', 'POST /api/issues/:n/approve', { n: 9 }, { stage: 'implement' }],
+  ['a backlog change', 'POST /api/issues/:n/backlog', { n: 9 }, { backlog: true }],
+  ['a setup approval', 'POST /api/items/:n/approve-setup', { n: 8 }, { sha: SHA }],
+])) {
+  for (const fails of [false, true]) {
+    test(`reads made while ${what} is on GitHub are not kept once it ${fails ? 'failed' : 'is done'}`, async () => {
+      /** @type {() => void} */
+      let started = () => {};
+      const writing = new Promise((resolve) => { started = () => resolve(undefined); });
+      /** @type {() => void} */
+      let finish = () => {};
+      const held = new Promise((resolve) => { finish = () => resolve(undefined); });
+      let first = true;
+      const { call, readAll, reads } = await writesSetup(async () => {
+        if (!first) return;
+        first = false;
+        started();
+        await held;
+        if (fails) throw new Error('HTTP 502');
+      });
+      await readAll();
+      const pending = call(route, params, body);
+      await writing;
+      await readAll();
+      finish();
+      const w = await pending;
+      assert.equal(w.status, fails ? 502 : 200, JSON.stringify(w.body));
+      const written = { ...reads };
+      await readAll();
+      const again = Object.keys(written).filter((k) => reads[k] > written[k]).sort();
+      assert.deepEqual(again, ['all comments', 'candidates', 'issue comments', 'issue events', 'label events', 'open', 'pull requests', 'title', 'titles']);
+    });
+  }
 }
 
 test('a refused write keeps the kept reads', async () => {
