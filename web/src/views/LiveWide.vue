@@ -1,8 +1,8 @@
 <!-- prototype: liveWideH, liveConnectingH (Running and Waits for you; at 3200 px the last 30 days under Running, the inbox beside).
      The queue shows in the rail beside the page, as in the prototype, so it is not repeated here. -->
 <script setup lang="ts">
-import { computed, onUnmounted, shallowRef, watch } from 'vue';
-import { stats as readStats } from '../api';
+import { computed } from 'vue';
+import { pathOf, stats as readStats } from '../api';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import InboxEmpty from '../components/inbox/InboxEmpty.vue';
 import InboxError from '../components/inbox/InboxError.vue';
@@ -13,6 +13,7 @@ import RunCard from '../components/live/RunCard.vue';
 import CostChart from '../components/stats/CostChart.vue';
 import PrChart from '../components/stats/PrChart.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
+import { useCached } from '../composables/useCached';
 import { useMedia } from '../composables/useMedia';
 import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
@@ -28,29 +29,11 @@ if (!settings.settings) void settings.load();
 
 // Only a 4K screen has room for the last 30 days. They are read once it is that wide, then again every 5 minutes (the
 // server caches them that long), as the screen stays open for days. Until a read works they are left out; a later
-// failed read keeps the last ones.
+// failed read keeps the last ones. They are kept with the Stats page's 30 days, so each shows the other's at once.
 const REREAD_MS = 5 * 60_000;
 const big = useMedia('(min-width: 3200px)');
-const stats = shallowRef<Stats | null>(null);
-let timer: ReturnType<typeof setInterval> | undefined;
-
-async function read() {
-  const r = await readStats(30);
-  if (r.ok && big.value) stats.value = r.answer;
-}
-
-function stop() {
-  clearInterval(timer);
-  timer = undefined;
-}
-
-watch(big, (isBig) => {
-  stop();
-  if (!isBig) return;
-  void read();
-  timer = setInterval(() => void read(), REREAD_MS);
-}, { immediate: true });
-onUnmounted(stop);
+const key = () => (big.value ? pathOf('GET /api/stats', { days: 30 }) : null);
+const stats = useCached<Stats>(key, (fresh) => readStats(30, fresh), { every: REREAD_MS }).data;
 </script>
 
 <template>

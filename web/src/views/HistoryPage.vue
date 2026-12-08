@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
 import { useRouter } from 'vue-router';
-import { history } from '../api';
+import { history, pathOf } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
@@ -17,7 +17,7 @@ import type { CockpitApi, HistoryItem } from '../types';
 
 const router = useRouter();
 const now = useNow();
-const told = useCached<CockpitApi['GET /api/history']['answer']>('/api/history', history);
+const told = useCached<CockpitApi['GET /api/history']['answer']>(pathOf('GET /api/history', {}), history);
 const runs = computed(() => told.data.value?.runs ?? null);
 const error = computed(() => (runs.value ? null : told.error.value));
 const filter = reactive<HistoryFilter>({ q: '', stage: 'all', outcome: 'all' });

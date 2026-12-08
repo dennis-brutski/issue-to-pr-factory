@@ -8,6 +8,7 @@ import RunCard from '../components/live/RunCard.vue';
 import { makeStats } from '../components/stats/fixtures';
 import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
+import { useReadsStore } from '../stores/reads';
 import type { Run } from '../types';
 import LiveWide from './LiveWide.vue';
 import { createMemoryHistory } from 'vue-router';
@@ -189,6 +190,18 @@ test('at 3200 pixels and up, the stats are read again every 5 minutes until Live
   wide.unmount();
   vi.advanceTimersByTime(15 * 60_000);
   expect(asked).toHaveLength(2);
+});
+
+test('the 30 days are kept where the Stats page reads them, and read again every 5 minutes without fresh', async () => {
+  widthWithStats(3840);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const wide = mountBig();
+  await flushPromises();
+  expect(useReadsStore().entries['/api/stats?days=30'].data).toEqual(makeStats({ days: 30 }));
+  vi.advanceTimersByTime(5 * 60_000);
+  await flushPromises();
+  expect(asked).toEqual(['/api/stats?days=30', '/api/stats?days=30']);
+  wide.unmount();
 });
 
 test('a failed stats read is tried again on the next tick', async () => {

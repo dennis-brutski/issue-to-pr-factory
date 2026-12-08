@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { historyRun } from '../api';
+import { historyRun, pathOf } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
@@ -20,7 +20,7 @@ import type { HistoryIssue } from '../types';
 const route = useRoute();
 const now = useNow();
 const issue = computed(() => Number(route.params.issue));
-const read = useCached<HistoryIssue>(() => `/api/history/${issue.value}`, (fresh) => historyRun(issue.value, fresh));
+const read = useCached<HistoryIssue>(() => pathOf('GET /api/history/:issue', { issue: issue.value }), (fresh) => historyRun(issue.value, fresh));
 const told = read.data;
 const notFound = computed(() => !told.value && read.status.value === 404);
 const error = computed(() => (told.value ? null : read.error.value));

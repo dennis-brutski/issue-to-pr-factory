@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, watch as follow } from 'vue';
+import { pathOf } from '../api';
 import { useCockpitStore } from './cockpit';
 
 /** What a read answered: its answer, or the status and the error (status 0 when the factory could not be reached). */
@@ -129,7 +130,7 @@ export const useReadsStore = defineStore('reads', () => {
   const live = useCockpitStore();
   follow(() => live.running.map((r) => r.issue), (now, before) => {
     const ended = before.filter((issue) => !now.includes(issue));
-    if (ended.length) invalidate(['/api/history', ...ended.map((issue) => `/api/history/${issue}`)]);
+    if (ended.length) invalidate([pathOf('GET /api/history', {}), ...ended.map((issue) => pathOf('GET /api/history/:issue', { issue }))]);
   }, { flush: 'sync' }); // every state counts, even two in one tick
 
   return { entries, read, put, watch, unwatch, invalidate };
