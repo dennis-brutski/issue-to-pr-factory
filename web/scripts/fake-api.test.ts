@@ -57,7 +57,8 @@ test('the inbox works out each card from the stop comments and labels', async ()
   const [, unclear, failed] = body.stopped;
   expect([unclear.label, unclear.stage, unclear.confidence, unclear.needs]).toEqual(['not clear enough', 'gate', 85, 70]);
   expect(unclear.blockers).toEqual({
-    contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'], questions: 2,
+    contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'],
+    questions: ['Does the third player get their own column, or do rounds rotate the dealer across three?', 'What happens to games saved with two players?'],
   });
   expect([failed.label, failed.reworks]).toEqual(['a check failed', 2]);
   expect(body.setup.map((s: { number: number; sha: string; files: string[] }) => [s.number, s.sha, s.files]))
