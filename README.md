@@ -9,7 +9,7 @@ Two hard guarantees:
 - **It runs only while you have started it.** No service, no schedule, no webhook.
 - **It never pushes to the base branch.** It pushes `factory/issue-<n>` branches only. It never merges either, unless you turn on `autoMerge` (see [*How a run works*](docs/how-a-run-works.md)).
 
-While it runs, the factory serves the [cockpit page](#cockpit-page) on this machine only (`127.0.0.1:4711` by default), opened with a token link; `webPort: null` turns it off, and `webHost` opens it to the home network. The home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then.
+While it runs, the factory serves the [cockpit page](#cockpit-page) on this machine only (`127.0.0.1:4711` by default), opened with a token link; `webPort: null` turns it off, and `webHost` opens it to the home network.
 
 The factory has no dependencies: Node's standard library, `gh`, `git`, `bwrap` and `claude`. The factory itself needs nothing from `npm install`. Only the full cockpit page needs `npm --prefix web ci` once; without it the factory still runs and serves a bare page (see [Cockpit page](#cockpit-page)). `npm ci` adds the tools for working on the factory (lint, type check).
 
@@ -119,7 +119,7 @@ A web page to watch runs live and see what is queued, act on what waits in the i
    With one factory per target, the second one finds the port taken: it warns and takes a free port instead.
 3. Start the factory. After `factory started` it prints `cockpit: http://127.0.0.1:<port>/?t=<token>`. Open that link. The token is new at every start, so open the new link after a restart.
 
-**On a phone:** the home network does not work in this release; it will be fixed in the next one, so keep `webHost` at `null` until then. Once it works, also set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link and the certificate's fingerprint. The certificate is self-signed, so the browser warns once: compare the fingerprint then. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
+**On a phone:** set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link, the certificate's fingerprint and the firewall rule it needs. The certificate is self-signed, so the browser warns once: compare the fingerprint then. The browser on this computer warns about the certificate on the home link too; there, use the "this computer" link. Give each target with `webHost` its own `webPort`, in its file under `targets/` or in `local.mjs`. Otherwise a second factory takes a free port, and the home link changes on every start. Let that port in through the firewall, from the home network only, for example `sudo ufw allow from 192.168.178.0/24 to any port 4712 proto tcp`. Without that rule the phone only times out. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
 
 Only some settings can be changed on the page. For where they are saved, see step 1 of [Getting started](#getting-started).
 

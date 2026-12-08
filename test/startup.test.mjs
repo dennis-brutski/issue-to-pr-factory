@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { driftWarnings, pollText, setupNetworkWarning, staleBuildWarning } from '../lib/startup.mjs';
+import { driftWarnings, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from '../lib/startup.mjs';
 
 const cfg = { target: 'demo', baseBranch: 'main', testDirs: ['test/', 'spec/'], protectedFiles: ['package.json', 'Makefile'], protectedDirs: ['gradle/'] };
 
@@ -50,4 +50,20 @@ test('staleBuildWarning says nothing when the build is newer than its sources', 
 });
 test('staleBuildWarning says nothing when dist/index.html is missing: the page says to build it', () => {
   assert.equal(staleBuildWarning(null, 2000), null);
+});
+test('firewallLine names the address\'s /24 and the real port in a ufw command', () => {
+  const line = firewallLine('192.168.178.104', 4712);
+  assert.match(line, /192\.168\.178\.0\/24/);
+  assert.match(line, /port 4712/);
+  assert.equal(line, 'firewall: let the phone in with  sudo ufw allow from 192.168.178.0/24 to any port 4712 proto tcp');
+});
+test('portTakenWarning without webHost says only that the page runs on a free port', () => {
+  assert.equal(portTakenWarning({ target: 'demo', webPort: 4711, webHost: null }), 'cockpit port 4711 is in use: it runs on a free port instead');
+});
+test('portTakenWarning with webHost says the home network link changes and to give the target its own webPort', () => {
+  const w = portTakenWarning({ target: 'demo', webPort: 4711, webHost: 'lan' });
+  assert.match(w, /^cockpit port 4711 is in use: it runs on a free port instead/);
+  assert.match(w, /home network link changes on every start/);
+  assert.match(w, /own `webPort`/);
+  assert.match(w, /targets\/demo\.mjs or local\.mjs/);
 });

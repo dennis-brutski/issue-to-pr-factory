@@ -16,7 +16,7 @@ import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
 import { recover, tick, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine, loopState } from './lib/loop.mjs';
-import { driftWarnings, configuredPaths, pollText, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
+import { driftWarnings, configuredPaths, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
@@ -160,13 +160,14 @@ try {
       // One factory runs per target, so a second one finds the port taken: it takes a free port instead.
       web = await start(cfg.webPort).catch((e) => {
         if (e.code !== 'EADDRINUSE' || cfg.webPort === 0) throw e;
-        log(warning(`cockpit port ${cfg.webPort} is in use: it runs on a free port instead`));
+        log(warning(portTakenWarning(cfg)));
         return start(0);
       });
       out.print(`cockpit: ${web.link}`); // printed, never logged: the link holds the token, and the log feeds the page's state
       if (web.lanLink !== null) {
         out.print(`cockpit (home network): ${web.lanLink}`);
         out.print(`certificate fingerprint: ${home?.fingerprint}`);
+        out.print(firewallLine(new URL(web.lanLink).hostname, Number(new URL(web.url).port))); // both listen on the same port
       } else if (web.lanError !== null) log(warning(`cockpit not on the home network: ${web.lanError}`));
     } catch (e) { log(warning(e.message)); }
   }
