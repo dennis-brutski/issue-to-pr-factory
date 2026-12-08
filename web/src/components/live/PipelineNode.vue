@@ -60,7 +60,7 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
 .nd.st-failed .shape{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}
 .nd.st-running .shape{border-color:var(--run);color:var(--run);background:var(--run-bg);box-shadow:var(--glow);animation:glow var(--d-pulse) ease-in-out infinite}
 .nd.st-next .shape{border-style:dashed}
-.nd:not(:first-child)::before{content:"";position:absolute;top:calc(var(--sz)/2 - 1px);left:calc(-50% + var(--sz)/2 + 3px);width:calc(100% - var(--sz) - 6px);height:2px;background:var(--line-2)}
+.nd:not(:first-child)::before,.nd.lead::before{content:"";position:absolute;top:calc(var(--sz)/2 - 1px);left:calc(-50% + var(--sz)/2 + 3px);width:calc(100% - var(--sz) - 6px);height:2px;background:var(--line-2)}
 .nd.st-done::before,.nd.st-failed::before{background:color-mix(in srgb,var(--done) 50%,transparent)}
 .nd.st-running::before{background:repeating-linear-gradient(90deg,var(--run) 0 .4rem,transparent .4rem .7rem);background-size:.7rem 2px;animation:flow .9s linear infinite}
 .nd.st-next::before{background:repeating-linear-gradient(90deg,var(--line-2) 0 .3rem,transparent .3rem .6rem)}

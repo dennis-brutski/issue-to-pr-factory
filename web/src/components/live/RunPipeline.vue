@@ -85,13 +85,12 @@ function toggle(i: number) {
           <div
             v-else
             class="rnd-l"
-          >
-            <span class="lbl faint">continued</span>
-          </div>
+          />
           <div class="trk">
             <PipelineNode
               v-for="(s, si) in row"
               :key="si"
+              :class="ri > 0 && si === 0 && 'lead'"
               :step="s"
               :compact="compact"
             />
