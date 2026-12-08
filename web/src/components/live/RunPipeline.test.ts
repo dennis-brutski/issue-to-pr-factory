@@ -64,14 +64,17 @@ test('two rounds do not fold', () => {
   expect(p.find('.loop').text()).toBe('checks failed → back to the agent');
 });
 
-test('12 steps in one round go on a continued row', () => {
+test('12 steps in one round go on a second row with no heading, led in by a connector', () => {
   const steps = Array.from({ length: 12 }, (_, i) => step(`step${i}`, NOW - 100_000 + i * 1000));
   const p = mount(RunPipeline, { props: { run: run(steps, { stage: 'other' }) } });
   const rows = p.findAll('.trk');
   expect(rows).toHaveLength(2);
   expect(rows[0].findAll('.nd')).toHaveLength(8);
   expect(rows[1].findAll('.nd')).toHaveLength(4);
-  expect(p.findAll('.rnd-l .lbl').map((l) => l.text())).toEqual(['Round 1', 'continued']);
+  expect(p.findAll('.rnd-l .lbl').map((l) => l.text())).toEqual(['Round 1']);
+  expect(p.text()).not.toContain('continued');
+  expect(p.findAll('.rnd-l')).toHaveLength(2);
+  expect(p.findAll('.nd.lead').map((n) => n.find('.nd-name').text())).toEqual(['step8']);
 });
 
 test('compact, a row holds at most six steps', () => {
