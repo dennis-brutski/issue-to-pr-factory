@@ -149,9 +149,9 @@ onUnmounted(stop);
 .sec-h h2{margin:0;font-size:var(--t-lg);font-weight:600}
 .n{font-size:var(--t-sm)}
 .all{font-size:var(--t-sm)}
-/* A card keeps its share of the width however many run: a half, and a third on a 4K screen. */
+/* A card keeps its share of the width however many run: a half, and a third from 2400 px. */
 .runs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
-@media (min-width:3200px){.runs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:2400px){.runs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .cols{display:grid;gap:1.5rem;align-items:start}
 .cols>*{min-width:0}
 .badge{min-width:1.25rem;height:1.25rem;padding:0 .35rem;border-radius:999px;background:var(--wait);color:var(--on-wait);font-size:var(--t-xs);font-weight:700;display:inline-grid;place-items:center}
