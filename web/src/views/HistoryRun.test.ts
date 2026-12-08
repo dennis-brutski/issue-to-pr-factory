@@ -18,7 +18,7 @@ const step = (name: string, at: number, ms: number, ok = true) => ({ step: name,
 
 const first: IssueRun = {
   issue: 409, index: 1, startedAt: min(0), endedAt: min(30), nextAt: min(100), stage: 'implement', limited: false,
-  outcome: { kind: 'pull request', url: 'https://github.com/acme/web/pull/411' }, text: null,
+  outcome: { kind: 'pull request', url: 'https://github.com/acme/web/pull/411' }, text: null, detail: null, more: null,
   usage: { ...usage, costUsd: 0.4, denials: 1 },
   steps: [step('setup', min(0), 60_000), step('checks', min(28), 120_000)],
   sessions: [session('gate', 1, min(1), 60_000, 62), session('implement', 2, min(12), 16 * 60_000)],
@@ -26,7 +26,7 @@ const first: IssueRun = {
 };
 const second: IssueRun = {
   issue: 409, index: 2, startedAt: min(100), endedAt: min(110), nextAt: null, stage: 'review',
-  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, text: null, limited: false, usage: { ...usage, costUsd: 0.1 },
+  outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, text: null, detail: null, more: null, limited: false, usage: { ...usage, costUsd: 0.1 },
   steps: [], sessions: [session('rework', 1, min(100), 10 * 60_000)], waits: [],
 };
 const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411', mergedAt: null, mergedBy: null, autoMerged: false }, runs: [first, second] };
@@ -130,6 +130,15 @@ test('the outcome card links to the pull request, a stop shows its label', async
   const two = await mountRun('/history/409?run=2');
   expect(two.page.find('[data-outcome] .oc').text()).toBe('⏸ review · stopped');
   expect(two.page.find('[data-outcome]').text()).toContain('agent could not finish');
+});
+
+test("a stopped run's outcome card shows the detail and the whole reason from the answer", async () => {
+  const text = '🏭 **Factory stopped (review).**\n\nOne.\n\nTwo.';
+  answer(200, { ...issue, runs: [first, { ...second, text, detail: 'Given detail', more: 'Given more' }] });
+  const { page } = await mountRun('/history/409?run=2');
+  expect(page.find('[data-outcome]').text()).toContain('Given detail');
+  expect(page.find('[data-outcome] details').text()).toContain('Given more');
+  expect(page.find('[data-outcome]').text()).not.toContain('One.');
 });
 
 test('the outcome card says what became of auto-merge, from the run\'s auto-merge step', async () => {
@@ -238,7 +247,8 @@ test('the run links and the pull request link say where they go on hover', async
 const stopText = '🏭 **Factory stopped (review).**\n\nThe agent could not finish.\n\n**What happened**\n\nThe tests in `a.test.ts` kept failing.';
 
 test("a stop's outcome card shows the reason's first paragraph, and the whole reason under Details", async () => {
-  answer(200, { ...issue, runs: [first, { ...second, text: stopText }] });
+  const more = 'The agent could not finish.\n\n**What happened**\n\nThe tests in `a.test.ts` kept failing.';
+  answer(200, { ...issue, runs: [first, { ...second, text: stopText, detail: 'The agent could not finish.', more }] });
   const { page } = await mountRun('/history/409?run=2');
   const card = page.find('[data-outcome]');
   expect(card.find('.reason').text()).toBe('The agent could not finish.');

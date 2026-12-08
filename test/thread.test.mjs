@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedOnPull, mergedByAutoMerge, reasons, usageLimitWait, ELSEWHERE, gateQuestions, checksFixed, ciFailed, approveSetup } from '../lib/comments.mjs';
-import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf, isDraftStop, isBeforeSetupStop, blockersOf, filesOf } from '../lib/thread.mjs';
+import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf, isDraftStop, isBeforeSetupStop, blockersOf, filesOf, reasonOf } from '../lib/thread.mjs';
 import { outcomeOf } from '../lib/history.mjs';
 import { inbox } from '../lib/inbox.mjs';
 import { config } from '../config.mjs';
@@ -480,4 +480,18 @@ describe('what kind of stop it is, written by lib/comments.mjs and read back her
     const stop = stopped('gate', reasons.notClear(85, 70, '- q', '', '', { clarity: 2, size: 3, checkable: 1 }), LABEL);
     assert.deepEqual(scoresOf(stop), { confidence: 85, needs: 70 });
   });
+});
+
+test("a stop's reason: its first paragraph after the heading as the detail, the rest of it as more", () => {
+  const stop = '🏭 **Factory stopped (implement).**\n\n`npm test` failed when the factory ran the checks:\n\nexpected 1, got 2\n\nRemove the `agent:needs-human` label to try again.';
+  assert.deepEqual(reasonOf(stop), {
+    detail: '`npm test` failed when the factory ran the checks:',
+    more: '`npm test` failed when the factory ran the checks:\n\nexpected 1, got 2\n\nRemove the `agent:needs-human` label to try again.',
+  });
+});
+
+test('a one-paragraph reason has no more, a stop without a reason is its whole text, and a hand-set label says so', () => {
+  assert.deepEqual(reasonOf('🏭 **Factory stopped (merge).**\n\nThe merge is still unresolved.'), { detail: 'The merge is still unresolved.', more: null });
+  assert.deepEqual(reasonOf('🏭 **Factory stopped (merge).**\n'), { detail: '🏭 **Factory stopped (merge).**', more: null });
+  assert.deepEqual(reasonOf(null), { detail: 'The label was set by hand.', more: null });
 });

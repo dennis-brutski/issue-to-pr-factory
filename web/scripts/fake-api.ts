@@ -129,7 +129,8 @@ function inboxAt(now: number): Inbox {
   const url = (n: number) => `https://github.com/dennis-brutski/score-pad/issues/${n}`;
   const stopped = (n: number, title: string, over: Partial<Inbox['stopped'][number]>): Inbox['stopped'][number] => ({
     number: n, kind: 'issue', title, url: url(n), body: '', stop: null, answers: [], worktree: null, label: null, at: null,
-    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, blockers: null, writeup: null, ...over,
+    stage: 'implement', confidence: null, needs: null, reworks: 0, draft: false, blockers: null, writeup: null,
+    detail: 'The label was set by hand.', more: null, ...over,
   });
   return {
     stopped: [
@@ -143,16 +144,26 @@ function inboxAt(now: number): Inbox {
           + 'Questions:\n\n- Does the third player get their own column, or do rounds rotate the dealer across three?\n'
           + '- What happens to games saved with two players?\n\n'
           + 'Answer in a comment, then remove the label.',
+        detail: 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).',
+        more: 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).\n\n'
+          + 'Contradictions:\n\n- The title says three players, the body says "up to four".\n\n'
+          + 'Questions:\n\n- Does the third player get their own column, or do rounds rotate the dealer across three?\n'
+          + '- What happens to games saved with two players?\n\n'
+          + 'Answer in a comment, then remove the label.',
       }),
       stopped(398, 'Keep scores after reload', {
         label: 'a check failed', at: ago(3 * 3600), reworks: 2,
         stop: '🏭 **Factory stopped (implement).** `npm run e2e` failed when the factory ran the checks:\n\n✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present',
+        detail: '✖ scores survive a reload (412 ms)\n  expected "Ann 12" but got ""\n✖ clearing the game removes saved scores (380 ms)\n  localStorage key "score-pad" still present',
+        more: null,
       }),
     ],
     setup: [{
       ...stopped(407, 'Bump Playwright', {
         label: 'protected files (before setup)', at: ago(6 * 3600), stage: 'implement',
         stop: '🏭 **Factory stopped (implement).** The change touches protected files before setup: package.json, package-lock.json.',
+        detail: '🏭 **Factory stopped (implement).** The change touches protected files before setup: package.json, package-lock.json.',
+        more: null,
       }),
       sha: SETUP_SHA, files: ['package.json', 'package-lock.json'],
     }],
@@ -196,7 +207,8 @@ function historyAt(now: number): HistoryIssue[] {
     usage: { ...usage, durationMs: ms, turns: 6, tokensIn: 40_000, cachedIn: 30_000, tokensOut: 2_000, costUsd: 0.6 },
   }) as IssueRun['sessions'][number];
   const step = (name: string, at: number, ms: number) => ({ step: name, start: iso(at), ms, ok: true });
-  const run = (r: Omit<IssueRun, 'nextAt' | 'limited' | 'waits' | 'text'> & Partial<IssueRun>): IssueRun => ({ nextAt: null, limited: false, waits: [], text: null, ...r });
+  const run = (r: Omit<IssueRun, 'nextAt' | 'limited' | 'waits' | 'text' | 'detail' | 'more'> & Partial<IssueRun>): IssueRun =>
+    ({ nextAt: null, limited: false, waits: [], text: null, detail: null, more: null, ...r });
   const pr = (n: number) => `https://github.com/dennis-brutski/score-pad/pull/${n}`;
   return [
     {
@@ -206,6 +218,8 @@ function historyAt(now: number): HistoryIssue[] {
           issue: 207, index: 1, startedAt: ago(9000), endedAt: ago(8400), nextAt: ago(5400), stage: 'implement',
           outcome: { kind: 'stopped', label: 'not clear enough', stage: 'implement' }, usage: { ...usage, costUsd: 0.6 },
           text: '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
+          detail: 'The issue is not clear enough to build.',
+          more: 'The issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
           steps: [step('setup', ago(9000), 30_000)], waits: [{ from: ago(8400), to: ago(5400) }],
           sessions: [session('gate', 1, ago(8970), 500_000, {
             confidence: 55, difficulty: 'simple', files: ['src/players.ts'], missing: ['the sort order'], contradictions: [],

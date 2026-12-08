@@ -27,7 +27,8 @@ const error = computed(() => (told.value ? null : read.error.value));
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
-const said = computed(() => (run.value ? outcomeText(run.value.outcome, run.value.text ?? null) : { detail: '', more: null }));
+const said = computed(() => (run.value ? outcomeText(run.value.outcome, run.value.text ?? null,
+  { detail: run.value.detail ?? null, more: run.value.more ?? null }) : { detail: '', more: null }));
 const autoMerge = computed(() => (run.value ? autoMergeShown(run.value) : null));
 // When and by whom the issue's pull request was merged; null while it is not merged.
 const merged = computed(() => {

@@ -48,19 +48,6 @@ export function shown(items: Item[], filter: Filter, backlog: Item[] = []): Item
 }
 
 /**
- * What a card says about a stop: the reason's first paragraph, and the whole reason when it says more.
- * @param stop the stop comment; null for a label set by hand
- * @returns the detail line, and the full text or null
- */
-export function detailOf(stop: string | null): { detail: string; more: string | null } {
-  if (stop === null) return { detail: 'The label was set by hand.', more: null };
-  // The first paragraph is the heading, "🏭 **Factory stopped (implement).**".
-  const parts = stop.trim().split(/\n\s*\n/).slice(1);
-  if (!parts.length) return { detail: stop.trim(), more: null };
-  return { detail: parts[0], more: parts.length > 1 ? parts.join('\n\n') : null };
-}
-
-/**
  * What a queued issue waits for, in words.
  * @param queued the queued issue
  * @returns `waits for #420, #421`, or `waits for a free slot` when it waits for no other issue

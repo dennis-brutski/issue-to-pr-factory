@@ -9,7 +9,7 @@ export function makeStopped(over: Partial<Stopped> = {}): Stopped {
     number: 1, kind: 'issue', title: 'An issue', url: 'https://github.com/acme/score-pad/issues/1', body: '',
     stop: '🏭 **Factory stopped (implement).** `npm test` failed when the factory ran the checks:\n\nexpected 1, got 2',
     answers: [], worktree: null, label: 'a check failed', at: '2026-12-03T10:00:00Z', stage: 'implement', confidence: null,
-    needs: null, reworks: 0, draft: false, blockers: null, writeup: null, ...over,
+    needs: null, reworks: 0, draft: false, blockers: null, writeup: null, detail: 'expected 1, got 2', more: null, ...over,
   };
 }
 

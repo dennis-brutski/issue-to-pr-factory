@@ -37,6 +37,20 @@ test('a check failed: its label, its stage, no confidence, no draft', () => {
   assert.equal(s.worktree, null);
 });
 
+test("a stopped entry carries its reason's first paragraph and the whole reason", () => {
+  const stop = stopped('implement', reasons.checkFailed('npm test', 'boom'), NEEDS);
+  const s = one([item(7, [says(stop, 3)])]);
+  const reason = stop.split('\n\n').slice(1);
+  assert.equal(s.detail, reason[0]);
+  assert.equal(s.more, reason.join('\n\n'));
+});
+
+test('a hand-set label says so as its detail, with no more', () => {
+  const s = one([item(7)]);
+  assert.equal(s.detail, 'The label was set by hand.');
+  assert.equal(s.more, null);
+});
+
 test('not clear enough: its confidence and what it needs', () => {
   const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?']).text), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
