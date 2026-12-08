@@ -28,7 +28,8 @@ const run = useShownRun();
 const route = useRoute();
 /** On /run/<n>, the issue asked for. */
 const asked = computed(() => (route.name === 'run' ? Number(route.params.issue) : null));
-const since = (ms: number) => clock((now.value - ms) / 1000);
+// An ended run's clocks stop at its end.
+const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 const live = computed(() => store.connection === 'live');
 
 // The idle limit under "Since last step" comes from the settings.
@@ -83,6 +84,7 @@ if (!settings.settings) void settings.load();
         </div>
       </div>
       <StopButton
+        v-if="run.status === 'running'"
         :key="run.issue"
         :issue="run.issue"
       />

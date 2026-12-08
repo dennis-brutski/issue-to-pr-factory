@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CockpitState, Run } from '../types';
-import { useCockpitStore } from './cockpit';
+import { endTime, useCockpitStore } from './cockpit';
 
 function run(issue: number, status: Run['status']): Run {
   return {
@@ -78,6 +78,22 @@ test('runningOldestFirst lists the running runs by start, oldest first', () => {
   const at = (r: Run, startedAt: number): Run => ({ ...r, startedAt });
   store.receive(state([at(run(1, 'running'), 300), at(run(2, 'done'), 50), at(run(3, 'running'), 100), at(run(4, 'running'), 200)]));
   expect(store.runningOldestFirst.map((r) => r.issue)).toEqual([3, 4, 1]);
+});
+
+test('endedNewestFirst lists the ended runs by end, newest first, a run with no end by its start', () => {
+  const store = useCockpitStore();
+  expect(store.endedNewestFirst).toEqual([]);
+  const ended = (r: Run, endedAt: number | null, startedAt = 0) => ({ ...r, endedAt, startedAt });
+  store.receive(state([
+    ended(run(1, 'done'), 100), ended(run(2, 'running'), null, 900), ended(run(3, 'failed'), 300),
+    ended(run(4, 'parked'), null, 200), ended(run(5, 'done'), 50),
+  ]));
+  expect(store.endedNewestFirst.map((r) => r.issue)).toEqual([3, 4, 1, 5]);
+});
+
+test('endTime is when a run ended, or its start when it has no end', () => {
+  expect(endTime({ ...run(1, 'done'), startedAt: 100, endedAt: 400 })).toBe(400);
+  expect(endTime({ ...run(2, 'parked'), startedAt: 100, endedAt: null })).toBe(100);
 });
 
 test('halted is true while the factory stops and once it has stopped', () => {

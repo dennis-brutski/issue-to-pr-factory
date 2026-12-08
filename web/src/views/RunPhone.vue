@@ -12,6 +12,7 @@ import NotRunning from '../components/live/NotRunning.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
+import { useShownRun } from '../composables/useShownRun';
 import { cachedPercent, clock, duration, money, tokens } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
 import { useCockpitStore } from '../stores/cockpit';
@@ -19,14 +20,11 @@ import { useCockpitStore } from '../stores/cockpit';
 const store = useCockpitStore();
 const route = useRoute();
 const now = useNow();
-const since = (ms: number) => clock((now.value - ms) / 1000);
+const run = useShownRun();
+// An ended run's clocks stop at its end.
+const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 
 const issue = computed(() => Number(route.params.issue));
-// An ended run still in the state keeps its details here.
-const run = computed(() => {
-  const runs = store.state?.runs.filter((r) => r.issue === issue.value) ?? [];
-  return runs.find((r) => r.status === 'running') ?? runs.at(-1);
-});
 const running = computed(() => run.value?.status === 'running');
 const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));

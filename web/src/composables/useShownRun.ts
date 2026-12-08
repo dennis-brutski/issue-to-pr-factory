@@ -5,17 +5,18 @@ import type { Run } from '../types';
 
 /**
  * The run Live shows: the one picked with `?run=<n>` or the oldest running one, as the rail lists them first;
- * on `/run/<n>` only that run, while it runs.
+ * on `/run/<n>` only that run, running or ended, while the state holds it.
  * Call it in a component's setup.
- * @returns the shown run, undefined when nothing runs or `/run/<n>` is not running
+ * @returns the shown run, undefined when nothing runs or the state does not hold run n
  */
 export function useShownRun(): ComputedRef<Run | undefined> {
   const store = useCockpitStore();
   const route = useRoute();
   return computed(() => {
-    const running = store.runningOldestFirst;
     // On /run/<n> the page shows that run or nothing, never another run under its URL.
-    if (route.name === 'run') return running.find((r) => r.issue === Number(route.params.issue));
+    // An ended run keeps its details there, so the owner sees how it ended.
+    if (route.name === 'run') return store.state?.runs.find((r) => r.issue === Number(route.params.issue));
+    const running = store.runningOldestFirst;
     const picked = Number(route.query.run);
     return running.find((r) => r.issue === picked) ?? running[0];
   });

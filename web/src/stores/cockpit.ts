@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia';
 import type { CockpitState, Run } from '../types';
 
+/** When a run ended, for sorting and for its "ago" time: a run with no end counts from its start. */
+export const endTime = (r: Run): number => r.endedAt ?? r.startedAt;
+
 export type Connection = 'connecting' | 'live' | 'offline' | 'ended' | 'loggedOut';
 
 /** The factory's live state, how the page is connected to it, and when it froze (`null` while live). */
@@ -17,6 +20,10 @@ export const useCockpitStore = defineStore('cockpit', {
       return [...this.running].sort((a, b) => a.startedAt - b.startedAt);
     },
     ended: (s): Run[] => s.state?.runs.filter((r) => r.status !== 'running') ?? [],
+    /** The ended runs by when they ended (a run with no end by its start), newest first, as the rail lists them. */
+    endedNewestFirst(): Run[] {
+      return [...this.ended].sort((a, b) => endTime(b) - endTime(a));
+    },
     /** The factory is stopping or has stopped. */
     halted: (s): boolean => s.state?.phase === 'stopping' || s.state?.phase === 'stopped',
   },
