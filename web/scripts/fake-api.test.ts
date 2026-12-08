@@ -50,6 +50,27 @@ test('the stats take any days from 1 to 365, and refuse others', async () => {
   expect((await call('GET', '/api/stats?days=0')).status).toBe(400);
 });
 
+test('the 30 days of stats show every pull request series, cost and machine time on most days, and some rework', async () => {
+  const { body } = await call('GET', '/api/stats?days=30');
+  type Day = { merged: number; open: number; draft: number; closedUnmerged: number };
+  const days: Day[] = body.pullRequestsByDay;
+  for (const series of ['merged', 'open', 'draft', 'closedUnmerged'] as const) {
+    expect(days.some((d) => d[series] > 0), series).toBe(true);
+  }
+  expect(body.costByDay.filter((d: { costUsd: number }) => d.costUsd > 0).length).toBeGreaterThanOrEqual(20);
+  const weeks: { machineMs: number }[] = body.timeByWeek;
+  expect(weeks.filter((w) => w.machineMs > 0).length).toBeGreaterThanOrEqual(weeks.length - 1);
+  expect(body.rework.issues).toBeGreaterThanOrEqual(20);
+  expect(body.rework.reworked).toBeGreaterThan(1);
+});
+
+test('a route that throws answers 500 with the factory\'s error, as lib/web.mjs does, and the fake goes on', async () => {
+  await api.close();
+  api = await startFakeApi({ dist, history: 'throw' });
+  expect(await call('GET', '/api/history')).toEqual({ status: 500, body: { error: 'the cockpit hit an error; see the terminal' } });
+  expect((await call('GET', '/api/history/198')).status).toBe(200);
+});
+
 test('the inbox works out each card from the stop comments and labels', async () => {
   const { status, body } = await call('GET', '/api/inbox');
   expect(status).toBe(200);
@@ -82,13 +103,18 @@ test('the setup diff of #407 is its fixed diff, and approving its commit takes i
   expect((await call('GET', '/api/inbox')).body.setup).toEqual([]);
 });
 
-test('History lists three runs newest first, from the log folders and the comments', async () => {
+test('History lists #207\'s and #198\'s runs newest first, then one run for each past issue of Stats', async () => {
   const { status, body } = await call('GET', '/api/history');
   expect(status).toBe(200);
-  expect(body.runs.map((r: { issue: number; index: number; stage: string; title: string }) => [r.issue, r.index, r.stage, r.title])).toEqual([
+  type Listed = { issue: number; index: number; stage: string; title: string; outcome: { kind: string } };
+  const runs: Listed[] = body.runs;
+  expect(runs.slice(0, 3).map((r) => [r.issue, r.index, r.stage, r.title])).toEqual([
     [207, 2, 'review', 'Sort players by score'], [207, 1, 'implement', 'Sort players by score'], [198, 1, 'implement', 'Undo the last round'],
   ]);
-  expect(body.runs.map((r: { outcome: { kind: string } }) => r.outcome.kind)).toEqual(['pull request', 'stopped', 'pull request']);
+  expect(runs.slice(0, 3).map((r) => r.outcome.kind)).toEqual(['pull request', 'stopped', 'pull request']);
+  const past = runs.slice(3);
+  expect(past.length).toBe(77);
+  expect(past.every((r) => r.issue > 100 && r.issue <= 190 && r.index === 1 && r.stage === 'implement')).toBe(true);
 });
 
 test('one run\'s history has its sessions, its waits and its pull request; #198\'s was auto-merged', async () => {

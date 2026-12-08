@@ -103,6 +103,13 @@ type Issue = {
 };
 type GitHub = { issues: Issue[]; comments: Comment[]; events: LabelEvent[]; pulls: PullRequest[]; merges: Map<number, { mergedAt: string; mergedBy: string }> };
 
+const DAY = 86_400_000;
+/** The past issues of Stats: one for each of the last 90 days but a quiet one a week; `k` (0 to 4) varies the day. */
+function pastDays(now: number) {
+  return Array.from({ length: 90 }, (_, j) => j + 1).filter((i) => i % 7 !== 3)
+    .map((i) => ({ i, n: 100 + i, k: (i * 7 + 3) % 5, day: now - i * DAY }));
+}
+
 const issueUrl = (n: number) => `https://github.com/${REPO}/issues/${n}`;
 const pullUrl = (n: number) => `https://github.com/${REPO}/pull/${n}`;
 
@@ -176,21 +183,22 @@ function gitHubAt(now: number, cfg: Config): GitHub {
   ];
 
   // Stats: each day of the last 90 but a quiet one a week, one closed issue with its pull requests, and a stop most days.
-  const DAY = 86_400_000;
+  // Its pull requests: one to three merged, and by the day's pattern one more that is open, a draft or closed unmerged.
   const causes = [
     () => reasons.checkFailed('npm test', '✖ 1 test failed'), () => reasons.noChanges(),
     () => reasons.couldNotFinish('The tests need a browser.'), () => reasons.checkFailed('npm run e2e', '✖ 2 tests failed'),
     () => reasons.notClear(60, 70, '- Which file?'),
   ];
-  for (let i = 1; i <= 90; i++) {
-    if (i % 7 === 3) continue;
-    const n = 100 + i, k = (i * 7 + 3) % 5, day = now - i * DAY;
+  for (const { i, n, k, day } of pastDays(now)) {
     issue(n, `Past issue ${n}`, { open: false });
-    for (let p = 0; p < 1 + (k % 3); p++) {
-      const at = iso(day + p * 3_600_000), merged = k !== 2 || p > 0, draft = k === 1 && p === 0 && i < 4;
-      pulls.push({ number: 1000 + i * 10 + p, ref: `factory/issue-${n}`, repo: REPO, state: merged ? 'closed' : 'open', merged,
-        at, mergedAt: merged ? iso(day + (p + 2) * 3_600_000) : null, title: `Past issue ${n}`, body: '', draft });
-    }
+    const kinds = [...Array<'merged'>(1 + (k % 3)).fill('merged'), ...({ 1: ['draft'], 2: ['closed'], 4: ['open'] } as const)[k] ?? []];
+    kinds.forEach((kind, p) => {
+      const merged = kind === 'merged';
+      pulls.push({ number: 1000 + i * 10 + p, ref: `factory/issue-${n}`, repo: REPO, state: kind === 'open' || kind === 'draft' ? 'open' : 'closed',
+        merged, at: iso(day + p * 3_600_000), mergedAt: merged ? iso(day + (p + 2) * 3_600_000) : null, title: `Past issue ${n}`, body: '',
+        draft: kind === 'draft' });
+    });
+    if (k === 0) say(n, iso(day - 2.5 * 3_600_000), rework('Fixed what the review asked.'));
     if (k !== 4) {
       park(n, iso(day - 2 * 3_600_000), 'implement', causes[i % causes.length]());
       events.push({ issue: n, event: 'unlabeled', at: iso(day + (2 + 5 * k) * 3_600_000) });
@@ -200,7 +208,7 @@ function gitHubAt(now: number, cfg: Config): GitHub {
 }
 
 /**
- * The log folders of the History runs, under `logs`, as the factory writes them: one file per session with its result
+ * The log folders of the History runs and the Stats days, under `logs`, as the factory writes them: one file per session with its result
  * line, and the factory's own steps in steps.jsonl. Timed back from `now`.
  */
 function writeLogs(logs: string, now: number) {
@@ -228,6 +236,9 @@ function writeLogs(logs: string, now: number) {
     step('checks', ago(4100), 180_000));
   session(198, 1, 'implement', ago(89_900), 1_500_000, 1.1);
   steps(198, step('setup', ago(90_000), 30_000, { stage: 'implement' }), step('auto-merge', ago(88_100), 1_000, { result: 'handed to auto-merge' }));
+  // Each past issue of Stats: one implement session 3 hours before its first pull request, so cost and machine time
+  // spread across the days; all start before #198's run, which stays the newest but #207's in History.
+  for (const { n, k, day } of pastDays(now)) session(n, 1, 'implement', day - 3 * 3_600_000, (20 + 5 * k) * 60_000, 0.8 + 0.55 * k);
 }
 
 /** The fake GitHub's reads and writes, as lib/github.mjs answers them; a write changes what the next read gives. */
@@ -280,6 +291,9 @@ const TYPES: Record<string, string> = {
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
 };
 
+// lib/web.mjs's answer to a route that throws.
+const FAILED = 'the cockpit hit an error; see the terminal';
+
 /** A request the fake API got: `query` is the search part with its `?` ('' for none), `body` null when there was none. */
 export type Got = { method: string; path: string; query: string; contentType: string | null; body: unknown };
 
@@ -288,10 +302,11 @@ export type FakeApi = { base: string; requests: Got[]; close(): Promise<void> };
 
 /**
  * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
- * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading
+ * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
+ *   `history: 'throw'` makes its route throw, as a broken route would
  * @returns the running server; each one starts from the same data. `close` stops it and deletes its temp folder.
  */
-export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' }): Promise<FakeApi> {
+export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw' }): Promise<FakeApi> {
   const { dist } = options;
   const requests: Got[] = [];
   const now = Date.now();
@@ -309,6 +324,7 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }),
   });
   if (options.history === 'hang') routes['GET /api/history'] = () => new Promise(() => {});
+  if (options.history === 'throw') routes['GET /api/history'] = async () => { throw new Error('the history broke'); };
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const method = req.method ?? 'GET';
@@ -340,8 +356,15 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
       if ('error' in read) return send(400, { error: read.error });
       parsed = read.value;
     }
-    const reply = await route.handler({ params: route.params, body: parsed, query: url.searchParams });
-    send(reply.status, reply.body);
+    // A route that throws answers 500, as lib/web.mjs does, instead of leaving the request open.
+    try {
+      const reply = await route.handler({ params: route.params, body: parsed, query: url.searchParams });
+      send(reply.status, reply.body);
+    } catch (e) {
+      console.error(`fake api: ${method} ${url.pathname} failed: ${e instanceof Error ? e.message : String(e)}`);
+      if (!res.headersSent) send(500, { error: FAILED });
+      else res.destroy();
+    }
   }
 
   const server = createServer((req, res) => {

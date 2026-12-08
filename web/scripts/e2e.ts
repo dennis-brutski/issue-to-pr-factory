@@ -58,7 +58,8 @@ test('the nav reaches Live, Inbox, History, Stats and Settings, and each shows i
 
   await nav('History').click();
   await page.locator('tbody tr', { hasText: 'Sort players by score' }).first().waitFor(WAIT);
-  assert.equal(await page.locator('tbody tr').count(), 3);
+  // #207's two runs, #198's, and one for each of the 77 past issues behind Stats.
+  assert.equal(await page.locator('tbody tr').count(), 80);
 
   await nav('Stats').click();
   await page.locator('.tile').first().waitFor(WAIT);
