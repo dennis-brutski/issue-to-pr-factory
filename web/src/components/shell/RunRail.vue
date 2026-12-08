@@ -8,7 +8,7 @@ import { useNow } from '../../composables/useNow';
 import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
 import { queuedWait } from '../../model/inbox';
-import { useCockpitStore } from '../../stores/cockpit';
+import { endTime, useCockpitStore } from '../../stores/cockpit';
 import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
 import NavLinks from './NavLinks.vue';
@@ -21,7 +21,6 @@ const shown = useShownRun();
 // On Live, the run the screen shows is the active row.
 const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue : undefined));
 
-const endTime = (r: Run) => r.endedAt ?? r.startedAt;
 const running = computed(() => store.runningOldestFirst);
 const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter(keep).slice(0, 3);
 // A parked or failed run is not finished, so it gets its own list.
