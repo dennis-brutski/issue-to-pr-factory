@@ -17,6 +17,11 @@ export const useCockpitStore = defineStore('cockpit', {
       return [...this.running].sort((a, b) => a.startedAt - b.startedAt);
     },
     ended: (s): Run[] => s.state?.runs.filter((r) => r.status !== 'running') ?? [],
+    /** The ended runs by when they ended (a run with no end by its start), newest first, as the rail lists them. */
+    endedNewestFirst(): Run[] {
+      const end = (r: Run) => r.endedAt ?? r.startedAt;
+      return [...this.ended].sort((a, b) => end(b) - end(a));
+    },
     /** The factory is stopping or has stopped. */
     halted: (s): boolean => s.state?.phase === 'stopping' || s.state?.phase === 'stopped',
   },

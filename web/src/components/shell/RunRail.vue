@@ -23,7 +23,7 @@ const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue :
 
 const endTime = (r: Run) => r.endedAt ?? r.startedAt;
 const running = computed(() => store.runningOldestFirst);
-const newest = (keep: (r: Run) => boolean) => store.ended.filter(keep).sort((a, b) => endTime(b) - endTime(a)).slice(0, 3);
+const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter(keep).slice(0, 3);
 // A parked or failed run is not finished, so it gets its own list.
 const endedSections = computed(() => [
   { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done') },
