@@ -332,6 +332,20 @@ const FITS = 12;
               inline
             />
           </div>
+          <ol
+            v-if="run.outcome.kind === 'stopped' && run.outcome.questions.length > 0"
+            class="dim small questions"
+          >
+            <li
+              v-for="(q, i) in run.outcome.questions"
+              :key="i"
+            >
+              <MarkdownText
+                :text="q"
+                inline
+              />
+            </li>
+          </ol>
           <MoreDetails v-if="said.more">
             <MarkdownText :text="said.more" />
           </MoreDetails>
@@ -358,6 +372,7 @@ const FITS = 12;
 .oc{display:inline-flex;align-items:center;gap:.4rem;font-weight:600}
 .oc-done{color:var(--done)}.oc-wait{color:var(--wait)}.oc-unknown{color:var(--text-3)}
 .oc.big{font-size:var(--t-lg)}
+.questions{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.2rem}
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:1rem}
 .sum .card{padding:.8rem 1rem}.sum .v{font-family:var(--f-mono);font-size:var(--t-xl);font-weight:500;margin-top:.2rem}
 .sum .waited{border-color:color-mix(in srgb,var(--wait) 40%,transparent)}.sum .waited .v{color:var(--wait)}

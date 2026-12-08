@@ -18,7 +18,7 @@ function item(issue: number, over: Partial<HistoryItem> = {}): HistoryItem {
 
 const runs = [
   item(409, { index: 2, title: 'Show the history on the cockpit page', usage: { ...usage, costUsd: 1.25 } }),
-  item(410, { title: 'Stats for the owner', stage: 'review', outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review' }, usage: { ...usage, denials: 2 } }),
+  item(410, { title: 'Stats for the owner', stage: 'review', outcome: { kind: 'stopped', label: 'agent could not finish', stage: 'review', questions: [] }, usage: { ...usage, denials: 2 } }),
   item(409, { title: 'Show the history on the cockpit page', usage: { ...usage, costUsd: 0.5 } }),
   item(12, { title: 'Fix the History link', stage: 'review', outcome: { kind: 'pushed' } }),
 ];
