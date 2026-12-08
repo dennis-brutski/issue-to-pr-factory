@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runsOf, outcomeOf, toldOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
 import { logPath, logCache, readLog } from '../lib/sessions.mjs';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull, gateQuestions } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const OWNER = 'dennis-brutski';
@@ -95,9 +95,16 @@ describe('outcomeOf', () => {
 
   test('a stop, with its label and the stage its heading names', () => {
     assert.deepEqual(outcomeOf(run, [c(stopped('review', reasons.noChanges(), 'agent:needs-human'), 5)], OWNER),
-      { kind: 'stopped', label: 'no changes', stage: 'review' });
+      { kind: 'stopped', label: 'no changes', stage: 'review', questions: [] });
     assert.deepEqual(outcomeOf(run, [c(didNotStart('issue was edited after it was approved', 'agent:needs-human'), 5)], OWNER),
-      { kind: 'stopped', label: 'edited after approval', stage: null });
+      { kind: 'stopped', label: 'edited after approval', stage: null, questions: [] });
+  });
+
+  test("a not-clear stop carries its questions' texts, without their options", () => {
+    const { text, coded } = gateQuestions([{ question: 'Should this run build that plan?', options: ['yes', 'no'], recommended: 0 }, 'Which page?']);
+    const stop = stopped('gate', reasons.notClear(60, 70, text, '', '', { clarity: 3, size: 3, checkable: 3 }, coded), 'agent:needs-human');
+    assert.deepEqual(outcomeOf(run, [c(stop, 5)], OWNER),
+      { kind: 'stopped', label: 'not clear enough', stage: 'gate', questions: ['Should this run build that plan?', 'Which page?'] });
   });
 
   test('a write-up', () => {
@@ -144,14 +151,14 @@ describe('outcomeOf', () => {
 
 describe('stageOf', () => {
   test('the run stage, else the stop heading, else merge', () => {
-    assert.equal(stageOf({ stage: 'explore' }, { kind: 'stopped', label: 'x', stage: 'implement' }), 'explore');
-    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'setup failed', stage: 'implement' }), 'implement');
-    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: null }), 'merge');
+    assert.equal(stageOf({ stage: 'explore' }, { kind: 'stopped', label: 'x', stage: 'implement', questions: [] }), 'explore');
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'setup failed', stage: 'implement', questions: [] }), 'implement');
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: null, questions: [] }), 'merge');
     assert.equal(stageOf({ stage: null }, { kind: 'unknown' }), 'merge');
   });
 
   test('a stop whose heading names no stage, such as the CI stop, falls back to merge', () => {
-    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: 'CI' }), 'merge');
+    assert.equal(stageOf({ stage: null }, { kind: 'stopped', label: 'x', stage: 'CI', questions: [] }), 'merge');
     const ci = outcomeOf({ startedAt: H, nextAt: null }, [{ author: OWNER, body: ciFailed('https://github.com/me/web/pull/12', null, 'agent:needs-human', 'agent:review'), at: iso(H + 60_000) }], OWNER);
     assert.equal(stageOf({ stage: null }, ci), 'merge');
   });
@@ -305,7 +312,7 @@ describe('toldOf', () => {
 
   test('gives the outcome with the text of the comment that told it', () => {
     const stop = stopped('implement', reasons.noChanges(), 'agent:needs-human');
-    assert.deepEqual(toldOf(run, [c(merged, 9), c(stop, 4)], OWNER), { outcome: { kind: 'stopped', label: 'no changes', stage: 'implement' }, text: stop });
+    assert.deepEqual(toldOf(run, [c(merged, 9), c(stop, 4)], OWNER), { outcome: { kind: 'stopped', label: 'no changes', stage: 'implement', questions: [] }, text: stop });
     const writeup = explore('It is easy.', true, true);
     assert.deepEqual(toldOf(run, [c(writeup, 5)], OWNER), { outcome: { kind: 'write-up' }, text: writeup });
   });
