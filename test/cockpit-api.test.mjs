@@ -1042,3 +1042,71 @@ test('the access route gives the local link only without the home network', asyn
   assert.deepEqual(await routes['GET /api/access']({ params: {}, body: {}, query: new URLSearchParams() }),
     { status: 200, body: { local: 'http://127.0.0.1:7777', home: null, homeLink: null, fingerprint: null } });
 });
+
+/**
+ * Every cockpit read over one fake gh that counts each of its reads: the inbox, the history list, #7's history and the
+ * stats. #7 waits after a stop, #8 waits for a setup approval, #9 is a ready issue. The clock stays still, so every kept
+ * read is within its time.
+ */
+async function writesSetup() {
+  const runDir = tempDir('cockpit-writes-');
+  const cfg = { ...config, repo: 'me/web', runDir, protectedFiles: ['package.json'] };
+  const logs7 = join(runDir, 'logs', 'issue-7');
+  mkdirSync(logs7, { recursive: true });
+  writeFileSync(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: '2026-11-01T00:00:00Z', ms: 1000, ok: true, stage: 'implement' })}\n`);
+  const candidates = [
+    { number: 7, kind: 'issue', title: 'Item 7', body: '', labels: [cfg.states.needsHuman], headRef: null,
+      comments: [{ author: cfg.owner, body: stopped('implement', 'It broke.', cfg.states.needsHuman), at: '2026-11-01T01:00:00Z' }] },
+    { number: 8, kind: 'issue', title: 'Item 8', body: '', labels: [cfg.states.needsHuman], headRef: null,
+      comments: [{ author: cfg.owner, body: await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }] },
+  ];
+  const open = { number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],
+    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null };
+  /** @type {Record<string, number>} */
+  const reads = {};
+  const count = (what, answer) => async () => { reads[what] = (reads[what] ?? 0) + 1; return answer; };
+  const gh = {
+    listCandidates: count('candidates', candidates), listOpenIssues: count('open', [open]),
+    listAllIssueComments: count('all comments', []), listIssueTitles: count('titles', [{ number: 7, title: 'Item 7' }]),
+    listIssueComments: count('issue comments', []), listIssueLabelEvents: count('issue events', []), issueTitle: count('title', 'Item 7'),
+    listAllPullRequests: count('pull requests', []), listLabelEvents: count('label events', []),
+    comment: async () => {}, addLabel: async () => {}, removeLabel: async () => {},
+  };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => 1_000_000 }));
+  const call = (route, params = {}, body = {}) => /** @type {any} */ (routes[route]({ params, body, query: new URLSearchParams() }));
+  const readAll = async () => {
+    for (const r of [await call('GET /api/inbox'), await call('GET /api/history'), await call('GET /api/history/:issue', { issue: 7 }), await call('GET /api/stats')])
+      assert.equal(r.status, 200);
+  };
+  return { call, readAll, reads };
+}
+
+for (const [what, route, params, body] of /** @type {[string, string, any, any][]} */ ([
+  ['a retry', 'POST /api/items/:n/retry', { n: 7 }, {}],
+  ['an approve', 'POST /api/issues/:n/approve', { n: 9 }, { stage: 'implement' }],
+  ['a backlog change', 'POST /api/issues/:n/backlog', { n: 9 }, { backlog: true }],
+  ['a setup approval', 'POST /api/items/:n/approve-setup', { n: 8 }, { sha: SHA }],
+])) {
+  test(`after ${what}, the inbox, the history list, an issue's history and the stats read GitHub again within their time`, async () => {
+    const { call, readAll, reads } = await writesSetup();
+    await readAll();
+    await readAll();
+    const before = { ...reads };
+    const w = await call(route, params, body);
+    assert.equal(w.status, 200, JSON.stringify(w.body));
+    const written = { ...reads };
+    await readAll();
+    const again = Object.keys(before).filter((k) => reads[k] > written[k]).sort();
+    assert.deepEqual(again, ['all comments', 'candidates', 'issue comments', 'issue events', 'label events', 'open', 'pull requests', 'title', 'titles']);
+  });
+}
+
+test('a refused write keeps the kept reads', async () => {
+  const { call, readAll, reads } = await writesSetup();
+  await readAll();
+  const before = { ...reads };
+  assert.equal((await call('POST /api/issues/:n/backlog', { n: 9 }, { backlog: false })).status, 409);
+  await readAll();
+  assert.equal(reads['all comments'], before['all comments']);
+  assert.equal(reads['issue comments'], before['issue comments']);
+});
