@@ -1,7 +1,7 @@
 // The Stats page's bars: each value as a share of the period's highest one, or of a whole week.
 import type { Stats } from '../types';
 
-export type PrKind = 'merged' | 'open' | 'draft' | 'closedUnmerged';
+type PrKind = 'merged' | 'open' | 'draft' | 'closedUnmerged';
 export type PrBar = { day: string; title: string; parts: { kind: PrKind; height: number }[] };
 
 const KINDS: [PrKind, string][] = [['merged', 'merged'], ['open', 'open'], ['draft', 'draft'], ['closedUnmerged', 'closed unmerged']];

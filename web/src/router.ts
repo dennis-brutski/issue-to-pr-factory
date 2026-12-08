@@ -18,7 +18,7 @@ declare module 'vue-router' {
   }
 }
 
-export const routes: RouteRecordRaw[] = [
+const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/live' },
   { path: '/live', name: 'live', component: LiveView, meta: { nav: { label: 'Live', icon: 'live' } } },
   { path: '/run/:issue', name: 'run', component: RunView, meta: { navAs: 'live' } },

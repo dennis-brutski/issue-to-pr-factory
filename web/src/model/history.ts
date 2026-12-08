@@ -169,7 +169,7 @@ export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
  * A block in a lane: where it starts and how wide it is, in % of the run's time, its colour class, its words, and its
  * hover: the words, then the step's or session's hover text when it has one.
  */
-export interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string; title: string }
+interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string; title: string }
 export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
 
 /**

@@ -3,7 +3,7 @@ import { ref, watch as follow } from 'vue';
 import { useCockpitStore } from './cockpit';
 
 /** What a read answered: its answer, or the status and the error (status 0 when the factory could not be reached). */
-export type Told<T> = { ok: true; answer: T } | { ok: false; status: number; error: string };
+type Told<T> = { ok: true; answer: T } | { ok: false; status: number; error: string };
 
 /** A read of one key; `fresh` asks the server to read gh again (`?fresh=1`). */
 export type Reader<T> = (fresh: boolean) => Promise<Told<T>>;
