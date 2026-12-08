@@ -33,6 +33,12 @@ export const useInboxStore = defineStore('inbox', () => {
     const running = new Set(cockpit.runningOldestFirst.map((r) => r.issue));
     return (inbox.value?.queued ?? []).filter((q) => !running.has(q.slot));
   });
+  /**
+   * The queued item an issue runs as, when the issue is queued again: after the owner answered its stop, say.
+   * @param issue the issue
+   * @returns undefined when it is not queued, or the inbox is not read
+   */
+  const queuedAs = (issue: number) => queued.value.find((q) => q.slot === issue);
   /** The inbox could not be read and none was read before, so nobody knows what waits. */
   const unread = computed(() => error.value !== null && inbox.value === null);
   /** The first read has not answered yet, so nobody knows yet what waits. */
@@ -83,5 +89,5 @@ export const useInboxStore = defineStore('inbox', () => {
     return r.ok;
   }
 
-  return { inbox, error, unread, loading, busy, answering, items, backlog, queued, count, load, refresh, act };
+  return { inbox, error, unread, loading, busy, answering, items, backlog, queued, queuedAs, count, load, refresh, act };
 });
