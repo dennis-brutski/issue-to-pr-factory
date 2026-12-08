@@ -1,7 +1,7 @@
 <!-- prototype: the .diff part of inboxCardH, checkDiffRead -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
-import { setupDiff } from '../../api';
+import { call } from '../../api';
 import AppIcon from '../base/AppIcon.vue';
 import { type DiffFile, filesOf } from '../../model/diff';
 
@@ -46,14 +46,14 @@ async function toggle(i: number) {
 }
 
 onMounted(async () => {
-  const r = await setupDiff(props.issue);
+  const r = await call('GET /api/items/:n/setup-diff', { n: props.issue });
   loaded.value = true;
   if (!r.ok) {
     error.value = r.error;
     return;
   }
-  sha.value = r.sha;
-  files.value = filesOf(r.diff).map((f, i) => ({ ...f, open: i === 0, read: false }));
+  sha.value = r.answer.sha;
+  files.value = filesOf(r.answer.diff).map((f, i) => ({ ...f, open: i === 0, read: false }));
   tell();
   await nextTick();
   check(0);

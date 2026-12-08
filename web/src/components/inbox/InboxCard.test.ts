@@ -2,17 +2,21 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory, type Router } from 'vue-router';
-import { approveIssue, approveSetup, backlogIssue, inbox, retry, setupDiff } from '../../api';
+import { call } from '../../api';
 import { useToasts } from '../../composables/useToasts';
 import type { Item } from '../../model/inbox';
 import { createAppRouter } from '../../router';
 import { useInboxStore } from '../../stores/inbox';
 import AnswerForm from './AnswerForm.vue';
 import ConfidenceBar from './ConfidenceBar.vue';
-import { DIFF, makeInbox, makeReady, makeSetup, makeStopped, SHA, scrollDiff } from './fixtures';
+import { DIFF, fakeCall, makeInbox, makeReady, makeSetup, makeStopped, ok, type Routes, SHA, scrollDiff } from './fixtures';
 import InboxCard from './InboxCard.vue';
 
-vi.mock('../../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn(), backlogIssue: vi.fn() }));
+vi.mock('../../api', async (actual) => ({ ...(await actual<typeof import('../../api')>()), call: vi.fn() }));
+
+const RETRY = 'POST /api/items/:n/retry';
+let routes: Routes;
+let callsOf: (route: string) => unknown[][];
 
 const NOW = Date.parse('2026-12-03T13:00:00Z');
 let router: Router;
@@ -21,12 +25,15 @@ beforeEach(async () => {
   setActivePinia(createPinia());
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
-  vi.mocked(inbox).mockReset().mockResolvedValue({ ok: true, inbox: makeInbox() });
-  vi.mocked(retry).mockReset().mockResolvedValue({ ok: true, retried: 1 });
-  vi.mocked(approveIssue).mockReset().mockResolvedValue({ ok: true, approved: 5, stage: 'implement' });
-  vi.mocked(setupDiff).mockReset().mockResolvedValue({ ok: true, sha: SHA, files: ['package.json', '.npmrc'], diff: DIFF });
-  vi.mocked(approveSetup).mockReset().mockResolvedValue({ ok: true, approvedSetup: 7, sha: SHA });
-  vi.mocked(backlogIssue).mockReset().mockResolvedValue({ ok: true, number: 5, backlog: true });
+  routes = {
+    'GET /api/inbox': ok(makeInbox()),
+    [RETRY]: ok({ retried: 1 }),
+    'POST /api/issues/:n/approve': ok({ approved: 5, stage: 'implement' }),
+    'GET /api/items/:n/setup-diff': ok({ sha: SHA, files: ['package.json', '.npmrc'], diff: DIFF }),
+    'POST /api/items/:n/approve-setup': ok({ approvedSetup: 7, sha: SHA }),
+    'POST /api/issues/:n/backlog': ok({ number: 5, backlog: true }),
+  };
+  callsOf = fakeCall(call, routes);
   router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
 });
@@ -198,29 +205,28 @@ test('a not-clear stop with nothing to name, or without blockers, looks as befor
 });
 
 test('a double click on Retry sends one request, then the inbox loads again', async () => {
-  let answer: (r: { ok: true; retried: number }) => void = () => {};
-  vi.mocked(retry).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  let answer: (r: { ok: true; answer: { retried: number } }) => void = () => {};
+  routes[RETRY] = () => new Promise((resolve) => { answer = resolve; });
   const card = await mountCard(stopped());
   const button = card.find('[data-retry]');
   await button.trigger('click');
   expect(button.attributes('disabled')).toBeDefined();
   (button.element as HTMLButtonElement).disabled = false;
   await button.trigger('click');
-  answer({ ok: true, retried: 1 });
+  answer({ ok: true, answer: { retried: 1 } });
   await flushPromises();
-  expect(retry).toHaveBeenCalledTimes(1);
-  expect(retry).toHaveBeenCalledWith(1);
+  expect(callsOf(RETRY)).toEqual([[{ n: 1 }, {}]]);
   expect(lastToast()).toBe('#1 retry queued');
-  expect(inbox).toHaveBeenCalledTimes(1);
+  expect(callsOf('GET /api/inbox')).toHaveLength(1);
 });
 
 test('a 409 shows its message as a toast and the inbox loads again', async () => {
-  vi.mocked(retry).mockResolvedValue({ ok: false, error: '#1 is not waiting for you' });
+  routes[RETRY] = () => ({ ok: false, status: 409, error: '#1 is not waiting for you' });
   const card = await mountCard(stopped());
   await card.find('[data-retry]').trigger('click');
   await flushPromises();
   expect(lastToast()).toBe('#1 is not waiting for you');
-  expect(inbox).toHaveBeenCalledTimes(1);
+  expect(callsOf('GET /api/inbox')).toHaveLength(1);
 });
 
 test('Answer and retry opens the form; Post and retry sends the answer and closes it', async () => {
@@ -230,7 +236,7 @@ test('Answer and retry opens the form; Post and retry sends the answer and close
   await card.find('textarea').setValue('Use three columns.');
   await card.find('[data-post]').trigger('click');
   await flushPromises();
-  expect(retry).toHaveBeenCalledWith(1, 'Use three columns.');
+  expect(callsOf(RETRY)).toEqual([[{ n: 1 }, { answer: 'Use three columns.' }]]);
   expect(lastToast()).toBe('Answer posted on #1 · retry queued');
   expect(card.findComponent(AnswerForm).exists()).toBe(false);
 });
@@ -240,7 +246,7 @@ test('Post and retry with an empty answer refuses and marks the field', async ()
   await card.find('[data-answer]').trigger('click');
   await card.find('[data-post]').trigger('click');
   await flushPromises();
-  expect(retry).not.toHaveBeenCalled();
+  expect(callsOf(RETRY)).toEqual([]);
   expect(card.find('textarea').attributes('aria-invalid')).toBe('true');
 });
 
@@ -282,11 +288,11 @@ test('a ready card approves for implement or explore', async () => {
   expect(card.findAll('.ic-b .chip').map((c) => c.text())).toEqual(['high', 'small']);
   await card.find('[data-implement]').trigger('click');
   await flushPromises();
-  expect(approveIssue).toHaveBeenCalledWith(5, 'implement');
+  expect(callsOf('POST /api/issues/:n/approve')).toEqual([[{ n: 5 }, { stage: 'implement' }]]);
   expect(lastToast()).toBe('#5 labelled agent:implement');
   await card.find('[data-explore]').trigger('click');
   await flushPromises();
-  expect(approveIssue).toHaveBeenLastCalledWith(5, 'explore');
+  expect(callsOf('POST /api/issues/:n/approve').at(-1)).toEqual([{ n: 5 }, { stage: 'explore' }]);
 });
 
 test('a ready card puts the issue in the backlog', async () => {
@@ -296,7 +302,7 @@ test('a ready card puts the issue in the backlog', async () => {
   expect(button.attributes('title')).toBe('Label backlog: keep the issue open and out of Ready, to build later');
   await button.trigger('click');
   await flushPromises();
-  expect(backlogIssue).toHaveBeenCalledWith(5, true);
+  expect(callsOf('POST /api/issues/:n/backlog')).toEqual([[{ n: 5 }, { backlog: true }]]);
   expect(lastToast()).toBe('#5 put in the backlog');
 });
 
@@ -310,10 +316,10 @@ test('a backlog card takes the issue back to ready, and cannot approve it', asyn
   const button = card.find('[data-unbacklog]');
   expect(button.text()).toBe('Back to ready');
   expect(button.attributes('title')).toBe('Remove the backlog label: the issue is ready to approve again');
-  vi.mocked(backlogIssue).mockResolvedValue({ ok: true, number: 5, backlog: false });
+  routes['POST /api/issues/:n/backlog'] = ok({ number: 5, backlog: false });
   await button.trigger('click');
   await flushPromises();
-  expect(backlogIssue).toHaveBeenCalledWith(5, false);
+  expect(callsOf('POST /api/issues/:n/backlog')).toEqual([[{ n: 5 }, { backlog: false }]]);
   expect(lastToast()).toBe('#5 back to ready');
 });
 
@@ -333,7 +339,7 @@ test('approve setup stays disabled until every file was scrolled to the end', as
   expect(card.find('[data-approvehint]').text()).toBe('Setup runs on the next poll.');
   await approve().trigger('click');
   await flushPromises();
-  expect(approveSetup).toHaveBeenCalledWith(7, SHA);
+  expect(callsOf('POST /api/items/:n/approve-setup')).toEqual([[{ n: 7 }, { sha: SHA }]]);
   expect(lastToast()).toBe('Setup approved for a1b2c3d · runs on the next poll');
 });
 
@@ -373,7 +379,7 @@ test('a compact setup card is a link to the inbox with its files and commit', as
   expect(card.find('a a').exists()).toBe(false);
   expect(card.findAll('a[target=_blank]')).toHaveLength(0);
   expect(card.find('.files').text()).toBe('package.json · .npmrc · a1b2c3d');
-  expect(setupDiff).not.toHaveBeenCalled();
+  expect(callsOf('GET /api/items/:n/setup-diff')).toEqual([]);
 });
 
 test('a ready card explains its chips and buttons on hover', async () => {

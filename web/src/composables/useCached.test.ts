@@ -16,11 +16,11 @@ const reader = (key: string) => (fresh: boolean) => {
   return new Promise<Told>((resolve) => replies.push(resolve));
 };
 
-function show(key: string | (() => string) = 'a') {
+function show(key: string | (() => string | null) = 'a', options: { every?: number } = {}) {
   let cached!: ReturnType<typeof useCached<string>>;
   const Shows = defineComponent({
     setup() {
-      cached = useCached<string>(key, (fresh) => reader(typeof key === 'string' ? key : key())(fresh));
+      cached = useCached<string>(key, (fresh) => reader(typeof key === 'string' ? key : (key() ?? ''))(fresh), options);
       return () => h('span', `${cached.data.value ?? '-'}|${cached.error.value ?? ''}|${cached.loading.value}`);
     },
   });
@@ -117,13 +117,7 @@ test('another key shows its own data, and reads it', async () => {
 
 test('a null key reads nothing and shows no data, until it has a key', async () => {
   const key = ref<string | null>(null);
-  let cached!: ReturnType<typeof useCached<string>>;
-  mount(defineComponent({
-    setup() {
-      cached = useCached<string>(() => key.value, reader('a'));
-      return () => h('span');
-    },
-  }), { global: { plugins: [pinia] } });
+  const { cached } = show(() => key.value);
   expect(asked).toEqual([]);
   expect(cached.data.value).toBeNull();
   expect(cached.loading.value).toBe(false);
@@ -135,12 +129,7 @@ test('a null key reads nothing and shows no data, until it has a key', async () 
 test('every reads the key again that often, not fresh, while it has a key and the component lives', async () => {
   vi.useFakeTimers();
   const key = ref<string | null>('a');
-  const shown = mount(defineComponent({
-    setup() {
-      useCached<string>(() => key.value, reader('a'), { every: 60_000 });
-      return () => h('span');
-    },
-  }), { global: { plugins: [pinia] } });
+  const { shown } = show(() => key.value, { every: 60_000 });
   vi.advanceTimersByTime(60_000);
   expect(asked).toEqual([{ key: 'a', fresh: false }, { key: 'a', fresh: false }]);
   key.value = null;

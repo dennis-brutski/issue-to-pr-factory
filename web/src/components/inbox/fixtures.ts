@@ -1,4 +1,5 @@
 // Inbox entries for the tests, with every field set; pass the fields a test cares about.
+import { vi } from 'vitest';
 import type { Inbox, Queued, Ready, Setup, Stopped } from '../../types';
 
 export const SHA = 'a1b2c3d'.padEnd(40, '0');
@@ -63,4 +64,26 @@ export async function scrollDiff(el: { element: Element; trigger(e: string): Pro
     scrollTop: { configurable: true, value: top },
   });
   await el.trigger('scroll');
+}
+
+/** What a fake call() answers for each route key, like `'GET /api/inbox'`; a test may change one. */
+export type Routes = Record<string, () => unknown>;
+
+/** A route's ok answer. @param answer what it answers @returns the route's fake */
+export const ok = (answer: unknown) => () => ({ ok: true, answer });
+
+/**
+ * Makes a mocked call() answer from `routes`; a route it has no answer for throws.
+ * @param call the mocked call
+ * @param routes the answers, read at each call
+ * @returns the calls of one route so far, each as its [params, body]
+ */
+export function fakeCall(call: unknown, routes: Routes): (route: string) => unknown[][] {
+  const fn = vi.mocked(call as (route: string, ...rest: unknown[]) => Promise<unknown>);
+  fn.mockReset().mockImplementation(async (route) => {
+    const answer = routes[route];
+    if (!answer) throw new Error(`no fake answer for ${route}`);
+    return answer();
+  });
+  return (route) => fn.mock.calls.filter((c) => c[0] === route).map((c) => c.slice(1));
 }

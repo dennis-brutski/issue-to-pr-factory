@@ -2,14 +2,18 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { inbox, setupDiff } from '../api';
-import { makeInbox, makeReady, makeSetup, makeStopped } from '../components/inbox/fixtures';
+import { call } from '../api';
+import { fakeCall, makeInbox, makeReady, makeSetup, makeStopped, ok, type Routes } from '../components/inbox/fixtures';
 import InboxCard from '../components/inbox/InboxCard.vue';
 import { createAppRouter } from '../router';
 import type { Inbox } from '../types';
 import InboxPage from './InboxPage.vue';
 
-vi.mock('../api', () => ({ inbox: vi.fn(), retry: vi.fn(), approveIssue: vi.fn(), setupDiff: vi.fn(), approveSetup: vi.fn(), backlogIssue: vi.fn() }));
+vi.mock('../api', async (actual) => ({ ...(await actual<typeof import('../api')>()), call: vi.fn() }));
+
+const INBOX = 'GET /api/inbox';
+let routes: Routes;
+let callsOf: (route: string) => unknown[][];
 
 // A matchMedia for a window this many pixels wide.
 function width(px: number) {
@@ -29,7 +33,7 @@ const BOX = makeInbox({
 async function mountPage(box: Inbox = BOX) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  vi.mocked(inbox).mockResolvedValue({ ok: true, inbox: box });
+  routes[INBOX] = ok(box);
   const router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
   const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
@@ -42,8 +46,8 @@ const shown = (page: Awaited<ReturnType<typeof mountPage>>) => page.findAllCompo
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(Date.parse('2026-12-03T13:00:00Z'));
-  vi.mocked(inbox).mockReset();
-  vi.mocked(setupDiff).mockResolvedValue({ ok: true, sha: 'a1b2c3d', files: [], diff: '' });
+  routes = { 'GET /api/items/:n/setup-diff': ok({ sha: 'a1b2c3d', files: [], diff: '' }) };
+  callsOf = fakeCall(call, routes);
   width(1440);
 });
 
@@ -54,7 +58,7 @@ afterEach(() => {
 
 test('the page loads the inbox and shows every item, newest first', async () => {
   const page = await mountPage();
-  expect(inbox).toHaveBeenCalledTimes(1);
+  expect(callsOf(INBOX)).toHaveLength(1);
   expect(page.find('h1').text()).toBe('Inbox');
   expect(page.find('.head .dim').text()).toBe('4 wait for you · newest first');
   expect(shown(page)).toEqual([2, 1, 7, 5]);
@@ -143,7 +147,7 @@ test('on a phone, a Backlog toggle shows the backlog and goes back to all', asyn
 test('an inbox that cannot be read says why', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
-  vi.mocked(inbox).mockResolvedValue({ ok: false, error: 'gh failed' });
+  routes[INBOX] = () => ({ ok: false, status: 502, error: 'gh failed' });
   const router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
   const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
@@ -154,8 +158,8 @@ test('an inbox that cannot be read says why', async () => {
 test('before the inbox is read, the page shows the loading card and not that nothing waits', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
-  let answer: (r: { ok: true; inbox: Inbox }) => void = () => {};
-  vi.mocked(inbox).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  let answer: (r: { ok: true; answer: Inbox }) => void = () => {};
+  routes[INBOX] = () => new Promise((resolve) => { answer = resolve; });
   const router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
   const page = mount(InboxPage, { global: { plugins: [pinia, router] } });
@@ -165,7 +169,7 @@ test('before the inbox is read, the page shows the loading card and not that not
   expect(page.find('[aria-busy="true"]').find('[role=status]').element).toBe(loading.element);
   expect(page.findAll('.ic .sk').length).toBeGreaterThan(0);
   expect(page.text()).not.toContain('Nothing waits for you.');
-  answer({ ok: true, inbox: makeInbox() });
+  answer({ ok: true, answer: makeInbox() });
   await flushPromises();
   expect(page.find('[role=status]').exists()).toBe(false);
   expect(page.find('.empty').text()).toContain('Nothing waits for you.');
@@ -174,7 +178,7 @@ test('before the inbox is read, the page shows the loading card and not that not
 test('while the inbox loads, the filters wait for it', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
-  vi.mocked(inbox).mockReturnValue(new Promise(() => {}));
+  routes[INBOX] = () => new Promise(() => {});
   const router = createAppRouter(createMemoryHistory());
   await router.push('/inbox');
   const page = mount(InboxPage, { global: { plugins: [pinia, router] } });

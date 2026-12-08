@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { stopFactory } from '../../api';
+import { call } from '../../api';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import { useCockpitStore } from '../../stores/cockpit';
@@ -22,10 +22,10 @@ const view = computed(() => {
 async function send() {
   if (busy.value) return;
   busy.value = true;
-  const r = await stopFactory();
+  const r = await call('POST /api/factory/stop', {});
   busy.value = false;
   error.value = r.ok ? '' : r.error;
-  if (r.ok) sent.value = r.step;
+  if (r.ok) sent.value = r.answer.step;
 }
 </script>
 

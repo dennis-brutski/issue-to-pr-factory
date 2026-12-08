@@ -1,7 +1,7 @@
 <!-- prototype: stopBtnH -->
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { stopRun } from '../../api';
+import { call } from '../../api';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import BaseCard from '../base/BaseCard.vue';
@@ -25,7 +25,7 @@ async function toggle() {
 async function confirm() {
   if (busy.value) return;
   busy.value = true;
-  const r = await stopRun(props.issue);
+  const r = await call('POST /api/runs/:issue/stop', { issue: props.issue });
   busy.value = false;
   open.value = false;
   if (r.ok) toast({ text: `#${props.issue} stopped`, icon: 'pause', tone: 'wait' });

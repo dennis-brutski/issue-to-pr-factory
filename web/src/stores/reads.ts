@@ -24,7 +24,8 @@ export type Entry = {
   stale: boolean;
 };
 
-const empty = (): Entry => ({ data: null, at: null, error: null, status: null, loading: false, stale: false });
+/** An entry before any read. */
+export const emptyEntry = (): Entry => ({ data: null, at: null, error: null, status: null, loading: false, stale: false });
 
 /**
  * The answers of the cockpit's reads, by key (the route and its params, like `/api/history/409`), with when each came.
@@ -45,7 +46,7 @@ export const useReadsStore = defineStore('reads', () => {
   /** The late read each key waits for, when `invalidate` was asked sooner than its `every`. */
   const later = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const entry = (key: string): Entry => (entries.value[key] ??= empty());
+  const entry = (key: string): Entry => (entries.value[key] ??= emptyEntry());
 
   /**
    * Reads a key and keeps the answer. A failure keeps the last data and sets `error` and `status`.

@@ -1,5 +1,5 @@
 // The only place that calls fetch or EventSource.
-import type { CockpitApi, CockpitState, Inbox } from './types';
+import type { CockpitApi, CockpitState } from './types';
 
 /**
  * Follows the factory's live state on `/api/events`.
@@ -97,94 +97,6 @@ export function call<K extends keyof CockpitApi>(
     method === 'GET' ? { method } : { method, headers: { 'content-type': 'application/json' } };
   if (body.length) init.body = JSON.stringify(body[0]);
   return send<K>(path, init);
-}
-
-/**
- * Stops a run's session, as `k` does in the terminal: the run parks and keeps its work. Never throws.
- * @param issue the run's issue
- * @returns ok, or the server's error; "The factory did not answer." when it could not be reached
- */
-export async function stopRun(issue: number): Promise<{ ok: true } | { ok: false; error: string }> {
-  const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
-  const r = await send<'POST /api/runs/:issue/stop'>(`/api/runs/${issue}/stop`, init);
-  if (r.ok) return { ok: true };
-  return { ok: false, error: r.error };
-}
-
-/** An inbox call's answer: ok with what the server sent, or the error to show. */
-export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
-
-/** Turns a route's answer into a Result; a lost factory gets its own words. */
-async function result<K extends keyof CockpitApi, T>(sent: Promise<Answer<K>>, ok: (a: CockpitApi[K]['answer']) => T): Promise<Result<T>> {
-  const r = await sent;
-  if (r.ok) return { ok: true, ...ok(r.answer) };
-  return { ok: false, error: r.error };
-}
-
-/**
- * Stops the factory, as Ctrl-C does in the terminal: the first time it starts no new runs and lets the running agents
- * finish; once it is stopping (also after Ctrl-C), it kills every agent and exits. Never throws.
- * @returns the step the factory took, or the server's error
- */
-export function stopFactory(): Promise<Result<{ step: 'finish' | 'kill' }>> {
-  return result(call('POST /api/factory/stop', {}), (a) => a);
-}
-
-/**
- * Everything that waits for the owner. Never throws.
- * @returns the inbox, or the error to show
- */
-export function inbox(): Promise<Result<{ inbox: Inbox }>> {
-  return result(call('GET /api/inbox', {}), (answer) => ({ inbox: answer }));
-}
-
-/**
- * Retries a stopped item, as removing needs-human by hand does; with an answer, posts it as a comment first. Never throws.
- * @param n the issue or pull request
- * @param answer the owner's answer; left out for a plain retry
- * @returns ok, or the server's error (a 409 when it no longer waits)
- */
-export function retry(n: number, answer?: string): Promise<Result<{ retried: number }>> {
-  return result(call('POST /api/items/:n/retry', { n }, answer === undefined ? {} : { answer }), (a) => a);
-}
-
-/**
- * Approves a ready issue for a stage: the factory adds that stage's trigger label. Never throws.
- * @param n the issue
- * @param stage implement or explore
- * @returns ok, or the server's error
- */
-export function approveIssue(n: number, stage: 'implement' | 'explore'): Promise<Result<{ approved: number; stage: 'implement' | 'explore' }>> {
-  return result(call('POST /api/issues/:n/approve', { n }, { stage }), (a) => a);
-}
-
-/**
- * Puts a ready issue in the backlog, or takes it back to ready: the factory adds or removes the backlog label. Never throws.
- * @param n the issue
- * @param backlog true to put it in the backlog, false to take it out
- * @returns ok, or the server's error (a 409 when the issue is not ready, or not in the backlog)
- */
-export function backlogIssue(n: number, backlog: boolean): Promise<Result<{ number: number; backlog: boolean }>> {
-  return result(call('POST /api/issues/:n/backlog', { n }, { backlog }), (a) => a);
-}
-
-/**
- * The protected files' diff of a stop before setup. Never throws.
- * @param n the item
- * @returns the full commit sha, the files the stop lists and the diff text, or the server's error
- */
-export function setupDiff(n: number): Promise<Result<{ sha: string; files: string[]; diff: string }>> {
-  return result(call('GET /api/items/:n/setup-diff', { n }), (a) => a);
-}
-
-/**
- * Approves setup with network for one commit (ADR 0007). Never throws.
- * @param n the item
- * @param sha the full commit sha whose diff the owner read
- * @returns ok, or the server's error (a 409 when the branch moved)
- */
-export function approveSetup(n: number, sha: string): Promise<Result<{ approvedSetup: number; sha: string }>> {
-  return result(call('POST /api/items/:n/approve-setup', { n }, { sha }), (a) => a);
 }
 
 /**
