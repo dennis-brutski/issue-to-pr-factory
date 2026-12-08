@@ -31,7 +31,8 @@ const shown = computed(() => {
     return {
       i, round, last, old, rows,
       folded: old && !open.value.has(i),
-      sum: last ? 'now' : `${duration(roundSeconds(round))} · ${round.steps.length} steps`,
+      // Only a running run's last round is happening now; an ended run's last round is summed up like the others.
+      sum: last && props.run.status === 'running' ? 'now' : `${duration(roundSeconds(round))} · ${round.steps.length} steps`,
     };
   });
 });

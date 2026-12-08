@@ -172,6 +172,21 @@ test('an ended run on /run/13 stops its clocks at its end', async () => {
   expect(desk.find('[data-idle]').text()).toBe('1:00');
 });
 
+test('an ended run on /run/13 sums up its last round instead of saying now', async () => {
+  const { desk } = await mountDesk([
+    makeRun({
+      issue: 13, status: 'done', startedAt: NOW - 600_000, endedAt: NOW - 240_000, end: 'merged',
+      steps: [
+        { name: 'implement', kind: 'agent', at: NOW - 600_000, failed: false },
+        { name: 'checks', kind: 'factory', at: NOW - 300_000, failed: false },
+      ],
+    }),
+  ], '/run/13');
+  const label = desk.find('[aria-label="Run pipeline"] .rnd-l');
+  expect(label.find('.lbl').text()).toBe('Round 1');
+  expect(label.find('.mono').text()).toBe('6m · 2 steps');
+});
+
 test('/live does not show an ended run, even when it is the only one', async () => {
   const { desk } = await mountDesk([makeRun({ issue: 13, status: 'done', endedAt: NOW, end: 'merged' })], '/live?run=13');
   expect(desk.find('.empty').text()).toContain('Nothing to do.');
