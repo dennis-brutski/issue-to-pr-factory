@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { HistoryIssue, HistoryItem } from '../types';
+import { AUTO_MERGE_RESULTS, TIMED_STEPS } from '../../../lib/log-lines.mjs';
 import { autoMergeShown, decisionsOf, filterRuns, outcomeText, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
 
 type IssueRun = HistoryIssue['runs'][number];
@@ -236,6 +237,18 @@ test('a step written without counts has its name and hover, and no detail line',
     ['tests on the base', '', true], ['checks', '', true], ['waiting for a check slot', '', true],
   ]);
   expect(timelineOf(run)[1].title).toBe("Runs the target's checks on the branch before the push.");
+});
+
+test.each(TIMED_STEPS)('knows the step "%s" the factory times: its row has a shown name and a hover', (name) => {
+  const [row] = timelineOf(issueRun({ steps: [step(name, min(0), 1000)] }));
+  expect(row.name).not.toBe('');
+  expect(row.title).not.toBe('');
+});
+
+test('the auto-merge results the factory writes are the ones the outcome line words', () => {
+  const merge = (result: string) => issueRun({ steps: [{ ...step('auto-merge', min(5), 1000), result }] });
+  expect(autoMergeShown(merge(AUTO_MERGE_RESULTS.handed))).toEqual({ text: `✔ ${AUTO_MERGE_RESULTS.handed}`, failed: false });
+  expect(autoMergeShown(merge(AUTO_MERGE_RESULTS.off))).toEqual({ text: `auto-merge ${AUTO_MERGE_RESULTS.off}`, failed: false });
 });
 
 test('an unknown step keeps its raw name and has no hover', () => {
