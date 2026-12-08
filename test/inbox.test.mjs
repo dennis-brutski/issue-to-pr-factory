@@ -64,39 +64,39 @@ test('not clear enough: its blockers, a list item over several lines counted onc
   const stop = stopped('gate', reasons.notClear(85, 70, gateQuestions(['Which page?']).text, '- A\n  more\n- B', '',
     { clarity: 2, size: 3, checkable: 1 }, false, '- C: d'), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.deepEqual(s.blockers, { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 });
+  assert.deepEqual(s.blockers, { contradictions: ['A', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: ['Which page?'] });
 });
 
 test('not clear enough: an item with a blank line inside it does not end its section', () => {
   const stop = stopped('gate', reasons.notClear(85, 70, gateQuestions(['Which page?\n\nThe home one?', 'X']).text,
     list(['Title says rows.\n\nBody says columns.', 'Y']), '', null, false, list(['C\n\nmore', 'D'])), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.deepEqual(s.blockers, { contradictions: ['Title says rows.', 'Y'], wrongClaims: ['C', 'D'], low: [], questions: 2 });
+  assert.deepEqual(s.blockers, { contradictions: ['Title says rows.', 'Y'], wrongClaims: ['C', 'D'], low: [], questions: ['Which page?', 'X'] });
 });
 
 test('not clear enough: the last questions end at the answer line, not taking in a Missing list', () => {
   const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?\n\nThe home one?']).text, '', '- M\n- N'), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.equal(s.blockers?.questions, 1);
+  assert.deepEqual(s.blockers?.questions, ['Which page?']);
 });
 
 test('not clear enough without scores or lists: empty blockers', () => {
   const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions(['Which page?', 'Which width?']).text), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: [], questions: 2 });
+  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: [], questions: ['Which page?', 'Which width?'] });
 });
 
-test('not clear enough with no questions given: zero questions', () => {
+test('not clear enough with no questions given: no questions', () => {
   const stop = stopped('gate', reasons.notClear(55, 70, gateQuestions([]).text), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.equal(s.blockers?.questions, 0);
+  assert.deepEqual(s.blockers?.questions, []);
 });
 
-test('not clear enough with coded questions: each question counted once, not its options', () => {
+test('not clear enough with coded questions: each question given once, without its options', () => {
   const { text, coded } = gateQuestions([{ question: 'Which page?', options: ['home', 'about'], recommended: 0 }, 'Why?']);
   const stop = stopped('gate', reasons.notClear(55, 70, text, '', '', { clarity: 1, size: 1, checkable: 3 }, coded), NEEDS);
   const s = one([item(8, [says(stop, 1)])]);
-  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: ['clarity', 'size'], questions: 2 });
+  assert.deepEqual(s.blockers, { contradictions: [], wrongClaims: [], low: ['clarity', 'size'], questions: ['Which page?', 'Why?'] });
 });
 
 test('a stop of another kind has no blockers, even when its output quotes the sections', () => {
