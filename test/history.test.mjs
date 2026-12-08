@@ -3,9 +3,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { runsOf, outcomeOf, toldOf, stageOf, waitsOf, historyList, issueComments } from '../lib/history.mjs';
+import { runsOf, outcomeOf, toldOf, stageOf, waitsOf, historyList, issueComments, historyRuns, issueHistory, pullRequestWithMerge } from '../lib/history.mjs';
 import { logPath, logCache, readLog } from '../lib/sessions.mjs';
-import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull } from '../lib/comments.mjs';
+import { stopped, didNotStart, explore, rework, pullRequest, merged, checksFixed, ciFailed, reasons, usageLimitWait, autoMergedOnPull, mergedByAutoMerge } from '../lib/comments.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const OWNER = 'dennis-brutski';
@@ -315,5 +315,86 @@ describe('toldOf', () => {
     assert.deepEqual(toldOf(run, [c(wait, 5)], OWNER), { outcome: { kind: 'usage limit' }, text: wait });
     assert.deepEqual(toldOf({ ...run, limited: true }, [], OWNER), { outcome: { kind: 'usage limit' }, text: null });
     assert.deepEqual(toldOf(run, [c('a plain comment', 5)], OWNER), { outcome: { kind: 'unknown' }, text: null });
+  });
+});
+
+describe('historyRuns', () => {
+  const at = (minutes) => H + minutes * 60_000;
+  const c = (on, body, minutes, author = OWNER) => ({ author, body, at: iso(at(minutes)), on });
+  const listed = (issue, startedAt, nextAt, stage) => ({ issue, index: 1, startedAt, endedAt: startedAt + 1000, nextAt, stage,
+    usage: null, limited: false, sessionCount: 1, stepCount: 1 });
+  const pr = 'https://github.com/me/web/pull/12';
+  const list = [listed(9, at(30), null, null), listed(7, at(0), null, 'implement')];
+  const all = [c(7, pullRequest(pr), 5), c(9, stopped('explore', reasons.noChanges(), 'agent:needs-human'), 35)];
+  const titles = new Map([[7, 'Add a']]);
+
+  test('gives each run its title, outcome and stage, keeping the order it was given', () => {
+    const runs = historyRuns(list, all, titles, OWNER);
+    assert.deepEqual(runs.map((r) => [r.issue, r.title, r.stage, r.outcome.kind]), [[9, null, 'explore', 'stopped'], [7, 'Add a', 'implement', 'pull request']]);
+  });
+
+  test('filters after the stage is decided: a run whose logs tell no stage is found by its stop\'s stage', () => {
+    assert.deepEqual(historyRuns(list, all, titles, OWNER, { stage: 'explore' }).map((r) => r.issue), [9]);
+    assert.deepEqual(historyRuns(list, all, titles, OWNER, { outcome: 'pull request' }).map((r) => r.issue), [7]);
+    assert.deepEqual(historyRuns(list, all, titles, OWNER, { stage: 'explore', outcome: 'pull request' }), []);
+  });
+
+  test("reads each issue's outcome from its own comments and its pull request's", () => {
+    const runs = historyRuns([listed(7, at(60), null, 'review')], [...all, c(12, rework('Done.'), 65), c(8, rework('Other.'), 61)], titles, OWNER);
+    assert.equal(runs[0].outcome.kind, 'pushed');
+    assert.equal(historyRuns([listed(7, at(60), null, 'review')], [...all, c(8, rework('Other.'), 61)], titles, OWNER)[0].outcome.kind, 'unknown');
+  });
+});
+
+describe('issueHistory', () => {
+  const at = (minutes) => H + minutes * 60_000;
+  const run = (index, startedAt, nextAt, stage = 'implement') => ({ issue: 7, index, startedAt, endedAt: startedAt + 1000, nextAt, stage,
+    sessions: [], steps: [], usage: null, limited: false });
+  const e = (issue, event, minutes) => ({ issue, event, at: iso(at(minutes)) });
+  const runs = [run(1, at(0), at(60)), run(2, at(60), null, 'review')];
+  const pullRequest = { number: 12, url: 'https://github.com/me/web/pull/12', mergedAt: null, mergedBy: null, autoMerged: false };
+
+  test('gives the issue, its title and pull request, and each run with its outcome, text, reason and stage', () => {
+    const stop = stopped('implement', reasons.noChanges(), 'agent:needs-human');
+    const comments = [{ author: OWNER, body: stop, at: iso(at(5)) }];
+    const r = issueHistory(7, runs, { title: 'Add a', pullRequest, comments, events: [] }, OWNER);
+    assert.deepEqual([r.issue, r.title, r.pullRequest], [7, 'Add a', pullRequest]);
+    assert.deepEqual(r.runs.map((x) => [x.index, x.stage, x.outcome.kind, x.text]), [[1, 'implement', 'stopped', stop], [2, 'review', 'unknown', null]]);
+    assert.deepEqual([r.runs[0].detail, r.runs[1].detail, r.runs[1].more], [reasons.noChanges().split('\n\n')[0], null, null]);
+  });
+
+  test("a wait belongs to the run it started in: one from the run's start counts, one from the next run's start is the next run's", () => {
+    const r = issueHistory(7, runs, { title: null, pullRequest: null, comments: [], events: [e(7, 'labeled', 0), e(7, 'unlabeled', 10), e(7, 'labeled', 60)] }, OWNER);
+    assert.deepEqual(r.runs.map((x) => x.waits), [[{ from: at(0), to: at(10) }], [{ from: at(60), to: null }]]);
+  });
+
+  test("the issue's and its pull request's waits come together, sorted; another item's are left out", () => {
+    const events = [e(12, 'labeled', 20), e(12, 'unlabeled', 25), e(7, 'labeled', 30), e(7, 'unlabeled', 40), e(8, 'labeled', 15), e(7, 'labeled', 5), e(7, 'unlabeled', 8)];
+    const r = issueHistory(7, runs, { title: null, pullRequest, comments: [], events }, OWNER);
+    assert.deepEqual(r.runs[0].waits.map((w) => w.from), [at(5), at(20), at(30)]);
+    const alone = issueHistory(7, runs, { title: null, pullRequest: null, comments: [], events }, OWNER);
+    assert.deepEqual(alone.runs[0].waits.map((w) => w.from), [at(5), at(30)]);
+  });
+
+  test('the last run (nextAt null) takes every wait from its start on', () => {
+    const r = issueHistory(7, runs, { title: null, pullRequest: null, comments: [], events: [e(7, 'labeled', 600)] }, OWNER);
+    assert.deepEqual(r.runs.map((x) => x.waits.length), [0, 1]);
+  });
+});
+
+describe('pullRequestWithMerge', () => {
+  const named = { number: 12, url: 'https://github.com/me/web/pull/12' };
+  const merge = { mergedAt: '2026-11-01T12:00:00Z', mergedBy: OWNER };
+  const c = (body, author = OWNER) => ({ author, body, at: iso(H), on: 12 });
+
+  test('none without a named pull request', () => {
+    assert.equal(pullRequestWithMerge(null, [], null, OWNER), null);
+  });
+
+  test("merged by auto-merge only with the owner's comment that says so", () => {
+    const told = mergedByAutoMerge('abcdef1234', iso(H));
+    assert.deepEqual(pullRequestWithMerge(named, [c(told)], merge, OWNER), { ...named, ...merge, autoMerged: true });
+    assert.equal(pullRequestWithMerge(named, [c(told, 'mallory')], merge, OWNER).autoMerged, false);
+    assert.equal(pullRequestWithMerge(named, [c(`quoted: ${told}`)], merge, OWNER).autoMerged, false);
   });
 });
