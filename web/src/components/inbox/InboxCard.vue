@@ -52,7 +52,8 @@ const blockers = computed(() => {
 const blocked = computed(() => blockers.value.length > 0);
 const passed = computed(() => blocked.value && stop.value?.confidence != null && stop.value?.needs != null
   && stop.value.confidence >= stop.value.needs);
-const questions = computed(() => stop.value?.blockers?.questions ?? 0);
+// The questions a not-clear stop asks, as text; their lettered options stay under Details.
+const questions = computed(() => stop.value?.blockers?.questions ?? []);
 // A blocked card's detail is the first contradiction, else the first wrong claim; its Details hold the whole stop.
 const shown = computed(() => {
   if (!blocked.value) return detail.value;
@@ -214,12 +215,20 @@ function approveCommit() {
             inline
           />
         </div>
-        <div
-          v-if="blocked && questions > 0"
+        <ol
+          v-if="blocked && questions.length > 0"
           class="dim small questions"
         >
-          {{ plural(questions, 'question') }}
-        </div>
+          <li
+            v-for="(q, i) in questions"
+            :key="i"
+          >
+            <MarkdownText
+              :text="q"
+              inline
+            />
+          </li>
+        </ol>
         <MoreDetails v-if="shown.more && !compact">
           <MarkdownText :text="shown.more" />
         </MoreDetails>
@@ -427,6 +436,7 @@ function approveCommit() {
 .when,.hint{font-size:var(--t-xs)}
 .small{font-size:var(--t-sm)}
 .passed{color:var(--text-2);font-weight:600}
+.questions{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.2rem}
 .chips{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
 .gh{font-size:var(--t-sm);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:2.25rem;padding:0 .9rem;border-radius:var(--r-md);border:1px solid transparent;color:var(--text-2);text-decoration:none;white-space:nowrap}
 .gh:hover{background:var(--surface-2);color:var(--text)}

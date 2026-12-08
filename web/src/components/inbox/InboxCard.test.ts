@@ -116,7 +116,7 @@ const NOT_CLEAR_REASON = 'This issue is not clear enough to build without guessi
 const blocked = (over = {}): Item => stopped({
   label: 'not clear enough', stage: 'gate', confidence: 85, needs: 70, stop: `🏭 **Factory stopped (gate).**\n\n${NOT_CLEAR_REASON}`,
   detail: NOT_CLEAR_REASON.split('\n\n')[0], more: NOT_CLEAR_REASON,
-  blockers: { contradictions: ['Title says rows, body says columns', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: 1 }, ...over,
+  blockers: { contradictions: ['Title says rows, body says columns', 'B'], wrongClaims: ['C: d'], low: ['checkable'], questions: ['Which page?'] }, ...over,
 });
 
 test('a not-clear stop names what blocked it, the reworks chip stays', async () => {
@@ -131,14 +131,14 @@ test('a not-clear stop whose confidence passed says so instead of the bar', asyn
 });
 
 test('a not-clear stop with low confidence keeps the bar and names it first', async () => {
-  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: ['clarity', 'size'], questions: 0 } }));
+  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: ['clarity', 'size'], questions: [] } }));
   expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: confidence 55 · 2 wrong claims · clarity 1/3 · size 1/3 ×2');
   expect(card.findComponent(ConfidenceBar).props()).toEqual({ confidence: 55, needs: 70 });
   expect(card.find('.passed').exists()).toBe(false);
 });
 
 test('a not-clear stop blocked by confidence alone says so', async () => {
-  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: [], low: [], questions: 1 } }));
+  const card = await mountCard(blocked({ confidence: 55, blockers: { contradictions: [], wrongClaims: [], low: [], questions: ['Which page?'] } }));
   expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: confidence 55 ×2');
   expect(card.findComponent(ConfidenceBar).exists()).toBe(true);
   expect(card.find('.detail').exists()).toBe(false);
@@ -150,15 +150,19 @@ test('a blocked card shows the first contradiction as its detail', async () => {
 });
 
 test('a blocked card without contradictions shows the first wrong claim', async () => {
-  const card = await mountCard(blocked({ blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: [], questions: 1 } }));
+  const card = await mountCard(blocked({ blockers: { contradictions: [], wrongClaims: ['C: d', 'E: f'], low: [], questions: ['Which page?'] } }));
   expect(card.find('.detail').text()).toBe('C: d');
 });
 
-test('a blocked card counts its questions', async () => {
-  expect((await mountCard(blocked())).find('.questions').text()).toBe('1 question');
-  const many = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [], questions: 3 } }));
-  expect(many.find('.questions').text()).toBe('3 questions');
-  const none = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [], questions: 0 } }));
+const questionsOf = (card: Awaited<ReturnType<typeof mountCard>>) => card.findAll('ol.questions > li').map((li) => li.text());
+
+test('a blocked card lists its questions, numbered, as markdown', async () => {
+  expect(questionsOf(await mountCard(blocked()))).toEqual(['Which page?']);
+  const many = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [],
+    questions: ['Should this run build that plan?', 'Which `page`?', 'Why?'] } }));
+  expect(questionsOf(many)).toEqual(['Should this run build that plan?', 'Which page?', 'Why?']);
+  expect(many.find('ol.questions code').text()).toBe('page');
+  const none = await mountCard(blocked({ blockers: { contradictions: ['A'], wrongClaims: [], low: [], questions: [] } }));
   expect(none.find('.questions').exists()).toBe(false);
 });
 
@@ -177,12 +181,12 @@ test('a compact blocked card shows the same, without Details', async () => {
   expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('Blocked by: 2 contradictions · 1 wrong claim · checkable 1/3 ×2');
   expect(card.find('.passed').text()).toBe('✓ confidence 85 (needs 70)');
   expect(card.find('.detail').text()).toBe('Title says rows, body says columns');
-  expect(card.find('.questions').text()).toBe('1 question');
+  expect(questionsOf(card)).toEqual(['Which page?']);
   expect(card.find('details.more').exists()).toBe(false);
 });
 
 test('a not-clear stop with nothing to name, or without blockers, looks as before', async () => {
-  for (const blockers of [null, { contradictions: [], wrongClaims: [], low: [], questions: 1 }]) {
+  for (const blockers of [null, { contradictions: [], wrongClaims: [], low: [], questions: ['Which page?'] }]) {
     const detail = 'This issue is not clear enough (confidence 85 of 100, needs 70).';
     const card = await mountCard(blocked({ detail, more: `${detail}\n\nQuestions:\n\n- Which page?`, blockers }));
     expect(card.find('.ic-reason').text().replace(/\s+/g, ' ')).toBe('not clear enough ×2');

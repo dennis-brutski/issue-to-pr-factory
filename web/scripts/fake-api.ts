@@ -137,7 +137,8 @@ function inboxAt(now: number): Inbox {
       stopped(401, 'Support three players', {
         // Confidence passed, so the card names what blocked it: a contradiction and a checkable score of 1.
         label: 'not clear enough', at: ago(5 * 3600), stage: 'gate', confidence: 85, needs: 70,
-        blockers: { contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'], questions: 2 },
+        blockers: { contradictions: ['The title says three players, the body says "up to four".'], wrongClaims: [], low: ['checkable'],
+          questions: ['Does the third player get their own column, or do rounds rotate the dealer across three?', 'What happens to games saved with two players?'] },
         stop: '🏭 **Factory stopped (gate).**\n\n'
           + 'This issue is not clear enough to build without guessing (confidence 85 of 100, needs 70; clarity 2 · size 3 · checkable 1).\n\n'
           + 'Contradictions:\n\n- The title says three players, the body says "up to four".\n\n'
@@ -216,7 +217,7 @@ function historyAt(now: number): HistoryIssue[] {
       runs: [
         run({
           issue: 207, index: 1, startedAt: ago(9000), endedAt: ago(8400), nextAt: ago(5400), stage: 'implement',
-          outcome: { kind: 'stopped', label: 'not clear enough', stage: 'implement' }, usage: { ...usage, costUsd: 0.6 },
+          outcome: { kind: 'stopped', label: 'not clear enough', stage: 'implement', questions: ['Sort high to low, or low to high?'] }, usage: { ...usage, costUsd: 0.6 },
           text: '🏭 **Factory stopped (implement).**\n\nThe issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
           detail: 'The issue is not clear enough to build.',
           more: 'The issue is not clear enough to build.\n\n**Questions**\n\n1. Sort high to low, or low to high?',
