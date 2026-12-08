@@ -333,11 +333,28 @@ test('approve setup stays disabled until every file was scrolled to the end', as
   expect(lastToast()).toBe('Setup approved for a1b2c3d · runs on the next poll');
 });
 
+// The one link around the issue's number and title.
+function expectIssueLink(card: Awaited<ReturnType<typeof mountCard>>, number: number, title: string) {
+  const link = card.find('.ic-h a');
+  expect(link.text()).toBe(`#${number}${title}`);
+  expect(link.attributes()).toMatchObject({
+    href: `https://github.com/acme/score-pad/issues/${number}`, target: '_blank', rel: 'noopener', title: 'Open the issue on GitHub in a new tab',
+  });
+}
+
+test('the number and title of a compact stopped, a compact ready and a full stopped card link to the issue in a new tab', async () => {
+  expectIssueLink(await mountCard(stopped(), true), 1, 'Keep scores after reload');
+  expectIssueLink(await mountCard({ kind: 'ready', item: makeReady(5, { title: 'Dark mode' }) }, true), 5, 'Dark mode');
+  expectIssueLink(await mountCard(stopped()), 1, 'Keep scores after reload');
+});
+
 test('a compact stopped card leaves out Details and GitHub; Answer and retry opens the form on the inbox page', async () => {
   await router.push('/live');
   const card = await mountCard(stopped({ stop: '🏭 **Factory stopped (implement).**\n\na\n\nb' }), true);
   expect(card.find('details').exists()).toBe(false);
-  expect(card.find('a[target=_blank]').exists()).toBe(false);
+  expect(card.findAll('a[target=_blank]')).toHaveLength(1);
+  expectIssueLink(card, 1, 'Keep scores after reload');
+  expect(card.text()).not.toContain('Open on GitHub');
   expect(card.findComponent(AnswerForm).exists()).toBe(false);
   await card.find('[data-answer]').trigger('click');
   await flushPromises();
@@ -349,6 +366,8 @@ test('a compact setup card is a link to the inbox with its files and commit', as
   const card = await mountCard({ kind: 'setup', item: makeSetup({ number: 7, files: ['package.json', '.npmrc'] }) }, true);
   expect(card.element.tagName).toBe('A');
   expect(card.attributes('href')).toBe('/inbox');
+  expect(card.find('a a').exists()).toBe(false);
+  expect(card.findAll('a[target=_blank]')).toHaveLength(0);
   expect(card.find('.files').text()).toBe('package.json · .npmrc · a1b2c3d');
   expect(setupDiff).not.toHaveBeenCalled();
 });
