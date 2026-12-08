@@ -1,5 +1,6 @@
 // What the History pages show of past runs: the search and filters, the totals, the outcome, the timeline and the lanes.
 import type { HistoryIssue, HistoryItem } from '../types';
+import { AUTO_MERGE_RESULTS } from '../../../lib/log-lines.mjs';
 import { duration, money, tokens } from './format';
 import { detailOf } from './inbox';
 
@@ -65,8 +66,8 @@ export function autoMergeShown(run: IssueRun): { text: string; failed: boolean }
   const result = step?.result;
   if (!result) return null;
   const failed = step.ok === false;
-  if (result === 'handed to auto-merge') return { text: `${OUTCOME_MARKS['pull request']} ${result}`, failed };
-  if (result === 'off in the settings') return { text: `auto-merge ${result}`, failed };
+  if (result === AUTO_MERGE_RESULTS.handed) return { text: `${OUTCOME_MARKS['pull request']} ${result}`, failed };
+  if (result === AUTO_MERGE_RESULTS.off) return { text: `auto-merge ${result}`, failed };
   return { text: result, failed };
 }
 

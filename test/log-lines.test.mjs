@@ -201,3 +201,31 @@ test('the factory writes each step text in FACTORY_STEPS, the list the cockpit k
   }
   assert.deepEqual([...written].sort(), [...lines.FACTORY_STEPS].sort());
 });
+
+test('the factory times each step under a name in TIMED_STEPS, the list the History page knows, and the list holds no other', async () => {
+  const { readFile } = await import('node:fs/promises');
+  // The name argument of each timed step (steps.jsonl): one not in the list could be one the History page does not know.
+  const call = /\b(?:timed|stepTime|inTurn)\(([^;]*?)\)/g;
+  const written = new Set();
+  for (const file of ['run', 'stages']) {
+    const src = await readFile(new URL(`../lib/${file}.mjs`, import.meta.url), 'utf8');
+    for (const [, args] of src.matchAll(call)) {
+      for (const [, quoted] of (args.split(',')[1] ?? '').matchAll(/'([^']*)'/g)) {
+        assert.ok(lines.TIMED_STEPS.includes(quoted), `lib/${file}.mjs times the step "${quoted}", which TIMED_STEPS does not list`);
+        written.add(quoted);
+      }
+    }
+  }
+  assert.deepEqual([...written].sort(), [...lines.TIMED_STEPS].sort());
+});
+
+test('the factory writes the auto-merge results the History page words from AUTO_MERGE_RESULTS, not its own literals', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../lib/stages.mjs', import.meta.url), 'utf8');
+  assert.deepEqual(lines.AUTO_MERGE_RESULTS, { handed: 'handed to auto-merge', off: 'off in the settings' });
+  for (const result of Object.values(lines.AUTO_MERGE_RESULTS)) {
+    assert.ok(!src.includes(`'${result}'`), `lib/stages.mjs writes "${result}" as its own literal`);
+  }
+  assert.match(src, /AUTO_MERGE_RESULTS\.handed/);
+  assert.match(src, /AUTO_MERGE_RESULTS\.off/);
+});
