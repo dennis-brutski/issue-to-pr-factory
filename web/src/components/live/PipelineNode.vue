@@ -71,5 +71,5 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
 /* The dot fills the ring's inner box and is drawn at its centre: a box of its own would round to whole pixels apart from the ring and sit off-centre. */
 .live{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .live circle{fill:var(--run);transform-box:view-box;transform-origin:50% 50%;animation:pulse var(--d-pulse) ease-in-out infinite}
-.nd.compact{--sz:2rem;--nw:4.7rem}.nd.compact .nd-name{font-size:var(--t-xs)}
+.nd.compact{--sz:2rem;--nw:4.7rem;flex:1 1 var(--nw);width:auto;min-width:0;max-width:var(--nw)}.nd.compact .nd-name{font-size:var(--t-xs)}
 </style>

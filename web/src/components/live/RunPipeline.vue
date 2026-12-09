@@ -19,9 +19,9 @@ watch(() => props.run.issue, () => { open.value = new Set(); });
 
 const all = computed(() => rounds(props.run, now.value));
 
-/** One round as the pipeline draws it: folded, or its steps in rows of at most 8 (6 compact). */
+/** One round as the pipeline draws it: folded, or its steps in rows of at most 8. */
 const shown = computed(() => {
-  const max = props.compact ? 6 : 8;
+  const max = 8;
   const n = all.value.length;
   return all.value.map((round: Round, i) => {
     const last = i === n - 1;
