@@ -23,9 +23,11 @@ const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue :
 
 const running = computed(() => store.runningOldestFirst);
 const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter(keep).slice(0, 3);
-// A parked or failed run is not finished, so it gets its own list.
+// A stopped run whose issue is queued again was answered: it no longer waits for the owner.
+const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== undefined;
+// A parked or failed run is not finished, so it gets its own list. An answered one is shown under Queued.
 const endedSections = computed(() => [
-  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done') },
+  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done' && !answered(r)) },
   { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
 ]);
 // While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
@@ -33,8 +35,6 @@ const SKELETON = [{ label: 'Running', widths: [80, 60] }, { label: 'Queued', wid
 // Until the inbox is read, nobody knows what is queued: the count shows a dash and no "empty" line.
 const known = computed(() => inbox.inbox !== null);
 const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } as const;
-// A stopped run whose issue is queued again was answered: it no longer waits for the owner.
-const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== undefined;
 </script>
 
 <template>
@@ -155,22 +155,12 @@ const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== 
           :to="`/history/${r.issue}`"
           :title="`Open the history of #${r.issue}`"
         >
-          <StatusDot :tone="answered(r) ? 'idle' : tones[r.status]" />
+          <StatusDot :tone="tones[r.status]" />
           <div class="rr-b">
             <div class="rr-t">
               <IssueTag :issue="r.issue" /><span class="rr-title dim">{{ r.title }}</span>
             </div>
-            <div
-              v-if="answered(r)"
-              class="rr-meta"
-              title="Answered: runs again when a slot is free"
-            >
-              <span class="mono dim">{{ r.stage }}</span> · answered · queued
-            </div>
-            <div
-              v-else
-              class="rr-meta"
-            >
+            <div class="rr-meta">
               <span class="mono dim">{{ r.stage }}</span><template v-if="r.end">
                 · {{ r.end }}
               </template>
