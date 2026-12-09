@@ -77,10 +77,21 @@ test('12 steps in one round go on a second row with no heading, led in by a conn
   expect(p.findAll('.nd.lead').map((n) => n.find('.nd-name').text())).toEqual(['step8']);
 });
 
-test('compact, a row holds at most six steps', () => {
+test('compact, a row holds at most eight steps', () => {
   const steps = Array.from({ length: 12 }, (_, i) => step(`step${i}`, NOW - 100_000 + i * 1000));
   const p = mount(RunPipeline, { props: { run: run(steps, { stage: 'other' }), compact: true } });
-  expect(p.findAll('.trk').map((r) => r.findAll('.nd').length)).toEqual([6, 6]);
+  expect(p.findAll('.trk').map((r) => r.findAll('.nd').length)).toEqual([8, 4]);
+});
+
+test('compact, an implement round is one row ending in push and pull request', () => {
+  const names = ['setup', 'gate', 'implement', 'review', 'brakes', 'checks'];
+  const steps = names.map((n, i) => step(n, NOW - 100_000 + i * 1000));
+  const p = mount(RunPipeline, { props: { run: run(steps, { stage: 'implement' }), compact: true } });
+  const rows = p.findAll('.trk');
+  expect(rows).toHaveLength(1);
+  const nodes = rows[0].findAll('.nd');
+  expect(nodes).toHaveLength(8);
+  expect(nodes.slice(-2).map((n) => n.find('.nd-name').text())).toEqual(['push', 'pull request']);
 });
 
 test('a next step has the dashed class, a running one says so to a screen reader', () => {
