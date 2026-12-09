@@ -269,3 +269,38 @@ test("a step's block in the lanes has its words and its hover", () => {
   expect(factory.blocks[0].title).toContain("Runs the branch's new and changed test files");
   expect(agent.blocks[0].title).toBe('ponder');
 });
+
+test('steps seconds apart on a long axis come out as one block, each named in the hover', () => {
+  const run = issueRun({
+    endedAt: min(30),
+    steps: [step('setup', min(0), 2000), step('checks', min(0) + 5000, 2000)],
+    waits: [{ from: min(5), to: min(30) }],
+  });
+  const lanes = lanesOf(run, min(40));
+  const factory = lanes[1].blocks;
+  expect(factory).toHaveLength(1);
+  expect(factory[0].text).toBe('2 steps');
+  expect(factory[0].title).toContain('setup');
+  expect(factory[0].title).toContain('checks');
+  expect(factory[0].left).toBe(0);
+  expect(factory[0].width).toBeCloseTo((7000 / (30 * 60_000)) * 100, 6);
+  expect(sum(lanes)).toBeLessThanOrEqual(100 + 1e-6);
+});
+
+test('a failed step inside a combined block makes it a failed block', () => {
+  const run = issueRun({ endedAt: min(30), steps: [step('setup', min(0), 2000), step('checks', min(0) + 5000, 2000, false)], waits: [{ from: min(5), to: min(30) }] });
+  expect(lanesOf(run, min(40))[1].blocks.map((b) => b.tone)).toEqual(['b-fail']);
+});
+
+test('steps 1.5% of the axis apart come out as one block: the min-width of a block on a narrow lane covers that gap', () => {
+  const run = issueRun({ endedAt: min(100), steps: [step('setup', min(0), 6000), step('checks', 6000 + min(1.5), 6000)] });
+  const factory = lanesOf(run, min(100))[1].blocks;
+  expect(factory.map((b) => b.text)).toEqual(['2 steps']);
+});
+
+test('a step inside a long step joins it, even when a short step lies between them', () => {
+  const run = issueRun({ endedAt: min(30), steps: [step('setup', min(0), 10 * 60_000), step('checks', min(1), 1000), step('auto-merge', min(9), 1000)] });
+  const factory = lanesOf(run, min(30))[1].blocks;
+  expect(factory.map((b) => b.text)).toEqual(['3 steps']);
+  expect(factory[0].width).toBeCloseTo((10 / 30) * 100, 6);
+});

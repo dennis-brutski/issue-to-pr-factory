@@ -167,7 +167,9 @@ export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
 
 /**
  * A block in a lane: where it starts and how wide it is, in % of the run's time, its colour class, its words, and its
- * hover: the words, then the step's or session's hover text when it has one.
+ * hover. A block for one step, session or wait has that one's words, and its hover is the words, then the step's or
+ * session's hover text when it has one. A block joined from several that are too close to tell apart has the words
+ * "N steps", "N sessions" or "N waits", and its hover is every member's hover, one per line.
  */
 interface LaneBlock { left: number; width: number; tone: 'b-done' | 'b-hatch' | 'b-fail'; text: string; title: string }
 export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
@@ -175,6 +177,8 @@ export interface Lane { name: 'agent' | 'you' | 'factory'; blocks: LaneBlock[] }
 /**
  * "Who spent the time": a lane each for the agent's sessions, the factory's steps and the owner's waits, everything
  * to scale, waits and gaps included. The axis runs from the run's start to the later of its end and its last wait's end.
+ * Blocks in a lane that overlap or are less than 2% of the axis apart would be drawn on top of each other, as a block
+ * is never narrower than its CSS min-width: they become one block, failed when any of them failed.
  * @param run the run
  * @param now in epoch milliseconds: the end of a wait still open
  * @returns the lanes; the one for you only when the run has waits
@@ -188,8 +192,24 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
     return { left: ((a - start) / span) * 100, width: ((b - a) / span) * 100, tone, text, title: hover ? `${text}\n${hover}` : text };
   };
   const rows = timelineOf(run, now);
-  const lane = (kind: TimelineRow['kind']) => rows.filter((r) => r.kind === kind)
-    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name, r.title));
+  const nouns = { agent: 'sessions', factory: 'steps', wait: 'waits' };
+  // Blocks closer than this share of the axis would be drawn on top of each other: they become one. A block is at
+  // least .3rem (about 4.8px) wide in HistoryRun.vue, and the narrowest lane is about 270px, so 4.8 / 270 ≈ 1.8%.
+  const NEAR = 2;
+  const join = (kind: TimelineRow['kind'], blocks: LaneBlock[]): LaneBlock[] => blocks.reduce<LaneBlock[][]>((groups, b) => {
+    const last = groups.at(-1);
+    // The gap counts from the group's furthest end, so a block inside a long one joins it.
+    if (last && b.left - Math.max(...last.map((x) => x.left + x.width)) < NEAR) last.push(b);
+    else groups.push([b]);
+    return groups;
+  }, []).map((g) => {
+    if (g.length === 1) return g[0];
+    const left = g[0].left, end = Math.max(...g.map((b) => b.left + b.width));
+    return { left, width: end - left, tone: g.some((b) => b.tone === 'b-fail') ? 'b-fail' : g[0].tone,
+      text: `${g.length} ${nouns[kind]}`, title: g.map((b) => b.title).join('\n') };
+  });
+  const lane = (kind: TimelineRow['kind']) => join(kind, rows.filter((r) => r.kind === kind)
+    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name, r.title)));
   return [
     { name: 'agent' as const, blocks: lane('agent') },
     { name: 'factory' as const, blocks: lane('factory') },
