@@ -289,7 +289,7 @@ const FITS = 12;
               <div
                 v-for="(b, i) in lane.blocks"
                 :key="i"
-                :class="['blk', b.tone]"
+                :class="['blk', b.tone, { txt: b.width >= FITS }]"
                 :style="{ left: `${b.left}%`, width: `${b.width}%` }"
                 :title="b.title"
               >
@@ -419,7 +419,8 @@ const FITS = 12;
 .lanes{position:relative;padding:0 1.1rem 0 5rem}
 .lane{position:relative;height:2.75rem;border-top:1px solid var(--line)}.lane:last-of-type{border-bottom:1px solid var(--line)}
 .lane-l{position:absolute;left:-4rem;top:0;bottom:0;display:flex;align-items:center;font-size:var(--t-xs);font-weight:600;color:var(--text-2)}
-.blk{position:absolute;top:.5rem;bottom:.5rem;border-radius:.3rem;min-width:.3rem;font-size:var(--t-xs);font-weight:600;display:flex;align-items:center;padding:0 .35rem;overflow:hidden;white-space:nowrap}
+.blk{position:absolute;top:.5rem;bottom:.5rem;border-radius:.3rem;min-width:.3rem;font-size:var(--t-xs);font-weight:600;display:flex;align-items:center;overflow:hidden;white-space:nowrap}
+.blk.txt{padding:0 .35rem}
 .b-done{background:var(--done-bg);color:var(--done);border:1px solid color-mix(in srgb,var(--done) 45%,transparent)}
 .b-hatch{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px);color:var(--wait);border:1px dashed var(--wait)}
 .b-fail{background:var(--fail-bg);color:var(--fail);border:1px solid var(--fail)}

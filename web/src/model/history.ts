@@ -188,8 +188,23 @@ export function lanesOf(run: IssueRun, now: number): Lane[] {
     return { left: ((a - start) / span) * 100, width: ((b - a) / span) * 100, tone, text, title: hover ? `${text}\n${hover}` : text };
   };
   const rows = timelineOf(run, now);
-  const lane = (kind: TimelineRow['kind']) => rows.filter((r) => r.kind === kind)
-    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name, r.title));
+  const nouns = { agent: 'sessions', factory: 'steps', wait: 'waits' };
+  // Blocks closer than this share of the axis would be drawn on top of each other: they become one.
+  const NEAR = 1;
+  const join = (kind: TimelineRow['kind'], blocks: LaneBlock[]): LaneBlock[] => blocks.reduce<LaneBlock[][]>((groups, b) => {
+    const last = groups.at(-1);
+    const prev = last?.at(-1);
+    if (last && prev && b.left - (prev.left + prev.width) < NEAR) last.push(b);
+    else groups.push([b]);
+    return groups;
+  }, []).map((g) => {
+    if (g.length === 1) return g[0];
+    const left = g[0].left, end = Math.max(...g.map((b) => b.left + b.width));
+    return { left, width: end - left, tone: g.some((b) => b.tone === 'b-fail') ? 'b-fail' : g[0].tone,
+      text: `${g.length} ${nouns[kind]}`, title: g.map((b) => b.title).join('\n') };
+  });
+  const lane = (kind: TimelineRow['kind']) => join(kind, rows.filter((r) => r.kind === kind)
+    .map((r) => block(r.at, r.at + r.ms, kind === 'wait' ? 'b-hatch' : r.failed ? 'b-fail' : 'b-done', kind === 'wait' ? duration(r.ms / 1000) : r.name, r.title)));
   return [
     { name: 'agent' as const, blocks: lane('agent') },
     { name: 'factory' as const, blocks: lane('factory') },

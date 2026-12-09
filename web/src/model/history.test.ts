@@ -269,3 +269,25 @@ test("a step's block in the lanes has its words and its hover", () => {
   expect(factory.blocks[0].title).toContain("Runs the branch's new and changed test files");
   expect(agent.blocks[0].title).toBe('ponder');
 });
+
+test('steps seconds apart on a long axis come out as one block, each named in the hover', () => {
+  const run = issueRun({
+    endedAt: min(30),
+    steps: [step('setup', min(0), 2000), step('checks', min(0) + 5000, 2000)],
+    waits: [{ from: min(5), to: min(30) }],
+  });
+  const lanes = lanesOf(run, min(40));
+  const factory = lanes[1].blocks;
+  expect(factory).toHaveLength(1);
+  expect(factory[0].text).toBe('2 steps');
+  expect(factory[0].title).toContain('setup');
+  expect(factory[0].title).toContain('checks');
+  expect(factory[0].left).toBe(0);
+  expect(factory[0].width).toBeCloseTo((7000 / (30 * 60_000)) * 100, 6);
+  expect(sum(lanes)).toBeLessThanOrEqual(100 + 1e-6);
+});
+
+test('a failed step inside a combined block makes it a failed block', () => {
+  const run = issueRun({ endedAt: min(30), steps: [step('setup', min(0), 2000), step('checks', min(0) + 5000, 2000, false)], waits: [{ from: min(5), to: min(30) }] });
+  expect(lanesOf(run, min(40))[1].blocks.map((b) => b.tone)).toEqual(['b-fail']);
+});
