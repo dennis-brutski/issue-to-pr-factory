@@ -225,21 +225,30 @@ test('while the inbox is not read, Queued shows a dash, not empty', async () => 
   expect(queued.text()).not.toContain('empty');
 });
 
-test('a stopped run whose issue is queued again says answered · queued, not its reason', async () => {
+test('a stopped run whose issue is queued again is listed under Queued only', async () => {
   const rail = await mountRail([
     run(609, { status: 'parked', endedAt: NOW - 1000, end: 'This issue is not clear' }),
     run(7, { status: 'parked', endedAt: NOW - 2000, end: 'needs a human' }),
   ]);
   useInboxStore().inbox = makeInbox({ queued: [makeQueued(612, { slot: 609 })] });
   await rail.vm.$nextTick();
-  expect(issues(rail, 'stopped')).toEqual(['#609', '#7']);
-  const [answered, stopped] = rail.findAll('[data-section=stopped] .rrow');
-  expect(answered.find('.rr-meta').text()).toBe('implement · answered · queued');
-  expect(answered.find('.rr-meta').text()).not.toContain('not clear');
-  expect(answered.find('.rr-meta').attributes('title')).toBe('Answered: runs again when a slot is free');
-  expect(answered.find('.dot').classes()).not.toContain('wait');
+  expect(issues(rail, 'stopped')).toEqual(['#7']);
+  expect(issues(rail, 'queued')).toContain('#612');
+  const stopped = rail.find('[data-section=stopped] .rrow');
   expect(stopped.find('.rr-meta').text()).toBe('implement · needs a human');
   expect(stopped.find('.dot').classes()).toContain('wait');
+});
+
+test('answered runs do not take one of the three Stopped places', async () => {
+  const rail = await mountRail([
+    run(1, { status: 'parked', endedAt: NOW - 1000, end: 'a' }),
+    run(2, { status: 'parked', endedAt: NOW - 2000, end: 'b' }),
+    run(3, { status: 'parked', endedAt: NOW - 3000, end: 'c' }),
+    run(4, { status: 'parked', endedAt: NOW - 4000, end: 'd' }),
+  ]);
+  useInboxStore().inbox = makeInbox({ queued: [makeQueued(1, { slot: 1 })] });
+  await rail.vm.$nextTick();
+  expect(issues(rail, 'stopped')).toEqual(['#2', '#3', '#4']);
 });
 
 test('until the inbox is read, a stopped run shows its reason', async () => {
