@@ -291,3 +291,16 @@ test('a failed step inside a combined block makes it a failed block', () => {
   const run = issueRun({ endedAt: min(30), steps: [step('setup', min(0), 2000), step('checks', min(0) + 5000, 2000, false)], waits: [{ from: min(5), to: min(30) }] });
   expect(lanesOf(run, min(40))[1].blocks.map((b) => b.tone)).toEqual(['b-fail']);
 });
+
+test('steps 1.5% of the axis apart come out as one block: the min-width of a block on a narrow lane covers that gap', () => {
+  const run = issueRun({ endedAt: min(100), steps: [step('setup', min(0), 6000), step('checks', 6000 + min(1.5), 6000)] });
+  const factory = lanesOf(run, min(100))[1].blocks;
+  expect(factory.map((b) => b.text)).toEqual(['2 steps']);
+});
+
+test('a step inside a long step joins it, even when a short step lies between them', () => {
+  const run = issueRun({ endedAt: min(30), steps: [step('setup', min(0), 10 * 60_000), step('checks', min(1), 1000), step('auto-merge', min(9), 1000)] });
+  const factory = lanesOf(run, min(30))[1].blocks;
+  expect(factory.map((b) => b.text)).toEqual(['3 steps']);
+  expect(factory[0].width).toBeCloseTo((10 / 30) * 100, 6);
+});
