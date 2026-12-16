@@ -186,6 +186,35 @@ test('until fails at once with the exit code when no factory is running any more
   } finally { w.close(); }
 });
 
+test('awaiting a factory that keeps polling fails after the exit limit with its output, and stops it', async () => {
+  const w = await world({ exitLimitMs: 3000 });
+  try {
+    const f = w.start();
+    await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
+    const t0 = Date.now();
+    await assert.rejects(async () => { await f.exited; }, { message: /^the factory did not exit within 3 s\n--- factory output ---\n[\s\S]*0 eligible/ });
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+    await w.until(() => f.proc.exitCode !== null || f.proc.signalCode !== null, 5000, 'the factory to be stopped');
+    assert.equal(f.proc.signalCode, 'SIGKILL');
+  } finally { w.close(); }
+});
+
+test('a factory nobody awaits outlives the exit limit without an unhandled rejection', async () => {
+  const w = await world({ exitLimitMs: 500 });
+  const rejections = [];
+  const onRejection = (e) => rejections.push(e);
+  process.on('unhandledRejection', onRejection);
+  try {
+    const f = w.start();
+    await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(f.proc.exitCode, null, 'still running');
+    f.signal('SIGINT');
+    assert.equal(await f.exited, 0);
+    assert.deepEqual(rejections, []);
+  } finally { process.off('unhandledRejection', onRejection); w.close(); }
+});
+
 test('until still resolves a true condition after the factory exited', async () => {
   const w = await world({ settings: { baseBranch: 'missing' } });
   try {
