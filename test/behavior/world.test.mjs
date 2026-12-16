@@ -186,17 +186,18 @@ test('until fails at once with the exit code when no factory is running any more
   } finally { w.close(); }
 });
 
-test('awaiting a factory that keeps polling fails after the exit limit with its output, and stops it', async () => {
+// The time limit and t.after keep this test from hanging where the exit limit is missing (a run on the base):
+// the timeout cancels the test, and t.after still stops the factory, which would otherwise keep the file running.
+test('awaiting a factory that keeps polling fails after the exit limit with its output, and stops it', { timeout: 60_000 }, async (t) => {
   const w = await world({ exitLimitMs: 3000 });
-  try {
-    const f = w.start();
-    await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
-    const t0 = Date.now();
-    await assert.rejects(async () => { await f.exited; }, { message: /^the factory did not exit within 3 s\n--- factory output ---\n[\s\S]*0 eligible/ });
-    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
-    await w.until(() => f.proc.exitCode !== null || f.proc.signalCode !== null, 5000, 'the factory to be stopped');
-    assert.equal(f.proc.signalCode, 'SIGKILL');
-  } finally { w.close(); }
+  t.after(() => w.close());
+  const f = w.start();
+  await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
+  const t0 = Date.now();
+  await assert.rejects(async () => { await f.exited; }, { message: /^the factory did not exit within 3 s\n--- factory output ---\n[\s\S]*0 eligible/ });
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  await w.until(() => f.proc.exitCode !== null || f.proc.signalCode !== null, 5000, 'the factory to be stopped');
+  assert.equal(f.proc.signalCode, 'SIGKILL');
 });
 
 test('a factory nobody awaits outlives the exit limit without an unhandled rejection', async () => {
