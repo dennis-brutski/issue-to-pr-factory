@@ -58,3 +58,10 @@ test('inboxOf: each stop carries what the issue or pull request asks for', () =>
   const [s] = inboxOf([item(5, [says(STOP, 1)], { body: 'Make the button blue.' })], cfg, () => false);
   assert.equal(s.body, 'Make the button blue.');
 });
+
+test("with a bot, the stop is the bot's and the answers are any approver's", () => {
+  const who = { ...cfg, bot: 'dennis-factory', approvers: [OWNER, 'tim'] };
+  const comments = [says(STOP, 1, OWNER), says(STOP, 2, 'dennis-factory'), says('do X', 3), says('and Y', 4, 'tim'), says('no', 5, 'sam')];
+  assert.deepEqual(stopOf(comments, who), { stop: STOP, at: at(2), answers: ['do X', 'and Y'] });
+  assert.deepEqual(inboxOf([item(4, comments)], who, () => false).map((s) => s.answers), [['do X', 'and Y']]);
+});

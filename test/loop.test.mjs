@@ -205,6 +205,26 @@ test('preflight fails when gh is logged in as someone else', async () =>
   assert.rejects(preflight(fakes({ login: 'mallory' }).deps), /mallory/));
 test('the wrong-login error points to Getting started in the README', async () =>
   assert.rejects(preflight(fakes({ login: 'mallory' }).deps), /see "Getting started" in the README/));
+describe('preflight with a bot', () => {
+  const withBot = (bot, owner) => {
+    const d = fakes({ login: bot });
+    d.deps.cfg = { ...config, bot: 'dennis-factory', botGhDir: '/home/me/.config/gh/factory' };
+    d.deps.ownerGh = { authenticatedLogin: async () => owner };
+    return d.deps;
+  };
+  test("passes when the person's gh is the owner and the bot folder's gh is the bot", async () =>
+    assert.equal(await preflight(withBot('dennis-factory', 'dennis-brutski')), undefined));
+  test("names the bot and its folder when the bot folder's gh is someone else", async () => {
+    const e = await preflight(withBot('dennis-brutski', 'dennis-brutski')).catch((x) => x);
+    assert.match(e.message, /logged in as dennis-brutski, not dennis-factory/);
+    assert.match(e.message, /GH_CONFIG_DIR=\/home\/me\/\.config\/gh\/factory gh auth login/);
+  });
+  test("names the owner when the person's gh is someone else", async () => {
+    const e = await preflight(withBot('dennis-factory', 'mallory')).catch((x) => x);
+    assert.match(e.message, /gh is logged in as mallory, not dennis-brutski/);
+    assert.match(e.message, /owner in local\.mjs/);
+  });
+});
 test('a park is logged once, with every line of its reason', async () => {
   const d = fakes({ candidates: [issue(9)] });
   d.deps.runItem = async () => ({ outcome: 'parked', detail: 'touches protected files:\n- test/a.test.js\n- test/b.test.js' });
@@ -944,4 +964,20 @@ describe('clearClosedStops', () => {
     await Promise.all(running.values());
     assert.deepEqual(d.labelsRemoved, ['5:agent:needs-human']);
   });
+});
+test("preflight says how to log in the bot when its folder's gh is not logged in", async () => {
+  const d = fakes();
+  d.deps.cfg = { ...config, bot: 'dennis-factory', botGhDir: '/home/me/.config/gh/factory' };
+  d.deps.gh.authenticatedLogin = async () => { throw new Error('gh api user failed: not logged in'); };
+  d.deps.ownerGh = { authenticatedLogin: async () => 'dennis-brutski' };
+  await assert.rejects(preflight(d.deps), /may not be logged in as dennis-factory: gh api user failed: not logged in.*GH_CONFIG_DIR=/);
+});
+test("preflight keeps the cause when the bot folder's gh fails", async () => {
+  const d = fakes();
+  d.deps.cfg = { ...config, bot: 'dennis-factory', botGhDir: '/home/me/.config/gh/factory' };
+  d.deps.gh.authenticatedLogin = async () => { throw new Error('gh api user failed: connect ETIMEDOUT'); };
+  d.deps.ownerGh = { authenticatedLogin: async () => 'dennis-brutski' };
+  const e = await preflight(d.deps).catch((x) => x);
+  assert.match(e.message, /connect ETIMEDOUT/);
+  assert.match(e.message, /GH_CONFIG_DIR=\/home\/me\/\.config\/gh\/factory/);
 });

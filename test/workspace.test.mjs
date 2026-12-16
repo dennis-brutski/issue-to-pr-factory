@@ -152,6 +152,26 @@ describe('worktrees and branches', () => {
     await git(dir, 'commit', '-q', '--amend', '-m', 'rewritten');
     await assert.rejects(ws.push(dir, 'factory/issue-7', (await ws.headInfo(dir)).sha));
   });
+  test("with the bot's gh folder, push still publishes the branch", async () => {
+    const { dir } = await ws.ensureWorktree(root, 7, 'master'); await commitFile(dir, 'x.txt');
+    await ws.push(dir, 'factory/issue-7', (await ws.headInfo(dir)).sha, join(root, 'gh-factory'));
+    assert.match(await git(seed, 'ls-remote', origin, 'factory/issue-7'), /factory\/issue-7/);
+  });
+  test("the bot's credential replaces the person's git helpers with gh in the bot's folder", async () => {
+    const dir = tempDir('factory-cred-');
+    // A gh that answers the credential request with the folder it was given, and the person's own helper in their git config.
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'gh'), '#!/bin/sh\ncat >/dev/null\necho username=x-access-token\necho "password=$GH_CONFIG_DIR"\n');
+    chmodSync(join(dir, 'bin', 'gh'), 0o755);
+    writeFileSync(join(dir, 'gitconfig'), '[credential]\n\thelper = "!f() { echo username=person; echo password=persons-token; }; f"\n[credential "https://github.com"]\n\thelper = "!f() { echo password=persons-gh-token; }; f"\n');
+    const { config, env } = ws.botCredential('/home/me/.config/gh/factory');
+    const r = await run('git', [...config, 'credential', 'fill'], {
+      input: 'protocol=https\nhost=github.com\n\n',
+      env: { ...env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /^password=\/home\/me\/\.config\/gh\/factory$/m);
+  });
   test('removeWorktree leaves no directory and no local branch', async () => {
     const { dir } = await ws.ensureWorktree(root, 7, 'master');
     writeFileSync(join(dir, 'stray.txt'), 's');
