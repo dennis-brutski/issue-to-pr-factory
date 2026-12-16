@@ -2,6 +2,8 @@
 export const config = {
   owner: null, // GitHub login whose labels and comments count; gh must be logged in as it. Required: set yours in local.mjs
   ownerName: null, // what the prompts call you; null = your owner login
+  approvers: null, // GitHub logins whose trigger labels, issue edits and comments count; null = [owner]
+  bot: null, // the factory's machine account, logged in to gh in ~/.config/gh/factory; null = owner (one account for both)
   remoteUrl: null, // null = https://github.com/<repo>.git
   runDir: null, // null = runs/<target>
   setup: [], // [cmd, [args]] run before the first agent session, confined, with network
