@@ -42,7 +42,7 @@ This is what a run looks like in the terminal. The log scrolls; under it, the **
 - **Trusted:** the base commit GitHub reports, your review, and the confinement.
 - **Assumed hostile:** issue text, agent output, and branch code until the checks pass.
 - Treat issue text as untrusted input: it goes into every prompt.
-- Only labels and comments by you count; anyone else's are ignored.
+- Only labels and comments by you count (and by the `approvers` you list, and the factory's own bot); anyone else's are ignored.
 
 ## ⚠ Risks you accept
 - ⚠ Agents run Claude Code with your login (`~/.claude`) and spend your Claude plan.
@@ -69,6 +69,15 @@ Then:
    export default { owner: 'your-github-login', ownerName: 'Alex' };
    ```
    `owner` is your GitHub login: only labels and comments by that account count, and `gh` must be logged in as it. The factory does not start without it. In the rest of this README, "you" means the owner. `ownerName` is what the agents call you.
+
+   Without more, the factory posts and pushes as you. To give it a GitHub account of its own (a **bot**), so its comments, labels, pull requests and pushes show under that account:
+   1. Sign up the bot's account on GitHub by hand, for example `alex-factory`, and turn on two-factor authentication for it. GitHub allows one machine account per person, besides your own.
+   2. Invite it as a collaborator on the target repo, then accept the invitation while signed in as the bot.
+   3. Log `gh` in as the bot in its own folder, so your own `gh` login stays as it is: `GH_CONFIG_DIR=~/.config/gh/factory gh auth login`. Use the browser flow, or a classic token with the `repo` scope (fine-grained tokens do not reach another person's repo).
+   4. Set `bot: 'alex-factory'` in `local.mjs`.
+   5. Say in the bot's GitHub profile who owns it, for example "Machine account, owned by alex".
+
+   At start the factory checks both logins: your `gh` must be the owner, the bot folder's `gh` the bot. The cockpit's buttons still act as you. `approvers` lists the logins whose labels, issue edits and comments count (default: just you); the bot's own labels always count for its own factory.
 2. Write `targets/<name>.mjs` for your repository, a **target** (fields in [Targets](docs/targets.md)). Targets are git-ignored, like `local.mjs`. A minimal one:
    ```js
    export default {
