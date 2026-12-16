@@ -39,6 +39,9 @@ let out = '', code = 0, delay = 0;
 try {
   const s = JSON.parse(readFileSync(file, 'utf8'));
   s.calls.push(argv);
+  // gh run with the bot's folder (GH_CONFIG_DIR) answers and acts as the bot; the person's login comes back before the write.
+  const person = s.login;
+  if (s.bot && process.env.GH_CONFIG_DIR === s.bot.configDir) s.login = s.bot.login;
   const item = (n) => s.items.find((i) => i.number === Number(n)) ?? die(`fake gh: no item #${n} (HTTP 404)`);
   const url = (repo, n) => `https://github.com/${repo}/pull/${n}`;
   const unsupported = () => die(`fake gh: unsupported command: ${argv.join(' ')}`, 2);
@@ -205,6 +208,7 @@ try {
     out = JSON.stringify(s.items.filter((i) => i.kind === 'issue').sort((a, b) => b.number - a.number).slice(0, limit).map((i) => ({ number: i.number, title: i.title })));
   } else unsupported();
 
+  s.login = person;
   writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 1));
   renameSync(`${file}.tmp`, file); // readers never see a half-written file
 } finally { rmSync(lockFile, { force: true }); }

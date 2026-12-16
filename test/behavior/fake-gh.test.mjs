@@ -583,3 +583,41 @@ describe("one item's history", () => {
     await assert.rejects(gh.repoName(cfg), (e) => gh.notFound(e));
   });
 });
+
+describe('gh as the bot', () => {
+  const BOT_DIR = '/home/me/.config/gh/factory';
+  let stateFile;
+  const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+
+  beforeEach(() => {
+    if (!existsSync(join(BIN, 'gh'))) throw new Error(`fake gh missing at ${BIN}/gh`);
+    stateFile = join(tempDir('fake-gh-bot-'), 'state.json');
+    // The fake answers as bot.login only when gh runs with the bot's folder in GH_CONFIG_DIR.
+    writeFileSync(stateFile, JSON.stringify({
+      login: 'dennis-brutski', bot: { login: 'dennis-factory', configDir: BOT_DIR }, nextNumber: 2, calls: [],
+      items: [{ number: 1, kind: 'issue', title: 'Fix a', body: 'Do it.', author: 'dennis-brutski', state: 'OPEN',
+        labels: [], labelEvents: [], comments: [] }],
+    }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  });
+
+  test("asBot runs every gh call in the bot's folder; the module's own calls stay the person's", async () => {
+    const bot = gh.asBot(BOT_DIR);
+    assert.equal(await bot.authenticatedLogin(), 'dennis-factory');
+    assert.equal(await gh.authenticatedLogin(), 'dennis-brutski');
+    await bot.comment(cfg, 1, '🏭 hello');
+    await bot.addLabel(cfg, 1, 'agent:in-progress');
+    await gh.addLabel(cfg, 1, 'agent:implement');
+    await bot.removeLabel(cfg, 1, 'agent:in-progress');
+    const [item] = state().items;
+    assert.deepEqual(item.comments.map((c) => c.author), ['dennis-factory']);
+    assert.deepEqual(item.labelEvents.map((e) => [e.label, e.actor]), [['agent:in-progress', 'dennis-factory'], ['agent:implement', 'dennis-brutski']]);
+    assert.deepEqual(item.labelRemovals.map((e) => e.actor), ['dennis-factory']);
+    assert.equal(state().login, 'dennis-brutski');
+  });
+
+  test('asBot without a folder is the person\'s gh, as with one account', async () => {
+    assert.equal(await gh.asBot(null).authenticatedLogin(), 'dennis-brutski');
+  });
+});
