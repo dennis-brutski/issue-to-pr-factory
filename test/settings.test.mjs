@@ -151,6 +151,20 @@ test("a bot set in local.mjs posts through gh's factory folder; approvers are ke
   assert.deepEqual([cfg.bot, cfg.approvers], ['alex-factory', ['alex', 'tim']]);
   assert.match(String(cfg.botGhDir), /\/\.config\/gh\/factory$/);
 });
+test("a bot with an SSH remoteUrl stops the factory: git would push with the person's SSH key, not as the bot", async () => {
+  for (const remoteUrl of ['git@github.com:a/b.git', 'ssh://git@github.com/a/b.git', 'http://github.com/a/b.git']) {
+    const local = `export default { owner: 'alex', bot: 'alex-factory', remoteUrl: ${JSON.stringify(remoteUrl)} };\n`;
+    await assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, local) }), /remoteUrl must be an https URL when bot is set.*credential helper/);
+  }
+});
+test('a bot with an https or a local remoteUrl starts; without a bot an SSH remoteUrl is fine', async () => {
+  const withBot = (remoteUrl) => `export default { owner: 'alex', bot: 'alex-factory', remoteUrl: ${JSON.stringify(remoteUrl)} };\n`;
+  for (const remoteUrl of ['https://github.com/a/b.git', '/tmp/origin.git', 'file:///tmp/origin.git']) {
+    assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }, withBot(remoteUrl)) })).remoteUrl, remoteUrl);
+  }
+  const local = "export default { owner: 'alex', remoteUrl: 'git@github.com:a/b.git' };\n";
+  assert.equal((await loadSettings('one', { factoryRoot: root({ one: target() }, local) })).remoteUrl, 'git@github.com:a/b.git');
+});
 test('bot and approvers of the wrong type stop the factory and say what to set', async () => {
   await assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, "export default { owner: 'alex', bot: 7 };\n") }), /bot must be null or a GitHub login/);
   await assert.rejects(loadSettings('one', { factoryRoot: root({ one: target() }, "export default { owner: 'alex', approvers: 'tim' };\n") }), /approvers must be null or a list of GitHub logins/);

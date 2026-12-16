@@ -970,5 +970,14 @@ test("preflight says how to log in the bot when its folder's gh is not logged in
   d.deps.cfg = { ...config, bot: 'dennis-factory', botGhDir: '/home/me/.config/gh/factory' };
   d.deps.gh.authenticatedLogin = async () => { throw new Error('gh api user failed: not logged in'); };
   d.deps.ownerGh = { authenticatedLogin: async () => 'dennis-brutski' };
-  await assert.rejects(preflight(d.deps), /logged in as nobody, not dennis-factory.*GH_CONFIG_DIR=/);
+  await assert.rejects(preflight(d.deps), /may not be logged in as dennis-factory: gh api user failed: not logged in.*GH_CONFIG_DIR=/);
+});
+test("preflight keeps the cause when the bot folder's gh fails", async () => {
+  const d = fakes();
+  d.deps.cfg = { ...config, bot: 'dennis-factory', botGhDir: '/home/me/.config/gh/factory' };
+  d.deps.gh.authenticatedLogin = async () => { throw new Error('gh api user failed: connect ETIMEDOUT'); };
+  d.deps.ownerGh = { authenticatedLogin: async () => 'dennis-brutski' };
+  const e = await preflight(d.deps).catch((x) => x);
+  assert.match(e.message, /connect ETIMEDOUT/);
+  assert.match(e.message, /GH_CONFIG_DIR=\/home\/me\/\.config\/gh\/factory/);
 });
