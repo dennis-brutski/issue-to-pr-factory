@@ -89,8 +89,9 @@ const homeEnv = (home, env) => {
 const LABELS = [...Object.values(config.triggers), ...Object.values(config.states), 'backlog'];
 
 // home: the factory's home folder (HOME), for held-out tests, which must lie in it; the git identity then comes from the environment.
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home } = {}) {
+// exitLimitMs: how long awaiting a factory's exited waits before it stops the factory and fails (world.test.mjs shortens it).
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string, exitLimitMs?: number }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home, exitLimitMs = UNTIL_FLOOR_MS } = {}) {
   const dir = tempDir('factory-world-');
   const origin = join(dir, 'origin.git');
   const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
@@ -120,6 +121,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const now = () => new Date().toISOString();
   const running = new Set(), outputs = [];
   let started = false, lastExit, lastExitAt = 0; // lastExit: the last factory's exit code, or its signal; lastExitAt: when
+  const tailOf = (text) => `\n--- factory output ---\n${text.slice(-3000)}`;
 
   const w = {
     dir, origin, runDir, settingsFile,
@@ -182,12 +184,24 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       proc.stderr.on('data', (d) => { out += d; });
       running.add(proc); started = true;
       outputs.push(() => out);
-      const exited = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); lastExit = code ?? sig; lastExitAt = Date.now(); resolve(code ?? sig); }));
-      return { proc, output: () => out, signal: (sig) => proc.kill(sig), exited };
+      const exit = new Promise((resolve) => proc.on('exit', (code, sig) => { running.delete(proc); lastExit = code ?? sig; lastExitAt = Date.now(); resolve(code ?? sig); }));
+      // A factory that never exits (a test run on the base, where the behaviour it expects is missing) would
+      // keep its awaiter waiting forever. The limit starts when a test first reads exited, so a factory nobody
+      // awaits, or one a test lets run for long before it stops it, is not affected; and nothing rejects unless awaited.
+      /** @type {Promise<number | string> | undefined} */
+      let limited;
+      const awaited = () => limited ??= new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          try { process.kill(-proc.pid, 'SIGKILL'); } catch {}
+          reject(new Error(`the factory did not exit within ${exitLimitMs / 1000} s${tailOf(out)}`));
+        }, exitLimitMs);
+        exit.then((v) => { clearTimeout(timer); resolve(v); });
+      });
+      return { proc, output: () => out, signal: (sig) => proc.kill(sig), get exited() { return awaited(); } };
     },
     async until(fn, ms = UNTIL_FLOOR_MS, what = 'condition') {
       const end = Date.now() + Math.max(ms, UNTIL_FLOOR_MS);
-      const tail = () => `\n--- factory output ---\n${outputs.map((o) => o()).join('\n---\n').slice(-3000)}`;
+      const tail = () => tailOf(outputs.map((o) => o()).join('\n---\n'));
       // Output that was there before this call does not count: a test may wait for something after a park.
       // A factory started during the call counts from its first line.
       const seen = outputs.map((o) => o().length);
