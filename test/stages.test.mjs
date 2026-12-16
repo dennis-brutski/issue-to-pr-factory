@@ -3971,3 +3971,11 @@ describe('embedded images', () => {
     assert.ok(d.agentCalls[0].prompt.includes(`src="${IMG}"`));
   });
 });
+
+test("with a bot, the last stop is the bot's, not the owner's", () => {
+  const stop = stopped('implement', 'The agent produced no changes.', 'agent:needs-human');
+  const cfg = { ...config, bot: 'dennis-factory' };
+  const said = (author) => ({ author, body: stop, at: '2026-11-02T10:00:00Z' });
+  assert.equal(lastStopReason({ comments: [said('dennis-factory')] }, cfg), stop);
+  assert.equal(lastStopReason({ comments: [said(config.owner)] }, cfg), '');
+});

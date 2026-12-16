@@ -39,6 +39,12 @@ describe('counts', () => {
     assert.deepEqual(groupStops(comments, cfg), [['a check failed', 2], ['edited after approval', 1], ['no changes', 1]]);
   });
 
+  test("with a bot, groupStops counts the bot's stops, not the owner's", () => {
+    const comments = [c(stopped('`npm test` failed when the factory ran the checks:\n\n```\nx\n```')),
+      c(stopped('The agent produced no changes.'), { author: 'dennis-factory' })];
+    assert.deepEqual(groupStops(comments, { ...cfg, bot: 'dennis-factory' }), [['no changes', 1]]);
+  });
+
   test('groupStops with since leaves out older comments', () => {
     const comments = [c(stopped('The agent produced no changes.'), { at: '2026-11-01T10:00:00Z' }), c(stopped('The agent produced no changes.'), { at: '2026-11-02T00:00:00Z' })];
     assert.deepEqual(groupStops(comments, cfg, '2026-11-02'), [['no changes', 1]]);
