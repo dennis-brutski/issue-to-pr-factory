@@ -12,7 +12,7 @@ file to `targets/`, and nothing else changes in how the factory is started.
 
 ## Goals
 
-- `npm start` serves every target in `targets/`; `npm start -- a b` serves only those.
+- `npm start` serves every target in `targets/` but the paused ones; `npm start -- a b` serves only those, paused or not.
 - Agent sessions and check runs are limited across all targets, because they share one Claude plan and one CPU:
   one `maxParallel`, one usage-limit wait, one `maxParallelChecks`.
 - Free slots go to targets in turns, so one busy repo does not take every slot.
@@ -73,6 +73,9 @@ and saying to set it in `local.mjs`.
 - `local.mjs` gets a `targets` part: `targets: { 'issue-to-pr-factory': { autoMerge: true, heldOutDir: …, heldOutChecks: … } }`.
   Layer order: defaults, `config.mjs`, `local.mjs`, the target file, the target's part of `local.mjs`, `local.web.json`.
 - A name in `targets` with no file in `targets/` stops the factory at start (a typo would otherwise drop a protection).
+- `paused: true` in a target's part of `local.mjs` leaves it out of a bare `npm start` (Dennis's choice: not every
+  project is worked on all the time). Naming it on the command line serves it anyway. The start line lists the
+  paused targets, and the Repos page shows them as paused.
 - Migration: today's `local.mjs` reads `process.argv` for the target. The release notes and README say to move those
   blocks into `targets`. My call: the factory also warns at start when `local.mjs` reads `process.argv`, since it
   cannot see that otherwise.
@@ -109,7 +112,12 @@ only one running run has that number.
 ### Cockpit
 
 Server:
+- `cockpitRoutes` already works for one `cfg`, with its own caches. My call: one instance per target, and a thin
+  layer in front that sends `/api/…/:target/…` to that target's instance and merges the lists for the views that
+  show all repos. Little new logic, and caches stay per target.
 - The page's state, the inbox, history and stats carry each item's `target` and `repo`.
+- Stats for all repos are worked out over all targets' inputs together, not added up: the median time to a pull
+  request and the covered time per week do not add. Issues are keyed by target and number there.
 - Routes name the target: `/api/runs/:target/:issue/stop`, `/api/items/:target/:n/retry`, and so on.
   Each action runs with that target's `cfg`. An unknown target is a 404.
 - `GET /api/targets`: each served target with its repo, base branch, state (`running` or `halted` with the
@@ -117,7 +125,8 @@ Server:
 
 Page:
 - **A repo tag on every item:** Live cards, the rail, inbox rows, history rows, the run pages. The tag is the
-  target name. Shown only when more than one target is served.
+  target name, next to the issue number (`IssueTag.vue` is the one place that draws it today). Shown only when
+  more than one target is served.
 - **One repo filter**, in the header, for Live, Inbox, History and Stats: "All repos" or one. Kept in the URL
   (`?repo=<target>`), so a link keeps it. My call: one filter for the whole page rather than one per view;
   it is one control, and narrowing to a repo usually means all views.
@@ -129,7 +138,12 @@ Page:
 - The status bar's warnings name their target.
 
 The look check compares the page with Claude Design's prototype (`AGENTS.md`). The prototype has no repos yet:
-Dennis updates it with Claude Design (repo tag, filter, Repos page, phone and desktop) before the page steps.
+Dennis updates it with Claude Design (repo tag, filter, Repos page, phone and desktop) before the page steps
+(his choice). The two page issues wait for it.
+
+Research (NotebookLM, 2026-12-18) backs the shape: one filter for the whole page, defaulting to all repos; a repo
+badge on every item; stats both combined and per repo. The filter lives in the URL, read through one store, and
+nav links keep it.
 
 ### Skills and scripts
 
@@ -138,27 +152,37 @@ so they pick up the `targets` part of `local.mjs` with step 1.
 
 ## Steps
 
-Each step is one issue, safe to merge alone; with one target, the factory behaves as before after each.
+Each step is one issue, safe to merge alone: after each, a factory started with one target behaves as before.
+Sizes from reading the code (2026-12-18): S is under a day of factory work, M one or two runs, L may need rework.
 
-1. **Per-target part of `local.mjs`, factory-wide keys.** `lib/settings.mjs`: the `targets` part and its layer
-   order, the unknown-name check, factory-wide keys refused per target, the `process.argv` warning. No change to
-   how the factory starts. Protected files that change: `config.mjs` (comments for the factory-wide keys).
-2. **Log lines name the target.** Every issue and target line starts with the target; the three readers take it
-   as optional. Behaviour tests that match whole lines change: the issue lists them under `## Tests that change`.
-3. **One process, many targets.** `factory.mjs` and `lib/loop.mjs`: argument parsing (no target = all, several
-   allowed), parallel startup per target, the shared poll, runs keyed by target and issue, shared limits, turns,
-   the `k` prompt. Cockpit server: `target` on every item and in every route. The page keeps working: while one
-   target is served, it may leave the target out of its calls. Behaviour test with two targets: turns, a shared
-   `maxParallel`, a usage-limit wait from one target holding the other, and #12 in both repos without mix-up.
-4. **#651: a fatal error halts only its target.** Already filed.
-5. **Page: repo tag, filter, URLs.** After the prototype update.
-6. **Page: Repos.** `GET /api/targets` and the Repos nav item.
-7. **Docs.** README (one `npm start`, the `targets` part of `local.mjs`, migration), `docs/targets.md`,
-   `docs/cockpit.md`, `GLOSSARY.md` (target, turns), ADR 0012's status. The port-taken warning goes away
-   unless two factories serve different targets.
+1. **Per-target part of `local.mjs` (S).** `lib/settings.mjs`: the `targets` part and its layer order, `paused`,
+   the unknown-name check, factory-wide keys refused per target, the `process.argv` warning. No change to how the
+   factory starts. Protected files that change: `config.mjs` (comments for the factory-wide keys).
+2. **Log lines name the target (M).** Every issue and target line starts with the target; `lib/screen.mjs`,
+   `lib/look.mjs` and `lib/cockpit.mjs` take it as optional. Few behaviour tests match whole `#n` lines; the issue
+   lists those that change.
+3. **The loop over a list of targets (L).** `factory.mjs` builds one bundle per target (`cfg`, workspace, `gh`,
+   its own run board from `lib/runs.mjs`) and the loop polls each bundle at the same time. Runs are keyed by target
+   and issue; `maxParallel`, the usage-limit wait and the check slots are shared; turns pick the next target. The
+   factory still takes one target on the command line, so nothing changes for the owner. Unit tests of `tick` with
+   two bundles: turns, a shared `maxParallel`, a usage-limit wait from one holding the other, #12 in both.
+4. **Cockpit server per target (L).** One `cockpitRoutes` per target behind a layer that routes by target and
+   merges lists; the page's state keys runs by target and issue; items carry `target` and `repo`; stats for all
+   repos as above. `web/src/api.ts` and the stores send the item's target, so the page keeps working. No new look.
+5. **Serve several targets (M).** Bare `npm start` serves every unpaused target, several names allowed;
+   startup per target at the same time (a target that fails it starts nothing, the others go on; none started
+   exits 1); the `k` prompt; the start line names the served and paused targets. Behaviour test with two targets
+   in one fake `gh`.
+6. **#651: a fatal error halts only its target (M).** Already filed; each target has its own board after step 3.
+7. **Page: repo tag, filter, URLs (M).** Waits for the prototype update.
+8. **Page: Repos (M).** `GET /api/targets` and the Repos nav item. Waits for the prototype update.
+9. **Docs (S).** README (one `npm start`, the `targets` part of `local.mjs`, `paused`, migration),
+   `docs/targets.md`, `docs/cockpit.md`, `GLOSSARY.md` (target, turns, paused), ADR 0012's status. The port-taken
+   warning stays only for two factories serving different targets.
 
-Order: 1 and 2 in any order, then 3, then 4–6, then 7. #644 (take only issues assigned to the bot) is independent;
-it touches the same candidate query and restart cleanup, so whichever lands second adapts.
+Order: 1 and 2 in any order, then 3, 4, 5; then 6, 7, 8 in any order (7 and 8 after the prototype); 9 last.
+#644 (take only issues assigned to the bot) is independent; it touches the same candidate query and restart
+cleanup, so whichever lands second adapts.
 
 ## Left to the builder
 
