@@ -81,7 +81,7 @@ function inboxSetup({ fail = null } = {}) {
   const candidates = [{ number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
     comments: [{ author: cfg.owner, body: stopped('implement', 'It broke.', cfg.states.needsHuman), at: '2026-11-01T01:00:00Z' }] }];
   const openIssues = [{ number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],
-    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null }];
+    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null, assignees: [cfg.owner] }];
   const gh = {
     listCandidates: async () => { calls.candidates++; if (fail) throw new Error(fail); return candidates; },
     listOpenIssues: async () => { calls.open++; return openIssues; },

@@ -176,7 +176,7 @@ test('items without agent:needs-human are not stopped', () => {
 test('ready: the issues readiness lets through, in sortReady order, with the whole body', () => {
   const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
     body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
-    priority: null, effort: null, ...o });
+    priority: null, effort: null, assignees: [OWNER], ...o });
   const openIssues = [
     issue(1, { priority: 'Low' }),
     issue(2, { priority: 'Urgent', effort: 'High' }),
@@ -193,7 +193,7 @@ test('ready: the issues readiness lets through, in sortReady order, with the who
 test('backlog: the open issues with the backlog label, shaped and sorted like ready, and not in ready', () => {
   const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
     body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
-    priority: null, effort: null, ...o });
+    priority: null, effort: null, assignees: [OWNER], ...o });
   const openIssues = [
     issue(1),
     issue(2, { labels: ['backlog'], priority: 'Low', body: 'x'.repeat(700) }),
@@ -205,6 +205,25 @@ test('backlog: the open issues with the backlog label, shaped and sorted like re
   assert.deepEqual(backlog[0], { number: 3, title: 'Issue 3', url: 'https://github.com/me/web/issues/3', priority: 'High',
     effort: null, body: 'Body 3' });
   assert.equal(backlog[1].body, 'x'.repeat(700));
+});
+
+test("ready and backlog: only the issues assigned to the factory's bot, not another bot's or nobody's", () => {
+  const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
+    body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
+    priority: null, effort: null, ...o });
+  const bot = { ...cfg, bot: 'web-factory' };
+  const openIssues = [
+    issue(1, { assignees: ['web-factory'] }),
+    issue(2, { assignees: ['other-factory'] }),
+    issue(3, { assignees: [] }),
+    issue(4, { assignees: ['someone', 'web-factory'] }),
+    issue(5, { labels: ['backlog'], assignees: ['web-factory'] }),
+    issue(6, { labels: ['backlog'], assignees: ['other-factory'] }),
+    issue(7, { labels: ['backlog'] }),
+  ];
+  const { ready, backlog } = inbox({ candidates: [], openIssues, cfg: bot });
+  assert.deepEqual(ready.map((r) => r.number), [1, 4]);
+  assert.deepEqual(backlog.map((r) => r.number), [5]);
 });
 
 // A labelled issue as gh.listCandidates gives it: the owner put the trigger on.

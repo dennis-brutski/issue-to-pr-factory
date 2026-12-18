@@ -162,6 +162,11 @@ describe('listOpenIssues', () => {
     const issues = await listOpenIssues(cfg, page([issue(1, { issueFieldValues: { nodes: [{ name: 'Urgent', field: { name: 'Priority' } }] } }), issue(2)]));
     assert.deepEqual(issues.map((i) => [i.priority, i.effort]), [['Urgent', null], [null, null]]);
   });
+
+  test('gives each issue the logins it is assigned to, none without assignees', async () => {
+    const issues = await listOpenIssues(cfg, page([issue(1, { assignees: { nodes: [{ login: 'a-factory' }, null, { login: 'b' }] } }), issue(2)]));
+    assert.deepEqual(issues.map((i) => i.assignees), [['a-factory', 'b'], []]);
+  });
 });
 
 test('notFound is true only for a gh failure with HTTP 404 or 410', () => {
