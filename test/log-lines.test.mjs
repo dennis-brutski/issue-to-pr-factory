@@ -229,3 +229,33 @@ test('the factory writes the auto-merge results the History page words from AUTO
   assert.match(src, /AUTO_MERGE_RESULTS\.handed/);
   assert.match(src, /AUTO_MERGE_RESULTS\.off/);
 });
+
+describe('a target in front of the line (one factory, several targets)', () => {
+  test('targetLog puts the target in front of each message', () => {
+    const out = [];
+    const log = lines.targetLog('job-search', (m) => out.push(m));
+    log(runStarted(12, 'implement'));
+    log(warning('x is off'));
+    assert.deepEqual(out, ['job-search #12 implement started', 'job-search warning: x is off']);
+  });
+
+  test('each issue line is read as without the target, and keeps it', () => {
+    for (const kind of ['started', 'session', 'step', 'longStep', 'checksFailed', 'end', 'requeued', 'removed']) {
+      const plain = readers[kind](samples[kind]);
+      assert.equal(Object.hasOwn(plain, 'target'), false, kind);
+      assert.deepEqual(readers[kind](`job-search ${samples[kind]}`), { ...plain, target: 'job-search' }, kind);
+    }
+  });
+
+  test('a warning with a target gives its text', () => {
+    assert.equal(readWarning('job-search warning: x is off'), 'x is off');
+  });
+
+  test('a factory line never has a target', () => {
+    for (const kind of ['phase', 'check', 'wait']) assert.equal(readers[kind](`job-search ${samples[kind]}`), null, kind);
+  });
+
+  test('a warning that starts with an issue number is not an issue line', () => {
+    assert.equal(readRunEnd('warning: #12 implement failed: boom'), null);
+  });
+});
