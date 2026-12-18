@@ -865,6 +865,20 @@ test('the settings route lists every setting with its value, source, whether the
   assert.deepEqual(r.body.restartNeeded, []);
 });
 
+test("a key set in the target's part of local.mjs shows local.mjs as its source, and a page change goes over it", async () => {
+  const dir = tempDir('cockpit-settings-part-');
+  mkdirSync(join(dir, 'targets'));
+  writeFileSync(join(dir, 'targets', 'web.mjs'), "export default { repo: 'me/web', baseBranch: 'main', model: 'haiku', confidenceThreshold: 70 };\n");
+  writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', targets: { web: { model: 'sonnet', confidenceThreshold: 80 } } };\n");
+  writeFileSync(join(dir, 'local.web.json'), JSON.stringify({ confidenceThreshold: 90 }));
+  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file, layers } }));
+  const r = /** @type {any} */ (await routes['GET /api/settings']({ params: {}, body: {}, query: new URLSearchParams() }));
+  assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'sonnet', source: 'local', editable: true, applies: 'next session', fileValue: 'sonnet' });
+  assert.deepEqual(entry(r, 'confidenceThreshold'), { key: 'confidenceThreshold', value: 90, source: 'page', editable: true, applies: 'next session', fileValue: 80 });
+  assert.equal(entry(r, 'targets'), undefined);
+});
+
 test('the settings route hides the values of env and leaves out the local block', async () => {
   const { get } = await settingsSetup();
   const r = await get();
