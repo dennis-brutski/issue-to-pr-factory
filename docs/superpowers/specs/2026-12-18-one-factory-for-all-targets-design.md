@@ -65,8 +65,10 @@ file to `targets/`, and nothing else changes in how the factory is started.
 The factory takes each served target's existing lock. No new lock: two factories still cannot serve one target,
 and an old per-target factory still running blocks that target.
 
-Factory-wide keys set in a target file or a target's part of `local.mjs` stop the factory at start, naming the file
-and saying to set it in `local.mjs`.
+A factory-wide key set in a target file or a target's part of `local.mjs` (today `targets/issue-to-pr-factory.mjs`
+sets `webHost` and `webPort`) is a warning while one target is served, and still applies, so nothing breaks on the
+day it lands. Serving several targets, it stops the factory at start, naming the file and saying to set it in
+`local.mjs`.
 
 ### Settings
 
@@ -156,7 +158,7 @@ Each step is one issue, safe to merge alone: after each, a factory started with 
 Sizes from reading the code (2026-12-18): S is under a day of factory work, M one or two runs, L may need rework.
 
 1. **Per-target part of `local.mjs` (S).** `lib/settings.mjs`: the `targets` part and its layer order, `paused`,
-   the unknown-name check, factory-wide keys refused per target, the `process.argv` warning. No change to how the
+   the unknown-name check, a warning for factory-wide keys per target, the `process.argv` warning. No change to how the
    factory starts. Protected files that change: `config.mjs` (comments for the factory-wide keys).
 2. **Log lines name the target (M).** Every issue and target line starts with the target; `lib/screen.mjs`,
    `lib/look.mjs` and `lib/cockpit.mjs` take it as optional. Few behaviour tests match whole `#n` lines; the issue
@@ -170,7 +172,7 @@ Sizes from reading the code (2026-12-18): S is under a day of factory work, M on
    merges lists; the page's state keys runs by target and issue; items carry `target` and `repo`; stats for all
    repos as above. `web/src/api.ts` and the stores send the item's target, so the page keeps working. No new look.
 5. **Serve several targets (M).** Bare `npm start` serves every unpaused target, several names allowed;
-   startup per target at the same time (a target that fails it starts nothing, the others go on; none started
+   factory-wide keys in a target file stop it; startup per target at the same time (a target that fails it starts nothing, the others go on; none started
    exits 1); the `k` prompt; the start line names the served and paused targets. Behaviour test with two targets
    in one fake `gh`.
 6. **#651: a fatal error halts only its target (M).** Already filed; each target has its own board after step 3.
