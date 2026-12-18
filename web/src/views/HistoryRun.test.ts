@@ -3,7 +3,9 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { makeInbox, makeQueued } from '../components/inbox/fixtures';
+import { makeRun } from '../components/live/fixtures';
 import { createAppRouter } from '../router';
+import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 import type { HistoryIssue, Queued } from '../types';
 import HistoryRun from './HistoryRun.vue';
@@ -33,17 +35,30 @@ const second: IssueRun = {
 };
 const issue: HistoryIssue = { issue: 409, title: 'Show the history', pullRequest: { number: 411, url: 'https://github.com/acme/web/pull/411', mergedAt: null, mergedBy: null, autoMerged: false }, runs: [first, second] };
 
+// The history list, where the page finds the target of an issue that is not running: #409 is in target web.
+const list = { runs: [{ issue: 409, target: 'web', repo: 'acme/web' }], failed: [] };
+const isList = (url: string) => url === '/api/history' || url.startsWith('/api/history?');
+
+/** A fetch that answers the history list with `list`, every other read with `status` and `body`, and notes each URL. */
 function answer(status: number, body: unknown) {
   const urls: string[] = [];
-  vi.stubGlobal('fetch', (url: string) => { urls.push(url); return Promise.resolve(new Response(JSON.stringify(body), { status })); });
+  vi.stubGlobal('fetch', (url: string) => {
+    urls.push(url);
+    return Promise.resolve(isList(url) ? new Response(JSON.stringify(list), { status: 200 }) : new Response(JSON.stringify(body), { status }));
+  });
   return urls;
+}
+
+/** Lets the reads answer: the history list's, then the run's, which starts once the list names the target. */
+async function settle() {
+  for (let i = 0; i < 3; i += 1) await flushPromises();
 }
 
 async function mountRun(path: string) {
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   const page = mount(HistoryRun, { global: { plugins: [createPinia(), router] } });
-  await flushPromises();
+  await settle();
   return { page, router };
 }
 
@@ -60,7 +75,7 @@ afterEach(() => {
 test('an unknown issue shows Run not found. with a link back', async () => {
   const urls = answer(404, { error: '#8 has no run logs' });
   const { page } = await mountRun('/history/8');
-  expect(urls).toEqual(['/api/history/8']);
+  expect(urls).toEqual(['/api/history']);
   expect(page.find('.empty').text()).toContain('Run not found.');
   expect(page.find('.empty a').attributes('href')).toBe('/history');
 });
@@ -184,22 +199,26 @@ test('the outcome card of a pull request not merged shows no #<n> note under the
 
 test('while the run loads, the page shows the loading card', async () => {
   let reply: (r: Response) => void = () => {};
-  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { reply = resolve; }));
+  vi.stubGlobal('fetch', (url: string) => (isList(url) ? Promise.resolve(new Response(JSON.stringify(list), { status: 200 }))
+    : new Promise<Response>((resolve) => { reply = resolve; })));
   const { page } = await mountRun('/history/409');
   expect(page.find('[aria-busy="true"]').find('[role=status]').text()).toBe('Loading…');
   expect(page.find('.sk').exists()).toBe(true);
   reply(new Response(JSON.stringify(issue), { status: 200 }));
-  await flushPromises();
+  await settle();
   expect(page.find('[role=status]').exists()).toBe(false);
   expect(page.find('h1').text()).toBe('Show the history');
 });
 
-/** A fetch that answers the first read with `body`, keeps every later read waiting, and notes each URL. */
+/** A fetch that answers the history list and the first read of the run with `body`, keeps every later read waiting, and notes each URL. */
 function firstOnly(body: unknown) {
   const urls: string[] = [];
+  let runReads = 0;
   vi.stubGlobal('fetch', (url: string) => {
     urls.push(url);
-    return urls.length === 1 ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 })) : new Promise<Response>(() => {});
+    if (isList(url)) return Promise.resolve(new Response(JSON.stringify(list), { status: 200 }));
+    runReads += 1;
+    return runReads === 1 ? Promise.resolve(new Response(JSON.stringify(body), { status: 200 })) : new Promise<Response>(() => {});
   });
   return urls;
 }
@@ -210,8 +229,9 @@ test('a second visit shows the kept run at once, and says how old it is', async 
   const router = createAppRouter(createMemoryHistory());
   await router.push('/history/409');
   vi.setSystemTime(min(197));
-  mount(HistoryRun, { global: { plugins: [pinia, router] } }).unmount();
-  await flushPromises();
+  const visit = mount(HistoryRun, { global: { plugins: [pinia, router] } });
+  await settle();
+  visit.unmount();
   vi.setSystemTime(min(200));
   await router.push('/history/409'); // the router went back to its start when the last app unmounted
   const page = mount(HistoryRun, { global: { plugins: [pinia, router] } });
@@ -223,7 +243,7 @@ test('Reload reads the run with fresh=1, and shows that it reads', async () => {
   const urls = firstOnly(issue);
   const { page } = await mountRun('/history/409');
   await page.find('.head button[aria-label=Reload]').trigger('click');
-  expect(urls).toEqual(['/api/history/409', '/api/history/409?fresh=1']);
+  expect(urls).toEqual(['/api/history', '/api/history/web/409', '/api/history/web/409?fresh=1']);
   expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
   expect(page.find('h1').text()).toBe('Show the history');
 });
@@ -328,7 +348,7 @@ async function mountQueued(path: string, queued: Queued[]) {
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   const page = mount(HistoryRun, { global: { plugins: [pinia, router] } });
-  await flushPromises();
+  await settle();
   return page;
 }
 
@@ -361,4 +381,23 @@ test('a stopped run of an issue not queued says stopped', async () => {
   const page = await mountQueued('/history/409', [makeQueued(5)]);
   expect(page.find('.head .oc').text()).toBe('⏸ stopped');
   expect(page.find('[data-queued]').exists()).toBe(false);
+});
+
+test('the run is read in the target of the issue in the history list', async () => {
+  const urls = answer(200, issue);
+  const { page } = await mountRun('/history/409');
+  expect(urls).toEqual(['/api/history', '/api/history/web/409']);
+  expect(page.find('h1').text()).toBe('Show the history');
+});
+
+test('a run in the live state is read in its target, and the history list is not read', async () => {
+  const urls = answer(200, issue);
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useCockpitStore().receive({ repo: 'acme/web', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [makeRun({ issue: 409, target: 'app' })] });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/history/409');
+  mount(HistoryRun, { global: { plugins: [pinia, router] } });
+  await settle();
+  expect(urls).toEqual(['/api/history/app/409']);
 });

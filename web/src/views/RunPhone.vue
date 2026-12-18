@@ -72,6 +72,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
       <span class="grow" />
       <StopButton
         v-if="running"
+        :target="run.target ?? ''"
         :issue="run.issue"
       />
     </div>

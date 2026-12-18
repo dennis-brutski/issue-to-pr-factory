@@ -426,6 +426,20 @@ describe('a target in front of the line (one factory, several targets)', () => {
     assert.deepEqual(r.steps.map((s) => [s.name, s.failed]), [['implement', false], ['checks', true]]);
   });
 
+  test('#12 running in two targets is two runs, and each line goes to its own target\'s run', () => {
+    const c = fresh([
+      ['web #12 implement started (Fix web)', 1], ['api #12 explore started (Fix api)', 2],
+      ['api #12 explore step: reading', 3], ['web #12 implement parked: no', 4],
+    ]);
+    const runs = c.state().runs.map((r) => [r.target, r.issue, r.stage, r.status, r.step]);
+    assert.deepEqual(runs, [['api', 12, 'explore', 'running', 'reading'], ['web', 12, 'implement', 'parked', null]]);
+  });
+
+  test('a run started again in another target leaves the first target\'s run as it is', () => {
+    const c = fresh([['web #12 implement started (Fix)', 1], ['web #12 implement done', 2], ['api #12 implement started (Fix)', 3]]);
+    assert.deepEqual(c.state().runs.map((r) => [r.target, r.status]), [['api', 'running'], ['web', 'done']]);
+  });
+
   test('a warning about a target is kept as its text', () => {
     assert.deepEqual(fresh([['job-search warning: x is off', 1]]).state().warnings, ['x is off']);
   });

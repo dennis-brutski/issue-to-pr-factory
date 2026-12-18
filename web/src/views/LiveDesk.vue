@@ -19,7 +19,7 @@ import UsageCard from '../components/live/UsageCard.vue';
 import { useNow } from '../composables/useNow';
 import { useShownRun } from '../composables/useShownRun';
 import { clock } from '../model/format';
-import { useCockpitStore } from '../stores/cockpit';
+import { runKey, useCockpitStore } from '../stores/cockpit';
 import { useSettingsStore } from '../stores/settings';
 
 const store = useCockpitStore();
@@ -85,7 +85,8 @@ if (!settings.settings) void settings.load();
       </div>
       <StopButton
         v-if="run.status === 'running'"
-        :key="run.issue"
+        :key="runKey(run)"
+        :target="run.target ?? ''"
         :issue="run.issue"
       />
     </div>

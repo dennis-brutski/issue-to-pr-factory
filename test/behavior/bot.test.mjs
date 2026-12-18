@@ -27,7 +27,7 @@ test('a cockpit approve is made by the owner and starts work, which the factory 
     await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
     const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
     const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
-    const res = await fetch(new URL(`/api/issues/${n}/approve`, link), {
+    const res = await fetch(new URL(`/api/issues/demo/${n}/approve`, link), {
       method: 'POST', body: JSON.stringify({ stage: 'implement' }),
       headers: { cookie, origin: new URL(link).origin, 'content-type': 'application/json' },
     });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cockpitRoutes } from '../lib/cockpit-api.mjs';
+import { cockpitRoutes, targetCockpit, cockpitTargets } from '../lib/cockpit-api.mjs';
 import { config } from './fixtures/config.mjs';
 import { stopped, reasons } from '../lib/comments.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
@@ -45,7 +45,7 @@ test('CockpitRoutes types each route by its answer: a wrong shape fails the type
   /** @type {CockpitRoutes['GET /api/inbox']} */
   // @ts-expect-error the inbox does not answer { stopped }
   const wrong = () => ({ status: 200, body: { stopped: 'none' } });
-  /** @type {CockpitRoutes['POST /api/runs/:issue/stop']} */
+  /** @type {CockpitRoutes['POST /api/runs/:target/:issue/stop']} */
   const busy = () => ({ status: 409, body: { error: '#7 has no session running' } });
   assert.deepEqual(busy(/** @type {any} */ ({})), { status: 409, body: { error: '#7 has no session running' } });
   assert.equal(typeof wrong, 'function');
@@ -1174,4 +1174,153 @@ test('a refused write keeps the kept reads', async () => {
   await readAll();
   assert.equal(reads['all comments'], before['all comments']);
   assert.equal(reads['issue comments'], before['issue comments']);
+});
+
+/**
+ * The routes of one factory with two targets, web (me/web) and api (me/api), over one fake gh that answers by the repo it
+ * is asked about. Each has #12 stopped, run at the same time from its log, with a pull request 30 (web) or 60 (api)
+ * minutes after, and its own open issue (#30, #31). `writes` has each gh write as [repo, what, n]; `stops` each board's
+ * stops as [target, n]. A repo in `failing` fails every read. The clock is Wednesday 4 November 2026, noon, local time.
+ * @param {{ failing?: string[] }} [opts]
+ */
+function twoTargets({ failing = [] } = {}) {
+  const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime(), iso = (ms) => new Date(ms).toISOString();
+  const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  const cfgs = [['web', 'me/web', 30], ['api', 'me/api', 60]].map(([target, repo, toPr]) => {
+    const runDir = tempDir(`cockpit-${target}-`);
+    const logs = join(runDir, 'logs', 'issue-12');
+    put(logPath(logs, 1, 'implement', at(3, 10, 1)), JSON.stringify({ type: 'result', num_turns: 3, total_cost_usd: 0.5, duration_ms: 60_000 }));
+    put(join(logs, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: iso(at(3, 10)), ms: 1000, ok: true, stage: 'implement' })}\n`);
+    return { ...config, target, repo, runDir, toPr: Number(toPr) };
+  });
+  /** @type {any[][]} */
+  const writes = [];
+  /** @type {any[][]} */
+  const stops = [];
+  const of = (cfg) => {
+    if (failing.includes(cfg.repo)) throw new Error(`${cfg.repo} is down`);
+    const stop = stopped('implement', 'It broke.', cfg.states.needsHuman);
+    return {
+      candidates: [{ number: 12, kind: 'issue', title: `Item 12 of ${cfg.target}`, body: '', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
+        comments: [{ author: cfg.owner, body: stop, at: iso(at(3, 10, 40)) }] }],
+      open: [{ number: cfg.target === 'web' ? 30 : 31, title: 'Open', url: `https://github.com/${cfg.repo}/issues/30`, body: 'Do it.', labels: [], blockedBy: [],
+        subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null, assignees: [cfg.owner] }],
+      comments: [{ author: cfg.owner, body: stop, at: iso(at(3, 10, 40)), on: 12 }],
+      prs: [{ number: 20, ref: 'factory/issue-12', repo: cfg.repo, state: 'open', merged: false, at: iso(at(3, 10) + cfg.toPr * 60_000), mergedAt: null, title: 't', body: '', draft: false, author: cfg.owner }],
+      events: [{ issue: 12, event: 'labeled', at: iso(at(4, 10)) }],
+    };
+  };
+  const write = (what) => async (cfg, n) => { writes.push([cfg.repo, what, n]); };
+  const gh = {
+    listCandidates: async (cfg) => of(cfg).candidates, listOpenIssues: async (cfg) => of(cfg).open,
+    listAllIssueComments: async (cfg) => of(cfg).comments, listIssueTitles: async (cfg) => [{ number: 12, title: `Item 12 of ${cfg.target}` }],
+    listIssueComments: async (cfg) => of(cfg).comments, listIssueLabelEvents: async (cfg) => of(cfg).events, issueTitle: async (cfg) => `Item 12 of ${cfg.target}`,
+    listAllPullRequests: async (cfg) => of(cfg).prs, listLabelEvents: async (cfg) => of(cfg).events,
+    pullRequestMerge: async () => ({ mergedAt: null, mergedBy: null }), repoName: async (cfg) => cfg.repo,
+    comment: write('comment'), addLabel: write('addLabel'), removeLabel: write('removeLabel'),
+  };
+  const now = () => at(4, 12);
+  const targets = cfgs.map((cfg) => ({ cfg: /** @type {any} */ (cfg), ...targetCockpit(/** @type {any} */ ({ cfg, gh, now, log: () => {}, ws: {},
+    board: { stop: (n) => { stops.push([cfg.target, n]); return true; } } })) }));
+  const routes = cockpitTargets({ targets, now });
+  const call = async (route, params = {}, body = {}, q = '') => /** @type {any} */ (await routes[route]({ params, body, query: new URLSearchParams(q) }));
+  return { routes, call, writes, stops };
+}
+
+test('with two targets, a retry on #12 of one target posts only in its repo', async () => {
+  const { call, writes } = twoTargets();
+  const r = await call('POST /api/items/:target/:n/retry', { target: 'api', n: 12 }, {});
+  assert.deepEqual(r, { status: 200, body: { retried: 12 } });
+  assert.deepEqual(writes, [['me/api', 'removeLabel', 12]]);
+});
+
+test('with two targets, a stop on #12 of one target stops only its board', async () => {
+  const { call, stops } = twoTargets();
+  assert.equal((await call('POST /api/runs/:target/:issue/stop', { target: 'web', issue: 12 })).status, 200);
+  assert.deepEqual(stops, [['web', 12]]);
+});
+
+test('every route that names an item goes to its target, and an unknown target is a 404', async () => {
+  const { routes, call, writes } = twoTargets();
+  const named = ['POST /api/runs/:target/:issue/stop', 'POST /api/items/:target/:n/retry', 'POST /api/issues/:target/:n/approve',
+    'POST /api/issues/:target/:n/backlog', 'GET /api/items/:target/:n/setup-diff', 'POST /api/items/:target/:n/approve-setup', 'GET /api/history/:target/:issue'];
+  assert.deepEqual(Object.keys(routes).filter((k) => k.includes(':target')).sort(), [...named].sort());
+  for (const route of named) {
+    assert.deepEqual(await call(route, { target: 'nope', n: 12, issue: 12 }, { stage: 'implement' }), { status: 404, body: { error: 'the factory has no target named nope' } }, route);
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('the item routes without a target are gone; the factory stop, settings and access stay', () => {
+  const { routes } = twoTargets();
+  for (const old of ['POST /api/runs/:issue/stop', 'POST /api/items/:n/retry', 'POST /api/issues/:n/approve', 'POST /api/issues/:n/backlog',
+    'GET /api/items/:n/setup-diff', 'POST /api/items/:n/approve-setup', 'GET /api/history/:issue']) assert.equal(old in routes, false, old);
+  for (const kept of ['POST /api/factory/stop', 'GET /api/access', 'GET /api/settings', 'PATCH /api/settings', 'DELETE /api/settings/:key']) assert.equal(kept in routes, true, kept);
+});
+
+test("the inbox lists both targets' items, each with its target and repo", async () => {
+  const { call } = twoTargets();
+  const r = await call('GET /api/inbox');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.stopped.map((s) => [s.target, s.repo, s.number, s.title]), [['web', 'me/web', 12, 'Item 12 of web'], ['api', 'me/api', 12, 'Item 12 of api']]);
+  assert.deepEqual(r.body.ready.map((s) => [s.target, s.repo, s.number]), [['web', 'me/web', 30], ['api', 'me/api', 31]]);
+  assert.deepEqual(r.body.failed, []);
+});
+
+test('the inbox keeps the open issues by target, so the same number in two targets stays apart', async () => {
+  const { call } = twoTargets();
+  const r = await call('GET /api/inbox');
+  assert.deepEqual(r.body.open, { web: [30], api: [31] });
+});
+
+test("the history lists both targets' runs, each with its target and repo, and one run's history comes from its target", async () => {
+  const { call } = twoTargets();
+  const list = await call('GET /api/history');
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.runs.map((x) => [x.target, x.repo, x.issue, x.title]).sort(), [['api', 'me/api', 12, 'Item 12 of api'], ['web', 'me/web', 12, 'Item 12 of web']]);
+  assert.deepEqual(list.body.failed, []);
+  const one = await call('GET /api/history/:target/:issue', { target: 'api', issue: 12 });
+  assert.deepEqual([one.status, one.body.title], [200, 'Item 12 of api']);
+});
+
+test('the stats of both targets are one set of numbers, worked out together; ?target= gives one target\'s', async () => {
+  const { call } = twoTargets();
+  const both = await call('GET /api/stats', {}, {}, 'days=7');
+  assert.equal(both.status, 200);
+  assert.equal(both.body.days, 7);
+  assert.deepEqual(both.body.totals, { pullRequests: 2, merged: 0, stops: 2, costUsd: 1, medianToPrMs: 45 * 60_000 });
+  assert.deepEqual(both.body.rework, { issues: 2, reworked: 0 });
+  assert.deepEqual(both.body.timeByWeek.at(-1), { week: '2026-W45', machineMs: 120_000, waitingMs: 2 * 3_600_000, waitingItems: 2 });
+  assert.deepEqual(both.body.failed, []);
+  const api = await call('GET /api/stats', {}, {}, 'days=7&target=api');
+  assert.equal(api.status, 200);
+  assert.deepEqual(api.body.totals, { pullRequests: 1, merged: 0, stops: 1, costUsd: 0.5, medianToPrMs: 60 * 60_000 });
+  assert.deepEqual(await call('GET /api/stats', {}, {}, 'target=nope'), { status: 404, body: { error: 'the factory has no target named nope' } });
+  assert.deepEqual(await call('GET /api/stats', {}, {}, 'days=0'), { status: 400, body: { error: 'days must be a whole number from 1 to 365' } });
+});
+
+test('when GitHub fails for one target, the inbox, history and stats answer with the other and name the failed one', async () => {
+  const { call } = twoTargets({ failing: ['me/api'] });
+  const failed = [{ target: 'api', error: 'could not read GitHub: me/api is down' }];
+  const inbox = await call('GET /api/inbox');
+  assert.equal(inbox.status, 200);
+  assert.deepEqual([inbox.body.stopped.map((s) => s.target), inbox.body.failed], [['web'], failed]);
+  const history = await call('GET /api/history');
+  assert.equal(history.status, 200);
+  assert.deepEqual([history.body.runs.map((x) => x.target), history.body.failed], [['web'], failed]);
+  const stats = await call('GET /api/stats');
+  assert.equal(stats.status, 200);
+  assert.deepEqual([stats.body.totals.pullRequests, stats.body.failed], [1, failed]);
+});
+
+test('when GitHub fails for every target, the inbox, history and stats are a 502', async () => {
+  const { call } = twoTargets({ failing: ['me/web', 'me/api'] });
+  for (const route of ['GET /api/inbox', 'GET /api/history', 'GET /api/stats']) {
+    assert.deepEqual(await call(route), { status: 502, body: { error: 'could not read GitHub: me/web is down' } }, route);
+  }
+});
+
+test('a bad query on the merged history is a 400, as with one target', async () => {
+  const { call } = twoTargets();
+  assert.deepEqual((await call('GET /api/history', {}, {}, 'stage=nope')).status, 400);
 });

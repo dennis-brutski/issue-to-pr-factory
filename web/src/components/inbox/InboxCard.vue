@@ -14,7 +14,7 @@ import MoreDetails from '../base/MoreDetails.vue';
 import { useNow } from '../../composables/useNow';
 import { ago } from '../../model/format';
 import type { Item } from '../../model/inbox';
-import { useInboxStore } from '../../stores/inbox';
+import { itemKey, useInboxStore } from '../../stores/inbox';
 import AnswerForm from './AnswerForm.vue';
 import ConfidenceBar from './ConfidenceBar.vue';
 import SetupDiff from './SetupDiff.vue';
@@ -25,7 +25,12 @@ const store = useInboxStore();
 const router = useRouter();
 const now = useNow();
 const n = computed(() => props.entry.item.number);
-const busy = computed(() => store.busy.includes(n.value));
+// The item's target: every call about the item names it.
+const target = computed(() => props.entry.item.target);
+// The item as the store keeps it, and its key in the store's busy and answering lists.
+const item = computed(() => ({ target: target.value, number: n.value }));
+const key = computed(() => itemKey(item.value));
+const busy = computed(() => store.busy.includes(key.value));
 const at = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? null : props.entry.item.at));
 const when = computed(() => {
   if (at.value === null) return '';
@@ -65,14 +70,15 @@ const shown = computed(() => {
 const START = 600;
 const body = computed(() => (props.entry.kind === 'ready' || props.entry.kind === 'backlog' ? props.entry.item.body : ''));
 const start = computed(() => body.value.slice(0, START));
-const open = computed(() => store.answering.includes(n.value));
+const open = computed(() => store.answering.includes(key.value));
 const progress = ref({ sha: '', read: 0, total: 0 });
 const allRead = computed(() => progress.value.total > 0 && progress.value.read === progress.value.total);
 const short = computed(() => (progress.value.sha || (props.entry.kind === 'setup' ? props.entry.item.sha : null) || '').slice(0, 7));
 const files = computed(() => (props.entry.kind === 'setup' ? props.entry.item.files : []));
 
 function setAnswering(on: boolean) {
-  store.answering = on ? [...store.answering.filter((a) => a !== n.value), n.value] : store.answering.filter((a) => a !== n.value);
+  const others = store.answering.filter((a) => a !== key.value);
+  store.answering = on ? [...others, key.value] : others;
 }
 
 /** Opens or closes the answer form; a compact card opens it on the inbox page. */
@@ -84,26 +90,26 @@ async function answer() {
 }
 
 function retryNow() {
-  void store.act(n.value, () => call('POST /api/items/:n/retry', { n: n.value }, {}), `#${n.value} retry queued`);
+  void store.act(item.value, () => call('POST /api/items/:target/:n/retry', { target: target.value, n: n.value }, {}), `#${n.value} retry queued`);
 }
 
 async function post(text: string) {
-  if (await store.act(n.value, () => call('POST /api/items/:n/retry', { n: n.value }, { answer: text }), `Answer posted on #${n.value} · retry queued`)) {
+  if (await store.act(item.value, () => call('POST /api/items/:target/:n/retry', { target: target.value, n: n.value }, { answer: text }), `Answer posted on #${n.value} · retry queued`)) {
     setAnswering(false);
   }
 }
 
 function approve(stage: 'implement' | 'explore') {
-  void store.act(n.value, () => call('POST /api/issues/:n/approve', { n: n.value }, { stage }), `#${n.value} labelled agent:${stage}`);
+  void store.act(item.value, () => call('POST /api/issues/:target/:n/approve', { target: target.value, n: n.value }, { stage }), `#${n.value} labelled agent:${stage}`);
 }
 
 function backlog(on: boolean) {
-  void store.act(n.value, () => call('POST /api/issues/:n/backlog', { n: n.value }, { backlog: on }), on ? `#${n.value} put in the backlog` : `#${n.value} back to ready`);
+  void store.act(item.value, () => call('POST /api/issues/:target/:n/backlog', { target: target.value, n: n.value }, { backlog: on }), on ? `#${n.value} put in the backlog` : `#${n.value} back to ready`);
 }
 
 function approveCommit() {
   const { sha } = progress.value;
-  void store.act(n.value, () => call('POST /api/items/:n/approve-setup', { n: n.value }, { sha }), `Setup approved for ${sha.slice(0, 7)} · runs on the next poll`);
+  void store.act(item.value, () => call('POST /api/items/:target/:n/approve-setup', { target: target.value, n: n.value }, { sha }), `Setup approved for ${sha.slice(0, 7)} · runs on the next poll`);
 }
 </script>
 
@@ -286,6 +292,7 @@ function approveCommit() {
           </template>
         </div>
         <SetupDiff
+          :target="target"
           :issue="n"
           @progress="progress = $event"
         />

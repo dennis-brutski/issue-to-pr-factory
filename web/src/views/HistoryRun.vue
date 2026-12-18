@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { historyRun, pathOf } from '../api';
+import { history, historyRun, pathOf } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
@@ -16,16 +16,27 @@ import { useNow } from '../composables/useNow';
 import { dateTime, duration, kindTitle, money } from '../model/format';
 import { autoMergeShown, lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
 import { queuedWait } from '../model/inbox';
+import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
-import type { HistoryIssue } from '../types';
+import type { CockpitApi, HistoryIssue } from '../types';
 
 const route = useRoute();
 const now = useNow();
 const issue = computed(() => Number(route.params.issue));
-const read = useCached<HistoryIssue>(() => pathOf('GET /api/history/:issue', { issue: issue.value }), (fresh) => historyRun(issue.value, fresh));
+// The issue's target: its run's in the live state, else its item's in the history list, read only then. With the same
+// number in two targets the first match counts (the page's URL names no target yet).
+const live = useCockpitStore();
+const liveTarget = computed(() => live.state?.runs.find((r) => r.issue === issue.value && r.target !== undefined)?.target ?? null);
+const list = useCached<CockpitApi['GET /api/history']['answer']>(() => (liveTarget.value === null ? pathOf('GET /api/history', {}) : null), history);
+const target = computed(() => liveTarget.value ?? list.data.value?.runs.find((r) => r.issue === issue.value)?.target ?? null);
+const read = useCached<HistoryIssue>(
+  () => (target.value === null ? null : pathOf('GET /api/history/:target/:issue', { target: target.value, issue: issue.value })),
+  (fresh) => historyRun(target.value ?? '', issue.value, fresh),
+);
 const told = read.data;
-const notFound = computed(() => !told.value && read.status.value === 404);
-const error = computed(() => (told.value ? null : read.error.value));
+// Not found: the history list has no run of the issue, or its target has no run logs for it.
+const notFound = computed(() => !told.value && (read.status.value === 404 || (target.value === null && list.data.value !== null)));
+const error = computed(() => (told.value ? null : read.error.value ?? (target.value === null ? list.error.value : null)));
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
