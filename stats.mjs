@@ -10,7 +10,7 @@ import { readSessions } from './lib/sessions.mjs';
 import { forEachTarget } from './lib/settings.mjs';
 import { run } from './lib/exec.mjs';
 import { thread, autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/thread.mjs';
-import { after, countPullRequests, groupStops } from './lib/counts.mjs';
+import { after, countPullRequests, groupStops, isFactoryPull } from './lib/counts.mjs';
 import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
 import { paint } from './lib/look.mjs';
@@ -46,7 +46,7 @@ export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · r
  * @param {string | null} [since] YYYY-MM-DD; only pull requests opened from then count
  */
 export function countReviewLoad(merged, comments, cfg, since = null) {
-  const ours = merged.filter((p) => issueOfBranch(p.ref) !== null && same(p.repo, cfg.repo) && after(p.at, since));
+  const ours = merged.filter((p) => isFactoryPull(p, cfg) && after(p.at, since));
   // Each comment counts once, even when two merged pull requests come from the same issue.
   const steps = thread(comments, cfg).factory.filter((c) => (isRework(c.body) || isCountedStop(c.body))
     && ours.some((p) => c.on === p.number || c.on === issueOfBranch(p.ref))).length;
@@ -206,7 +206,7 @@ export function paintStats(text, stream) {
 // One target's stats as text, under the repo as its heading, one blank line between sections.
 async function statsOf(cfg, gh, since, stream) {
   // One read of each list; the counts below filter them in memory.
-  const [prs, comments] = await Promise.all([gh.listAllPullRequests(cfg), gh.listAllIssueComments(cfg)]);
+  const [prs, comments] = await Promise.all([gh.listAllPullRequests(cfg, { author: true }), gh.listAllIssueComments(cfg)]);
   const merged = prs.filter((p) => p.merged === true);
   return paintStats([
     `${cfg.repo}${since ? ` since ${since}` : ''}`,

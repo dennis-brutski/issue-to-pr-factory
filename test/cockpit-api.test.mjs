@@ -728,7 +728,7 @@ function statsSetup({ fail = null, moreEvents = [] } = {}) {
   const logs7 = join(runDir, 'logs', 'issue-7');
   put(logPath(logs7, 1, 'implement', at(3, 10, 1)), JSON.stringify({ type: 'result', num_turns: 3, total_cost_usd: 0.5, duration_ms: 60_000 }));
   put(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: iso(at(3, 10)), ms: 1000, ok: true, stage: 'implement' })}\n`);
-  const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false }];
+  const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false, author: config.owner }];
   const comments = [{ author: cfg.owner, body: stopped('implement', reasons.noChanges(), cfg.states.needsHuman), at: iso(at(3, 10, 40)), on: 7 }];
   const events = [{ issue: 7, event: 'labeled', at: iso(at(4, 10)) }, ...moreEvents];
   const calls = { prs: 0, comments: 0, events: 0 };

@@ -331,6 +331,14 @@ describe('all pull requests', () => {
     ]);
   });
 
+  test('listAllPullRequests with author gives who opened each pull request', async () => {
+    const s = JSON.parse(readFileSync(stateFile, 'utf8'));
+    s.items.find((i) => i.number === 3).author = 'tim-factory';
+    writeFileSync(stateFile, JSON.stringify(s));
+    assert.deepEqual((await gh.listAllPullRequests(cfg, { author: true })).map((p) => [p.number, p.author]),
+      [[2, 'dennis-brutski'], [3, 'tim-factory'], [4, 'dennis-brutski']]);
+  });
+
   test('listAllPullRequests says which pull requests are drafts', async () => {
     const s = JSON.parse(readFileSync(stateFile, 'utf8'));
     s.items.find((i) => i.number === 4).isDraft = true;

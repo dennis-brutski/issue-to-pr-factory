@@ -13,7 +13,7 @@ const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime();
 const iso = (ms) => new Date(ms).toISOString();
 
 const pr = (number, issue, opened, { state = 'open', merged = false, draft = false, repo = 'me/web', ref = `factory/issue-${issue}` } = {}) =>
-  ({ number, ref, repo, state, merged, at: iso(opened), mergedAt: merged ? iso(opened + HOUR) : null, title: `#${number}`, body: '', draft });
+  ({ number, ref, repo, state, merged, at: iso(opened), mergedAt: merged ? iso(opened + HOUR) : null, title: `#${number}`, body: '', draft, author: cfg.owner });
 const run = (issue, stage, from, minutes, costUsd) => ({
   issue, index: 1, startedAt: from, endedAt: from + minutes * MIN, nextAt: null, stage, steps: [],
   sessions: [{ name: stage, seq: 1, at: from + MIN, usage: { costUsd, durationMs: MIN }, confidence: null }],
@@ -56,6 +56,11 @@ const stats = (o = {}) => statsOf({ prs, comments, runs, waits, cfg, since, unti
 describe('statsOf', () => {
   test('totals count the period only: pull requests, merged, stops, cost, and the median time from the run to its pull request', () => {
     assert.deepEqual(stats().totals, { pullRequests: 4, merged: 1, stops: 2, costUsd: 6, medianToPrMs: 25 * MIN });
+  });
+
+  test("pull requests another factory's bot opened do not count", () => {
+    const theirs = prs.map((p) => ({ ...p, author: 'tim-factory' }));
+    assert.deepEqual(stats({ prs: theirs }).totals, { pullRequests: 0, merged: 0, stops: 2, costUsd: 6, medianToPrMs: null });
   });
 
   test('the median time to a pull request of an odd count is the middle one', () => {
