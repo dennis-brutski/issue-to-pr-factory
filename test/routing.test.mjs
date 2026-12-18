@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isOwn, notOwn } from '../lib/routing.mjs';
+import { isOwn, notOwn, isFactoryPull } from '../lib/routing.mjs';
 
 const cfg = { owner: 'dennis-brutski', bot: 'dennis-factory' };
 const issue = (assignees) => ({ number: 1, kind: 'issue', author: 'dennis-brutski', assignees });
@@ -32,4 +32,16 @@ test('a pull request needs no assignee: it is the factory\'s when its bot opened
   assert.equal(isOwn(pr('dennis-factory'), cfg), true);
   assert.equal(isOwn(pr('tim-factory'), cfg), false);
   assert.deepEqual(notOwn(pr('tim-factory'), cfg), { action: 'skip', reason: 'not opened by dennis-factory' });
+});
+
+test("a factory pull request: a factory branch of the repo itself, opened by the factory's bot", () => {
+  const who = { owner: 'dennis', bot: 'dennis-factory', repo: 'me/web' };
+  const pr = (o = {}) => ({ headRef: 'factory/issue-7', headRepo: 'me/web', author: 'dennis-factory', ...o });
+  assert.equal(isFactoryPull(pr(), who), true);
+  assert.equal(isFactoryPull(pr({ author: 'tim-factory' }), who), false);
+  assert.equal(isFactoryPull(pr({ author: undefined }), who), false);
+  assert.equal(isFactoryPull(pr({ headRef: 'feature-x' }), who), false);
+  assert.equal(isFactoryPull(pr({ headRef: null }), who), false);
+  assert.equal(isFactoryPull(pr({ headRepo: 'mallory/web' }), who), false);
+  assert.equal(isFactoryPull(pr({ headRepo: null }), who), false);
 });

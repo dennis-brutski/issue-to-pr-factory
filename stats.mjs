@@ -10,7 +10,7 @@ import { readSessions } from './lib/sessions.mjs';
 import { forEachTarget } from './lib/settings.mjs';
 import { run } from './lib/exec.mjs';
 import { thread, autoMergedPull, isCountedStop, isRework, stopLabel } from './lib/thread.mjs';
-import { after, countPullRequests, groupStops, isFactoryPull } from './lib/counts.mjs';
+import { after, countPullRequests, groupStops, factoryPulls } from './lib/counts.mjs';
 import { same } from './lib/text.mjs';
 import * as prBody from './lib/pr-body.mjs';
 import { paint } from './lib/look.mjs';
@@ -46,7 +46,7 @@ export const formatAutoMerges = (a) => `${under}auto-merged ${a.autoMerged} · r
  * @param {string | null} [since] YYYY-MM-DD; only pull requests opened from then count
  */
 export function countReviewLoad(merged, comments, cfg, since = null) {
-  const ours = merged.filter((p) => isFactoryPull(p, cfg) && after(p.at, since));
+  const ours = factoryPulls(merged, cfg).filter((p) => after(p.at, since));
   // Each comment counts once, even when two merged pull requests come from the same issue.
   const steps = thread(comments, cfg).factory.filter((c) => (isRework(c.body) || isCountedStop(c.body))
     && ours.some((p) => c.on === p.number || c.on === issueOfBranch(p.ref))).length;
