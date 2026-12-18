@@ -413,3 +413,20 @@ describe('next check', () => {
     assert.equal(c.feed('0 eligible', T + 1), false);
   });
 });
+
+describe('a target in front of the line (one factory, several targets)', () => {
+  test('the lines of a run are read as without the target, and the run keeps it', () => {
+    const c = fresh([
+      ['job-search #12 implement started (Fix)', 1], ['job-search #12 implement session started', 2], ['job-search #12 implement step: npm test', 3],
+      ['job-search #12 implement session ended · 1 turn · 5s · 812 in · 40 out', 4], ['job-search #12 factory step: checks', 5],
+      ['job-search #12 checks failed, starting a fix session', 6], ['job-search #12 implement parked: no', 7],
+    ]);
+    const r = run(c);
+    assert.deepEqual([r.target, r.stage, r.title, r.status, r.end, r.sessions, r.tokensIn], ['job-search', 'implement', 'Fix', 'parked', 'no', 1, 812]);
+    assert.deepEqual(r.steps.map((s) => [s.name, s.failed]), [['implement', false], ['checks', true]]);
+  });
+
+  test('a warning about a target is kept as its text', () => {
+    assert.deepEqual(fresh([['job-search warning: x is off', 1]]).state().warnings, ['x is off']);
+  });
+});

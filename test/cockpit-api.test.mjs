@@ -64,6 +64,20 @@ test('stop the factory logs it, then takes the step the factory gives: finish fi
   assert.deepEqual(lines, ['cockpit: stop the factory', '(stop)', 'cockpit: stop the factory', '(stop)']);
 });
 
+test('lines about the factory go to factoryLog, lines about an issue to log', async () => {
+  const lines = [], factory = [];
+  const dir = tempDir('cockpit-factory-log-');
+  const layers = { default: {}, config: {}, local: {}, target: {}, page: {} };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: { ...config, maxParallelChecks: 1, pollSec: 60 }, gh: {}, board: { stop: () => true }, log: (m) => lines.push(m),
+    factoryLog: (m) => factory.push(m), ws: {}, stopFactory: () => 'finish', settings: { dir, file: { pollSec: 60 }, layers } }));
+  const req = { params: { issue: 7 }, body: {}, query: new URLSearchParams() };
+  await routes['POST /api/runs/:issue/stop'](req);
+  await routes['POST /api/factory/stop'](req);
+  await routes['PATCH /api/settings']({ ...req, body: { pollSec: 90 } });
+  assert.deepEqual(lines, ['#7 cockpit: stopped']);
+  assert.deepEqual(factory, ['cockpit: stop the factory', 'cockpit: set pollSec to 90']);
+});
+
 test('stop the factory without a stopFactory is not found and logs nothing', async () => {
   /** @type {string[]} */
   const lines = [];
@@ -863,6 +877,20 @@ test('the settings route lists every setting with its value, source, whether the
   assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, applies: 'restart' });
   assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart' });
   assert.deepEqual(r.body.restartNeeded, []);
+});
+
+test("a key set in the target's part of local.mjs shows local.mjs as its source, and a page change goes over it", async () => {
+  const dir = tempDir('cockpit-settings-part-');
+  mkdirSync(join(dir, 'targets'));
+  writeFileSync(join(dir, 'targets', 'web.mjs'), "export default { repo: 'me/web', baseBranch: 'main', model: 'haiku', confidenceThreshold: 70 };\n");
+  writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', targets: { web: { model: 'sonnet', confidenceThreshold: 80 } } };\n");
+  writeFileSync(join(dir, 'local.web.json'), JSON.stringify({ confidenceThreshold: 90 }));
+  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file, layers } }));
+  const r = /** @type {any} */ (await routes['GET /api/settings']({ params: {}, body: {}, query: new URLSearchParams() }));
+  assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'sonnet', source: 'local', editable: true, applies: 'next session', fileValue: 'sonnet' });
+  assert.deepEqual(entry(r, 'confidenceThreshold'), { key: 'confidenceThreshold', value: 90, source: 'page', editable: true, applies: 'next session', fileValue: 80 });
+  assert.equal(entry(r, 'targets'), undefined);
 });
 
 test('the settings route hides the values of env and leaves out the local block', async () => {

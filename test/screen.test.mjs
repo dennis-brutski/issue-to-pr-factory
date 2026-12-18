@@ -1080,3 +1080,30 @@ describe('control characters from runs', () => {
     assert.doesNotMatch(show.footer().join('\n'), /pwned|\[2J|\u0007|‮/);
   });
 });
+
+describe('a target in front of the issue (one factory, several targets)', () => {
+  test('the target is shown in front of the issue tag, the line read as without it', () => noColour(() => {
+    const { show } = setup();
+    assert.equal(show(T, 'job-search #7 implement started'), `${T}  job-search #7  │ ▶ implement started`);
+    assert.equal(show(T, 'job-search #39 implement session started'), `${T}  job-search #39 │ implement  · started`);
+  }));
+  test('done still adds the run summary', () => noColour(() => {
+    const { show, clock } = setup();
+    show(T, 'job-search #39 rework started');
+    show(T, 'job-search #39 rework session ended · ≈ $0.10');
+    clock.set(45_000);
+    assert.equal(show(T, 'job-search #39 rework done'), `${T}  job-search #39 │ ✔ rework done in 45s · 1 session · ≈ $0.10`);
+  }));
+  test('a step line feeds the footer, which names the target', () => noColour(() => {
+    const { show } = setup({ columns: 100 });
+    show(T, 'job-search #39 implement started');
+    assert.equal(show(T, 'job-search #39 factory step: setup'), null);
+    const [row] = show.footer();
+    assert.match(row, /^job-search #39 implement +0s │ +🏭 setup/);
+  }));
+  test('a target line without an issue looks as without the target', () => noColour(() => {
+    const { show } = setup();
+    assert.equal(show(T, 'job-search warning: x is off'), `${T}  ⚠ job-search warning: x is off`);
+    assert.equal(show(T, 'job-search could not list issues: gh failed'), `${T}  ✖ job-search could not list issues: gh failed`);
+  }));
+});
