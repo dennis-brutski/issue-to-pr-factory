@@ -456,4 +456,11 @@ describe('a target in front of the line (one factory, several targets)', () => {
     assert.deepEqual(c.state().runs.map((r) => r.repo), ['me/web', 'me/api']);
     assert.equal('repo' in run(fresh([['web #12 implement started', 1]])), false);
   });
+
+  test('the state names the served targets, and which target each warning is about', () => {
+    const c = cockpit({ repo: '2 repos', repos: { web: 'me/web', api: 'me/api' } });
+    for (const line of ['warning: local.mjs reads process.argv', 'api warning: setup runs with the full network', 'cli warning: not served']) c.feed(line, 1);
+    assert.deepEqual(c.state().targets, [{ target: 'web', repo: 'me/web' }, { target: 'api', repo: 'me/api' }]);
+    assert.deepEqual(c.state().warningTargets, [null, 'api', null]);
+  });
 });

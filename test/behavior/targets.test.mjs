@@ -178,3 +178,22 @@ test('a target another factory serves stops the start; different targets run sid
     assert.deepEqual(await Promise.all([stop(first), stop(second)]), [0, 0]);
   } finally { w.close(); }
 });
+
+test('GET /api/targets tells the served, left-out, halted and paused targets apart, and the live state names the served ones', async () => {
+  const w = await targetsWorld(['api', 'web', 'cli', 'docs'], { local: { webPort: 0, targets: { cli: { paused: true } } }, targets: { docs: { remoteUrl: '/nowhere/docs.git' } } });
+  try {
+    const { api, web } = w.targets;
+    api.issue(work(2)); web.issue(planted);
+    const f = w.serve();
+    const c = await (async () => { await w.until(() => LINK.test(f.output()), 10000, 'the link'); return cockpitOf(f); })();
+    await w.until(() => f.output().includes('target web halted'), 60000, 'web halted');
+    const { targets } = await c.get('/api/targets');
+    assert.deepEqual(targets.map((t) => [t.target, t.repo, t.baseBranch, t.state]),
+      [['api', 'dennis-brutski/api', 'master', 'running'], ['docs', 'dennis-brutski/docs', 'master', 'left out'],
+        ['web', 'dennis-brutski/web', 'master', 'halted'], ['cli', 'dennis-brutski/cli', 'master', 'paused']]);
+    assert.match(targets[2].error, /git config/);
+    assert.match(targets[1].error, /nowhere/);
+    assert.deepEqual((await c.state()).targets, [{ target: 'api', repo: 'dennis-brutski/api' }, { target: 'docs', repo: 'dennis-brutski/docs' }, { target: 'web', repo: 'dennis-brutski/web' }]);
+    await stop(f);
+  } finally { w.close(); }
+});
