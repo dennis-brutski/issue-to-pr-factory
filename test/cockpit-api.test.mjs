@@ -1267,6 +1267,12 @@ test("the inbox lists both targets' items, each with its target and repo", async
   assert.deepEqual(r.body.failed, []);
 });
 
+test('the inbox keeps the open issues by target, so the same number in two targets stays apart', async () => {
+  const { call } = twoTargets();
+  const r = await call('GET /api/inbox');
+  assert.deepEqual(r.body.open, { web: [30], api: [31] });
+});
+
 test("the history lists both targets' runs, each with its target and repo, and one run's history comes from its target", async () => {
   const { call } = twoTargets();
   const list = await call('GET /api/history');
