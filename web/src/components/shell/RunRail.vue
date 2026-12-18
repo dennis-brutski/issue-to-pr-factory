@@ -8,7 +8,7 @@ import { useNow } from '../../composables/useNow';
 import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
 import { queuedWait } from '../../model/inbox';
-import { endTime, useCockpitStore } from '../../stores/cockpit';
+import { endTime, runKey, useCockpitStore } from '../../stores/cockpit';
 import { useInboxStore } from '../../stores/inbox';
 import type { Run } from '../../types';
 import NavLinks from './NavLinks.vue';
@@ -19,15 +19,18 @@ const now = useNow();
 const route = useRoute();
 const shown = useShownRun();
 // On Live, the run the screen shows is the active row.
-const activeIssue = computed(() => (route.name === 'live' ? shown.value?.issue : undefined));
+const activeKey = computed(() => (route.name === 'live' && shown.value ? runKey(shown.value) : undefined));
 
 const running = computed(() => store.runningOldestFirst);
 const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter(keep).slice(0, 3);
 // A stopped run whose issue is queued again was answered: it no longer waits for the owner.
 const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== undefined;
 // A stopped run whose issue was closed, say finished by hand, no longer waits for the owner either.
-// Until the inbox is read, nobody knows which issues are open: every stopped run is shown.
-const closed = (r: Run) => r.status !== 'done' && inbox.inbox !== null && !inbox.inbox.open.includes(r.issue);
+// Until the inbox is read, nobody knows which issues are open: every stopped run is shown. A run's issue is looked up in
+// its own target's open issues; a run whose lines name no target, in every target's.
+const isOpen = (open: Record<string, number[]>, r: Run) =>
+  (r.target === undefined ? Object.values(open).flat() : open[r.target] ?? []).includes(r.issue);
+const closed = (r: Run) => r.status !== 'done' && inbox.inbox !== null && !isOpen(inbox.inbox.open, r);
 // A parked or failed run is not finished, so it gets its own list. An answered one is shown under Queued, a closed one nowhere.
 const endedSections = computed(() => [
   { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done' && !answered(r) && !closed(r)) },
@@ -85,9 +88,9 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
         </div>
         <RouterLink
           v-for="r in running"
-          :key="r.issue"
+          :key="runKey(r)"
           class="rrow"
-          :class="{ active: r.issue === activeIssue }"
+          :class="{ active: runKey(r) === activeKey }"
           :to="{ path: '/live', query: { run: String(r.issue) } }"
           :title="`Show #${r.issue} on Live`"
         >
@@ -153,7 +156,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
         </div>
         <RouterLink
           v-for="r in s.runs"
-          :key="r.issue"
+          :key="runKey(r)"
           class="rrow ended"
           :to="`/history/${r.issue}`"
           :title="`Open the history of #${r.issue}`"

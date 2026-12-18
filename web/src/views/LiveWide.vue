@@ -15,7 +15,7 @@ import PrChart from '../components/stats/PrChart.vue';
 import StatsTiles from '../components/stats/StatsTiles.vue';
 import { useCached } from '../composables/useCached';
 import { useMedia } from '../composables/useMedia';
-import { useCockpitStore } from '../stores/cockpit';
+import { runKey, useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 import { useSettingsStore } from '../stores/settings';
 import type { Stats } from '../types';
@@ -57,7 +57,7 @@ const stats = useCached<Stats>(key, (fresh) => readStats(30, fresh), { every: RE
         >
           <RunCard
             v-for="run in runs"
-            :key="run.issue"
+            :key="runKey(run)"
             :run="run"
           />
         </div>

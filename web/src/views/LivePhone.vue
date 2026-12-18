@@ -12,7 +12,7 @@ import LiveEmpty from '../components/live/LiveEmpty.vue';
 import PhoneRunCard from '../components/live/PhoneRunCard.vue';
 import FactoryStop from '../components/shell/FactoryStop.vue';
 import WarningsPopover from '../components/shell/WarningsPopover.vue';
-import { useCockpitStore } from '../stores/cockpit';
+import { runKey, useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 
 const store = useCockpitStore();
@@ -140,7 +140,7 @@ const head = computed(() => {
       </div>
       <PhoneRunCard
         v-for="run in runs"
-        :key="run.issue"
+        :key="runKey(run)"
         :run="run"
       />
       <LiveEmpty v-if="!runs.length" />
