@@ -76,7 +76,7 @@ if (!settings.settings) void settings.load();
             title="The branch the run works on"
           ><AppIcon name="branch" /><span class="mono ell">factory/issue-{{ run.issue }}</span></span>
           <a
-            :href="`https://github.com/${store.state?.repo}/issues/${run.issue}`"
+            :href="`https://github.com/${run.repo ?? store.state?.repo}/issues/${run.issue}`"
             target="_blank"
             rel="noopener"
             title="Open the issue on GitHub in a new tab"

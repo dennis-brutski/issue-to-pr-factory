@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, config as defaults } from './fixtures/config.mjs';
-import { recover, tick, cleanup, acquireLock, preflight, freePort, shortTitle, pollLine, loopState } from '../lib/loop.mjs';
+import { recover, tick, cleanup, acquireLock, preflight, freePort, shortTitle, pollLine, loopState, stopRun, checkLock } from '../lib/loop.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
 import { fakeGh } from './fakes/gh.mjs';
 import { createServer } from 'node:net';
@@ -1121,4 +1121,59 @@ describe('several targets', () => {
     await ticked(shared(), [a, b], state);
     assert.deepEqual([a.logs, b.logs], [['#160 waits for #151'], ['#160 waits for #151']]);
   });
+
+  test('a halted target is not asked and starts nothing; the other goes on, and what it said is not said again', async () => {
+    const waiting = issue(160, { body: '## Depends on\n\n- #151\n' });
+    const a = bundle('a', [issue(1)]), b = bundle('b', [waiting, issue(4)]);
+    b.bundle.gh.openIssueNumbers = async () => [4, 151, 160];
+    const state = loopState();
+    await ticked(shared(), [a, b], state);
+    a.bundle.halted = () => true;
+    let asked = false;
+    a.bundle.gh.listCandidates = async () => { asked = true; return [issue(1)]; };
+    assert.deepEqual(await ticked(shared(), [a, b], state), [at('b', 4)]);
+    assert.equal(asked, false);
+    assert.deepEqual(b.logs.filter((l) => /waits for/.test(l)), ['#160 waits for #151']);
+  });
+
+  test('a target that halts while the lists are read starts nothing on that poll', async () => {
+    let halted = false;
+    const a = bundle('a', [issue(1)]), b = bundle('b', () => { halted = true; return [issue(4)]; });
+    a.bundle.halted = () => halted;
+    assert.deepEqual(await ticked(shared(), [a, b], loopState()), [at('b', 4)]);
+  });
+
+  test('an error out of one target\'s poll goes to onError with its target; the other still starts', async () => {
+    const a = bundle('a', [issue(1)]), b = bundle('b', [issue(4)]), seen = [];
+    a.bundle.classify = () => { throw new Error('boom'); };
+    const onError = (x, e) => seen.push([x.cfg.target, e.message]);
+    assert.deepEqual(await ticked(shared({ deps: { onError } }), [a, b], loopState()), [at('b', 4)]);
+    assert.deepEqual(seen, [['a', 'boom']]);
+    await assert.rejects(ticked(shared(), [a, b], loopState()), /boom/);
+  });
+
+  test('stopRun stops a run by target and number, or by number alone when one target runs it', () => {
+    const stops = [];
+    const b = (target, running, has = true) => /** @type {any} */ ({ cfg: { target }, running: new Map(running.map((n) => [n, null])),
+      board: { stop: (n) => { if (has) stops.push([target, n]); return has; } } });
+    const all = [b('a', [1, 2]), b('b', [1]), b('c', [7], false)];
+    assert.equal(stopRun(all, 1, 'b'), true);
+    assert.equal(stopRun(all, 2), true);
+    assert.deepEqual(stops, [['b', 1], ['a', 2]]);
+    assert.deepEqual(stopRun(all, 1), ['a', 'b'], 'two targets run #1: it names them and stops none');
+    assert.equal(stopRun(all, 2, 'b'), false);
+    assert.equal(stopRun(all, 1, 'nope'), false);
+    assert.equal(stopRun(all, 9), false);
+    assert.equal(stopRun(all, 7), false, 'a run between sessions has nothing to stop');
+    assert.equal(stops.length, 2);
+  });
+});
+
+test('checkLock throws for a lock a running process holds, and lets a missing or stale one be', () => {
+  const file = join(tempDir('factory-checklock-'), 'factory.lock');
+  checkLock(file);
+  writeFileSync(file, '999999999');
+  checkLock(file);
+  writeFileSync(file, String(process.pid));
+  assert.throws(() => checkLock(file), { message: `already running (pid ${process.pid}). If that process is not the factory, delete ${file} and start again.` });
 });

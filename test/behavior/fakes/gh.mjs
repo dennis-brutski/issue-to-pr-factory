@@ -40,6 +40,10 @@ let out = '', code = 0, delay = 0;
 try {
   const s = JSON.parse(readFileSync(file, 'utf8'));
   s.calls.push(argv);
+  // Several targets in one world: a repo named in s.repos has its own items, numbers and labels, in place of the top ones for this call.
+  const repo = opt.repo ?? (/^repos\/([^/]+\/[^/]+)/.exec(pos[1] ?? '')?.[1] || `${field('owner')[0]}/${field('name')[0]}`);
+  const own = s.repos?.[repo], top = Object.fromEntries(['items', 'nextNumber', 'repoLabels', 'labelStyles'].map((k) => [k, s[k]]));
+  if (own) for (const k of Object.keys(top)) s[k] = own[k];
   // gh run with the bot's folder (GH_CONFIG_DIR) answers and acts as the bot; the person's login comes back before the write.
   const person = s.login;
   if (s.bot && process.env.GH_CONFIG_DIR === s.bot.configDir) s.login = s.bot.login;
@@ -217,6 +221,7 @@ try {
   } else unsupported();
 
   s.login = person;
+  if (own) for (const k of Object.keys(top)) { own[k] = s[k]; s[k] = top[k]; }
   writeFileSync(`${file}.tmp`, JSON.stringify(s, null, 1));
   renameSync(`${file}.tmp`, file); // readers never see a half-written file
 } finally { rmSync(lockFile, { force: true }); }

@@ -168,16 +168,17 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       const lines = (args) => execFileSync('git', ['--git-dir', origin, ...args], { encoding: 'utf8' }).split('\n').filter(Boolean);
       return { subjects: lines(['log', '--format=%s', `master..${name}`]).reverse(), files: lines(['diff', '--name-only', `master...${name}`]) };
     },
-    start(extraArgs = []) {
+    // args: the factory's whole command line, when it is not this world's one target; more: variables to add to its environment.
+    start(extraArgs = [], { args = [settingsFile, ...extraArgs], env: more = {} } = {}) {
       // node --test marks its children with NODE_TEST_CONTEXT; a project's own `node --test`
       // inheriting it reports to us instead and exits 0 even when its tests fail.
       // node --test in a terminal sets FORCE_COLOR; the factory would then colour its piped
       // output and the tests, which match plain text, would fail.
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
       if (running.size === 0) for (const lock of [`${ghState}.lock`, `${script}.lock`]) clearStaleLock(lock);
-      const proc = spawn(process.execPath, [FACTORY, settingsFile, ...extraArgs], {
+      const proc = spawn(process.execPath, [FACTORY, ...args], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, ...(home && homeEnv(home, env)) },
+          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, ...(home && homeEnv(home, env)), ...more },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';

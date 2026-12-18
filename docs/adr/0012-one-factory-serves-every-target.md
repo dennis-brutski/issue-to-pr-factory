@@ -1,6 +1,6 @@
 # 12. One factory serves every target
 
-Date: 2026-12-18 · Status: accepted, not built yet · Replaces the "one factory per repo" choice of `docs/superpowers/specs/2026-11-17-multi-target-design.md`
+Date: 2026-12-18 · Status: accepted · Replaces the "one factory per repo" choice of `docs/superpowers/specs/2026-11-17-multi-target-design.md`
 
 ## Context
 
@@ -21,4 +21,4 @@ Considered and not taken: keeping one factory per target and building one page t
 
 ## Consequences
 
-The design of the change goes in a spec under `docs/superpowers/specs/`. Until it is built, the README and `docs/targets.md` still describe one factory per target. Once it is built, `npm start -- <target>` and its port warning go away.
+The design of the change is in `docs/superpowers/specs/2026-12-18-one-factory-for-all-targets-design.md`. A bare `npm start` serves every target that is not paused; `npm start -- <target> …` serves only those named. Each target keeps its own lock, so a second factory can still serve other targets; it then finds the cockpit's port taken, warns and takes a free one.

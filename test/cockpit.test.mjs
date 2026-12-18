@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cockpit } from '../lib/cockpit.mjs';
+import { targetHalted, targetLeftOut } from '../lib/log-lines.mjs';
 
 const repo = 'o/r';
 const fresh = (lines = []) => {
@@ -442,5 +443,17 @@ describe('a target in front of the line (one factory, several targets)', () => {
 
   test('a warning about a target is kept as its text', () => {
     assert.deepEqual(fresh([['job-search warning: x is off', 1]]).state().warnings, ['x is off']);
+  });
+
+  test('a halted target is a warning that names it, why, and that the others go on', () => {
+    const c = fresh([[targetHalted('web', 'git config was changed\nin two places', ['api', 'cli']), 1], [targetLeftOut('api', 'no clone', []), 2]]);
+    assert.deepEqual(c.state().warnings, ['target web halted until the next start, api and cli go on: git config was changed', 'target api left out until the next start: no clone']);
+  });
+
+  test('each run has its target\'s repo, when the factory gives the repos', () => {
+    const c = cockpit({ repo: '2 repos', repos: { web: 'me/web', api: 'me/api' } });
+    for (const t of ['web', 'api']) c.feed(`${t} #12 implement started`, 1);
+    assert.deepEqual(c.state().runs.map((r) => r.repo), ['me/web', 'me/api']);
+    assert.equal('repo' in run(fresh([['web #12 implement started', 1]])), false);
   });
 });

@@ -1324,3 +1324,32 @@ test('a bad query on the merged history is a 400, as with one target', async () 
   const { call } = twoTargets();
   assert.deepEqual((await call('GET /api/history', {}, {}, 'stage=nope')).status, 400);
 });
+
+// Two targets served by one factory: the settings page changes both. api sets its own model and command ceiling.
+async function sharedSettings() {
+  const dir = tempDir('cockpit-settings-several-');
+  mkdirSync(join(dir, 'targets'));
+  writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex' };\n");
+  writeFileSync(join(dir, 'targets', 'web.mjs'), "export default { repo: 'me/web', baseBranch: 'main' };\n");
+  writeFileSync(join(dir, 'targets', 'api.mjs'), "export default { repo: 'me/api', baseBranch: 'main', model: 'api-model', commandMaxMin: 40, sessionIdleMin: 50 };\n");
+  const [web, api] = await Promise.all(['web', 'api'].map((n) => readSettings(n, { factoryRoot: dir })));
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: web.cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file: web.file, layers: web.layers, others: [api] } }));
+  const call = async (route, req = {}) => /** @type {any} */ (await routes[route]({ params: {}, body: {}, query: new URLSearchParams(), ...req }));
+  return { dir, web: web.cfg, api: api.cfg, patch: (body) => call('PATCH /api/settings', { body }), reset: (key) => call('DELETE /api/settings/:key', { params: { key } }) };
+}
+test('with several targets, a changed setting goes on every target, and a reset gives each its own file value back', async () => {
+  const { web, api, patch, reset } = await sharedSettings();
+  const before = web.model;
+  assert.equal((await patch({ model: 'haiku', maxParallel: 5 })).status, 200);
+  assert.deepEqual([web.model, api.model, web.maxParallel, api.maxParallel], ['haiku', 'haiku', 5, 5]);
+  assert.equal((await reset('model')).status, 200);
+  assert.deepEqual([web.model, api.model], [before, 'api-model']);
+});
+test('with several targets, a change one of them cannot take is refused for all, and nothing is saved', async () => {
+  const { dir, web, api, patch } = await sharedSettings();
+  const r = await patch({ sessionIdleMin: 30 });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /^api: sessionIdleMin \(30\) must be above commandMaxMin \(40\)/);
+  assert.deepEqual([web.sessionIdleMin, api.sessionIdleMin], [25, 50]);
+  assert.equal(existsSync(join(dir, 'local.web.json')), false);
+});
