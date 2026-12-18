@@ -7,6 +7,9 @@ import type { Inbox } from '../types';
 import { useCockpitStore } from './cockpit';
 import { emptyEntry, type Reader, useReadsStore } from './reads';
 
+/** An inbox item's key: its target and number, so #12 in two targets is two items. */
+export const itemKey = (i: { target: string; number: number }): string => `${i.target}#${i.number}`;
+
 /** The least time between two loads that follow the live state, in milliseconds. */
 const EVERY = 10_000;
 
@@ -35,10 +38,10 @@ export const useInboxStore = defineStore('inbox', () => {
       reads.entries[KEY] = { ...(reads.entries[KEY] ?? emptyEntry()), error: e };
     },
   });
-  /** The items with an action under way. */
-  const busy = ref<number[]>([]);
-  /** The items whose answer form is open, so a compact card on Live can open it on the inbox page. */
-  const answering = ref<number[]>([]);
+  /** The items with an action under way, by itemKey. */
+  const busy = ref<string[]>([]);
+  /** The items whose answer form is open, by itemKey, so a compact card on Live can open it on the inbox page. */
+  const answering = ref<string[]>([]);
   const items = computed(() => itemsOf(inbox.value));
   /** The issues kept for later: not in `items` or `count`, since they do not wait for the owner. */
   const backlog = computed(() => backlogOf(inbox.value));
@@ -76,16 +79,18 @@ export const useInboxStore = defineStore('inbox', () => {
 
   /**
    * Runs one action on an item, unless one is under way on it, then shows its outcome as a toast and loads the inbox again.
-   * @param n the item
+   * @param item the item: its target and number
    * @param action the API call, like `() => call('POST /api/items/:target/:n/retry', { target, n }, {})`
    * @param done the toast's text when it worked
    * @returns whether the action ran and worked
    */
-  async function act(n: number, action: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string): Promise<boolean> {
-    if (busy.value.includes(n)) return false;
-    busy.value = [...busy.value, n];
+  async function act(item: { target: string; number: number }, action: () => Promise<{ ok: true } | { ok: false; error: string }>,
+    done: string): Promise<boolean> {
+    const key = itemKey(item);
+    if (busy.value.includes(key)) return false;
+    busy.value = [...busy.value, key];
     const r = await action();
-    busy.value = busy.value.filter((b) => b !== n);
+    busy.value = busy.value.filter((b) => b !== key);
     if (r.ok) toast({ text: done, icon: 'check', tone: 'done' });
     else toast({ text: r.error, icon: 'warn', tone: 'fail' });
     await load();

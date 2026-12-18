@@ -379,7 +379,7 @@ test('a compact stopped card leaves out Details and GitHub; Answer and retry ope
   await card.find('[data-answer]').trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.path).toBe('/inbox');
-  expect(useInboxStore().answering).toEqual([1]);
+  expect(useInboxStore().answering).toEqual(['score-pad#1']);
 });
 
 test('a compact setup card is a link to the inbox with its files and commit', async () => {
@@ -436,4 +436,21 @@ test("every action of a card names the item's own target", async () => {
   await ready.find('[data-implement]').trigger('click');
   await flushPromises();
   expect(callsOf('POST /api/issues/:target/:n/approve')).toEqual([[{ target: 'job-search', n: 5 }, { stage: 'implement' }]]);
+});
+
+test('an action on #1 of one target leaves the card of #1 in another target free', async () => {
+  routes[RETRY] = () => new Promise(() => {});
+  const mine = await mountCard(stopped());
+  const theirs = await mountCard(stopped({ target: 'job-search', repo: 'acme/job-search' }));
+  await mine.find('[data-retry]').trigger('click');
+  expect(mine.find('[data-retry]').attributes('disabled')).toBeDefined();
+  expect(theirs.find('[data-retry]').attributes('disabled')).toBeUndefined();
+});
+
+test('opening the answer form on #1 of one target leaves it closed on #1 of another target', async () => {
+  const mine = await mountCard(stopped());
+  const theirs = await mountCard(stopped({ target: 'job-search', repo: 'acme/job-search' }));
+  await mine.find('[data-answer]').trigger('click');
+  expect(mine.findComponent(AnswerForm).exists()).toBe(true);
+  expect(theirs.findComponent(AnswerForm).exists()).toBe(false);
 });
