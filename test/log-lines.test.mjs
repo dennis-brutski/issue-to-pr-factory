@@ -258,4 +258,22 @@ describe('a target in front of the line (one factory, several targets)', () => {
   test('a warning that starts with an issue number is not an issue line', () => {
     assert.equal(readRunEnd('warning: #12 implement failed: boom'), null);
   });
+
+  test('readIssueLine gives the target when there is one, the issue and the rest of the whole message', () => {
+    assert.deepEqual(lines.readIssueLine('#12 implement parked: x\n  more'), { issue: 12, rest: 'implement parked: x\n  more' });
+    assert.deepEqual(lines.readIssueLine('job-search #12 implement started'), { target: 'job-search', issue: 12, rest: 'implement started' });
+    for (const other of ['factory started a/b', 'warning: #12 x', 'job-search warning: x', 'could not list issues']) {
+      assert.equal(lines.readIssueLine(other), null, other);
+    }
+  });
+
+  test('readCouldNot reads a could-not line, with or without a target and an issue', () => {
+    assert.deepEqual(lines.readCouldNot('could not list issues: gh failed'), { text: 'list issues: gh failed' });
+    assert.deepEqual(lines.readCouldNot('job-search could not list issues: x'), { target: 'job-search', text: 'list issues: x' });
+    assert.deepEqual(lines.readCouldNot('#12 could not be parked: x'), { issue: 12, text: 'be parked: x' });
+    assert.deepEqual(lines.readCouldNot('job-search #12 could not be parked: x'), { target: 'job-search', issue: 12, text: 'be parked: x' });
+    for (const other of ['#12 implement parked: The agent could not finish', 'warning: could not x', 'factory started']) {
+      assert.equal(lines.readCouldNot(other), null, other);
+    }
+  });
 });
