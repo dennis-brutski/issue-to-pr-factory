@@ -10,7 +10,7 @@ import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
 import { tempDir } from './fakes/tmp.mjs';
-import { reportMerged, clearClosedStops } from '../lib/loop.mjs';
+import { reportMerged, clearClosedStops, tickTargets } from '../lib/loop.mjs';
 import { autoMergedOnPull, pullRequest } from '../lib/comments.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
@@ -1005,4 +1005,120 @@ test("preflight keeps the cause when the bot folder's gh fails", async () => {
   const e = await preflight(d.deps).catch((x) => x);
   assert.match(e.message, /connect ETIMEDOUT/);
   assert.match(e.message, /GH_CONFIG_DIR=\/home\/me\/\.config\/gh\/factory/);
+});
+
+// Several targets in one loop: one bundle per target, and shared limits, usage-limit wait and turns.
+describe('several targets', () => {
+  const NOW = Date.parse('2026-12-18T12:00:00Z');
+  // One bundle per target, each with its own fake GitHub, workspace and runs; `hold` keeps a run going until released.
+  function bundle(target, candidates, o = {}) {
+    const b = { started: [], logs: [], comments: [] };
+    b.bundle = {
+      cfg: { ...config, target, repo: `example/${target}` }, log: (m) => b.logs.push(m), running: new Map(),
+      ws: fakeWorkspace({ listWorktrees: async () => [] }),
+      runItem: async (item) => { b.started.push(item.number); await (o.hold?.(item.number) ?? null); return o.answer?.(item.number) ?? { outcome: 'done' }; },
+      gh: {
+        listCandidates: async () => (typeof candidates === 'function' ? candidates() : candidates), listPullRequests: async () => [], openIssueNumbers: async () => [],
+        comment: async (c, n, body) => { b.comments.push(`${n}:${body}`); },
+      },
+    };
+    return b;
+  }
+  const shared = (o = {}) => ({ maxParallel: () => o.maxParallel ?? 2, now: () => o.clock?.now ?? NOW, factoryLog: () => {}, ...o.deps });
+  const settle = (bs) => Promise.all(bs.flatMap((b) => [...b.bundle.running.values()]));
+  const ticked = async (sh, bs, state) => { const s = await tickTargets(sh, bs.map((b) => b.bundle), state); await settle(bs); return s; };
+  const at = (target, number) => ({ target, item: number });
+
+  test('free slots go to the targets in turns, the one that started longest ago first', async () => {
+    const a = bundle('a', [issue(1), issue(2), issue(3)]), b = bundle('b', [issue(4), issue(5), issue(6)]);
+    const state = loopState(), sh = shared({ maxParallel: 1 });
+    assert.deepEqual(await ticked(sh, [a, b], state), [at('a', 1)]);
+    assert.deepEqual(await ticked(sh, [a, b], state), [at('b', 4)]);
+    assert.deepEqual(await ticked(sh, [a, b], state), [at('a', 1)]);
+  });
+
+  test('several free slots in one poll alternate between the targets', async () => {
+    const a = bundle('a', [issue(1), issue(2), issue(3)]), b = bundle('b', [issue(4), issue(5), issue(6)]);
+    assert.deepEqual(await ticked(shared({ maxParallel: 3 }), [a, b], loopState()), [at('a', 1), at('b', 4), at('a', 2)]);
+  });
+
+  test('a higher priority in one target goes first, whatever the turns say', async () => {
+    const a = bundle('a', [issue(1, { priority: 'Low' })]), b = bundle('b', [issue(9, { priority: 'High' })]);
+    assert.deepEqual(await ticked(shared({ maxParallel: 1 }), [a, b], loopState()), [at('b', 9)]);
+  });
+
+  test('each target keeps its own order: priority, effort, age', async () => {
+    const a = bundle('a', [issue(1, { priority: 'Low' }), issue(2, { priority: 'High', effort: 'High' }), issue(3, { priority: 'High', effort: 'Low' })]);
+    const b = bundle('b', []);
+    assert.deepEqual(await ticked(shared({ maxParallel: 2 }), [a, b], loopState()), [at('a', 3), at('a', 2)]);
+  });
+
+  test('maxParallel counts the runs of both targets, and is read on each poll', async () => {
+    let release;
+    const hold = new Promise((r) => { release = r; });
+    const a = bundle('a', [issue(1)], { hold: () => hold }), b = bundle('b', [issue(4)]);
+    let max = 1;
+    const sh = shared({ deps: { maxParallel: () => max } }), state = loopState();
+    assert.deepEqual(await tickTargets(sh, [a.bundle, b.bundle], state), [at('a', 1)]);
+    assert.deepEqual(await tickTargets(sh, [a.bundle, b.bundle], state), []);
+    max = 2;
+    assert.deepEqual(await tickTargets(sh, [a.bundle, b.bundle], state), [at('b', 4)]);
+    release();
+    await settle([a, b]);
+  });
+
+  test('a usage-limit wait from one target starts nothing in the other until the reset', async () => {
+    const reset = NOW + 3600_000, clock = { now: NOW };
+    let bItems = [];
+    const a = bundle('a', [issue(1)], { answer: () => ({ outcome: 'stopped at the usage limit', limit: { type: 'five_hour', resetsAt: reset } }) });
+    const b = bundle('b', () => bItems);
+    const sh = shared({ maxParallel: 2, clock }), state = loopState();
+    assert.deepEqual(await ticked(sh, [a, b], state), [at('a', 1)]);
+    a.bundle.gh.listCandidates = async () => [];
+    bItems = [issue(4)];
+    clock.now = reset - 1;
+    assert.deepEqual(await ticked(sh, [a, b], state), []);
+    clock.now = reset;
+    assert.deepEqual(await ticked(sh, [a, b], state), [at('b', 4)]);
+  });
+
+  test('#12 running in one target does not stop #12 of the other from starting', async () => {
+    let release;
+    const hold = new Promise((r) => { release = r; });
+    const a = bundle('a', [issue(12)], { hold: () => hold }), b = bundle('b', [issue(12)]);
+    const sh = shared({ maxParallel: 2 }), state = loopState();
+    assert.deepEqual(await tickTargets(sh, [a.bundle], state), [at('a', 12)]);
+    assert.deepEqual(await tickTargets(sh, [a.bundle, b.bundle], state), [at('b', 12)]);
+    assert.ok(a.bundle.running.has(12) && b.bundle.running.has(12));
+    release();
+    await settle([a, b]);
+  });
+
+  test('a target whose list fails is logged and the other still starts', async () => {
+    const a = bundle('a', () => { throw new Error('GitHub is down'); }), b = bundle('b', [issue(4)]);
+    assert.deepEqual(await ticked(shared(), [a, b], loopState()), [at('b', 4)]);
+    assert.deepEqual(a.logs, ['could not list issues: GitHub is down']);
+  });
+
+  test('every target is asked at the same time: a slow list does not hold up the next one', async () => {
+    let answerA;
+    const aList = new Promise((r) => { answerA = r; });
+    let bAsked = false;
+    const a = bundle('a', () => aList), b = bundle('b', () => { bAsked = true; return [issue(4)]; });
+    const poll = ticked(shared(), [a, b], loopState());
+    await new Promise((r) => setImmediate(r));
+    assert.ok(bAsked, "b's list is asked while a's is still going");
+    answerA([issue(1)]);
+    assert.deepEqual(await poll, [at('a', 1), at('b', 4)]);
+  });
+
+  test('a waiting issue is said once per target, with the same number in both', async () => {
+    const waiting = issue(160, { body: '## Depends on\n\n- #151\n' });
+    const a = bundle('a', [waiting]), b = bundle('b', [waiting]);
+    a.bundle.gh.openIssueNumbers = b.bundle.gh.openIssueNumbers = async () => [151, 160];
+    const state = loopState();
+    await ticked(shared(), [a, b], state);
+    await ticked(shared(), [a, b], state);
+    assert.deepEqual([a.logs, b.logs], [['#160 waits for #151'], ['#160 waits for #151']]);
+  });
 });

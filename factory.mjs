@@ -15,7 +15,7 @@ import { runItem } from './lib/stages.mjs';
 import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tick, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine, loopState } from './lib/loop.mjs';
+import { recover, tickTargets, cleanup, reportMerged, clearClosedStops, acquireLock, preflight, pollLine, loopState } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -91,15 +91,20 @@ const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim()
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
 // runDeps is what one run needs (Deps in lib/stages.mjs). The loop gets its own, with runItem already given runDeps.
 const usage = () => planUsage({ url: cfg.planUsageUrl });
-const runDeps = { cfg, root, log: aboutTarget, gh: botGh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
+// Shared by every target: one CPU for the check runs, one plan, one maxParallel (read each poll: the cockpit may change it).
+const checkSlots = slots(cfg.maxParallelChecks);
+const shared = { maxParallel: () => cfg.maxParallel, factoryLog: log, planUsage: usage, stopping: () => stopping };
+const runDeps = { cfg, root, log: aboutTarget, gh: botGh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots,
   downloadImage, planUsage: usage };
-const loopDeps = { cfg, log: aboutTarget, factoryLog: log, gh: botGh, ownerGh: gh, ws, run, planUsage: usage, stopping: () => stopping,
-  runItem: (item, stage, port) => runItem(item, stage, runDeps, port) };
+// One bundle per target (lib/loop.mjs): its settings, gh, workspace, board and runs. One target for now: the one asked for.
+const bundles = [{ cfg, log: aboutTarget, gh: botGh, ws, board, running: new Map(), runItem: (item, stage, port) => runItem(item, stage, runDeps, port) }];
+const loopDeps = { ...shared, ...bundles[0], ownerGh: gh, run };
 
 let release;
 try { mkdirSync(root, { recursive: true }); release = acquireLock(join(root, 'factory.lock')); } catch (e) { console.error(e.message); process.exit(1); }
 
-const running = new Map();
+// How many runs go on now, in every target.
+const runningCount = () => bundles.reduce((n, b) => n + b.running.size, 0);
 const state = loopState(); // the usage-limit wait and the issues that waited, kept between polls
 let stopping = false, wake = () => {};
 // After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
@@ -121,7 +126,7 @@ const interrupt = () => {
     killNow(130);
   }
   stopping = true;
-  log(running.size ? finishing(running.size) : stoppingLine());
+  log(runningCount() ? finishing(runningCount()) : stoppingLine());
   wake();
 };
 process.on('SIGINT', interrupt);
@@ -179,17 +184,21 @@ try {
     } catch (e) { log(warning(e.message)); }
   }
   while (!stopping) {
-    await ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
-    await cleanup(loopDeps, running);
-    await reportMerged(loopDeps); // says on each auto-merged pull request GitHub merged that it did, once
-    await clearClosedStops(loopDeps, running); // a closed issue or pull request needs nothing from the owner any more
-    const started = await tick(loopDeps, running, state);
+    // Every target at the same time: a slow one does not slow the others' cleanup. tickTargets waits for all of
+    // them, though, so one that hangs stops every target from starting runs (see the limit in tickTargets).
+    await Promise.all(bundles.map(async (b) => {
+      await b.ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
+      await cleanup(b, b.running);
+      await reportMerged(b); // says on each auto-merged pull request GitHub merged that it did, once
+      await clearClosedStops(b, b.running); // a closed issue or pull request needs nothing from the owner any more
+    }));
+    const started = await tickTargets(shared, bundles, state);
     // After every poll, so the screen always says when the next one comes.
-    const line = await pollLine(loopDeps, running.size, started.length, state);
+    const line = await pollLine(loopDeps, runningCount(), started.length, state);
     if (line) log(line);
     if (!stopping) await sleep(cfg.pollSec * 1000); // Ctrl-C during the poll: wake() had no sleep to end
   }
-  await Promise.all(running.values());
+  await Promise.all(bundles.flatMap((b) => [...b.running.values()]));
   log(stopped());
 } catch (e) {
   out.close();
@@ -201,8 +210,8 @@ try {
   // What has not wrapped up after WRAP_UP_MS is killed, and recover() re-queues its item on the next start.
   stopping = true;
   const wrapUp = async () => {
-    await board.halt(e.message);
-    await Promise.all(running.values());
+    await Promise.all(bundles.map((b) => b.board.halt(e.message)));
+    await Promise.all(bundles.flatMap((b) => [...b.running.values()]));
   };
   await Promise.race([wrapUp(), new Promise((resolve) => setTimeout(resolve, WRAP_UP_MS))]);
   killNow(1);
