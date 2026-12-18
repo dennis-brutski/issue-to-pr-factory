@@ -126,11 +126,12 @@ export const useReadsStore = defineStore('reads', () => {
     }
   }
 
-  // A run that was running and no longer is has ended: its history has a new run.
+  // A run that was running and no longer is has ended: its history has a new run. Runs are told apart by target and
+  // issue, each as the path of its history.
   const live = useCockpitStore();
-  follow(() => live.running.map((r) => r.issue), (now, before) => {
-    const ended = before.filter((issue) => !now.includes(issue));
-    if (ended.length) invalidate([pathOf('GET /api/history', {}), ...ended.map((issue) => pathOf('GET /api/history/:issue', { issue }))]);
+  follow(() => live.running.map((r) => pathOf('GET /api/history/:target/:issue', { target: r.target ?? '', issue: r.issue })), (now, before) => {
+    const ended = before.filter((path) => !now.includes(path));
+    if (ended.length) invalidate([pathOf('GET /api/history', {}), ...ended]);
   }, { flush: 'sync' }); // every state counts, even two in one tick
 
   return { entries, read, put, watch, unwatch, invalidate };

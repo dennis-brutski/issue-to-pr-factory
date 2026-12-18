@@ -44,6 +44,7 @@ const cached = computed(() => cachedPercent(props.run));
         </BaseChip>
         <span class="grow" />
         <StopButton
+          :target="run.target ?? ''"
           :issue="run.issue"
           small
         />

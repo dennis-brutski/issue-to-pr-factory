@@ -86,6 +86,7 @@ if (!settings.settings) void settings.load();
       <StopButton
         v-if="run.status === 'running'"
         :key="run.issue"
+        :target="run.target ?? ''"
         :issue="run.issue"
       />
     </div>
