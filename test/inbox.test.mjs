@@ -12,7 +12,7 @@ const cfg = { ...config, target: 'web', repo: 'me/web', runDir: '/f/runs/web' };
 const at = (h) => `2026-11-01T${String(h).padStart(2, '0')}:00:00Z`;
 const says = (body, h, author = OWNER) => ({ author, body, at: at(h) });
 const item = (number, comments = [], o = {}) => ({ number, kind: 'issue', title: `Item ${number}`, body: `Body ${number}`,
-  labels: [NEEDS], comments, headRef: null, ...o });
+  labels: [NEEDS], comments, headRef: null, author: OWNER, assignees: [OWNER], ...o });
 const one = (candidates) => inbox({ candidates, openIssues: [], cfg }).stopped[0];
 
 const SHA = 'a'.repeat(40);
@@ -210,7 +210,7 @@ test('backlog: the open issues with the backlog label, shaped and sorted like re
 // A labelled issue as gh.listCandidates gives it: the owner put the trigger on.
 const labelled = (number, o = {}) => ({ number, kind: 'issue', title: `Item ${number}`, body: `Body ${number}`, author: OWNER,
   bodyEditedAt: null, labels: [config.triggers.implement], labelEvents: [{ label: config.triggers.implement, actor: OWNER, at: at(1) }],
-  renames: [], comments: [], blockedBy: [], priority: null, effort: null, headRef: null, url: null, ...o });
+  renames: [], comments: [], blockedBy: [], priority: null, effort: null, headRef: null, url: null, assignees: [OWNER], ...o });
 
 test('queued: the labelled items that would run or wait, in the loop\'s order, with their stage and what they wait for', () => {
   const candidates = [
@@ -240,6 +240,11 @@ test('queued: leaves out parked, state-labelled and unlabelled items', () => {
   assert.deepEqual(inbox({ candidates, openIssues: [], cfg }).queued.map((q) => q.number), [5]);
 });
 
+test("queued: leaves out issues assigned to another bot or to nobody", () => {
+  const candidates = [labelled(1, { assignees: ['tim-factory'] }), labelled(2, { assignees: [] }), labelled(3, { assignees: [OWNER] })];
+  assert.deepEqual(inbox({ candidates, openIssues: [], cfg }).queued.map((q) => q.number), [3]);
+});
+
 test('queued: a factory pull request keeps its own url', () => {
   const pr = labelled(9, { kind: 'pr', labels: [config.triggers.review], headRef: 'factory/issue-4', headRepo: 'me/web',
     url: 'https://github.com/me/web/pull/9', labelEvents: [{ label: config.triggers.review, actor: OWNER, at: at(1) }] });
@@ -257,7 +262,7 @@ test('queued: each item names its slot, the issue a factory pull request belongs
 
 test('a needs-decision stop carries the explore write-up, any other stop none', () => {
   const at = '2026-12-08T00:00:00Z';
-  const of = (reason) => one([{ number: 1, kind: 'issue', title: 't', body: '', labels: [NEEDS], headRef: null, comments: [
+  const of = (reason) => one([{ number: 1, kind: 'issue', title: 't', body: '', labels: [NEEDS], headRef: null, assignees: [cfg.owner], comments: [
     { author: cfg.owner, body: explore('Use knip.', false, false), at },
     { author: cfg.owner, body: stopped('explore', reason, NEEDS), at },
   ] }]);
