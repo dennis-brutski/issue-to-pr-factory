@@ -386,7 +386,7 @@ describe('the stage a stop heading names', () => {
   test('history and the inbox give the same stage for one stop', () => {
     const comments = [c(stop, T)];
     const outcome = outcomeOf({ startedAt: Date.parse(T) - 1, nextAt: null }, comments, OWNER);
-    const item = { number: 7, kind: 'issue', title: 'T', body: 'B', labels: [LABEL], comments, headRef: null };
+    const item = { number: 7, kind: 'issue', title: 'T', body: 'B', labels: [LABEL], comments, headRef: null, assignees: [OWNER] };
     const entry = inbox({ candidates: [item], openIssues: [], cfg: { ...config, repo: 'me/web', owner: OWNER, runDir: '/f/runs/web' } }).stopped[0];
     assert.equal(outcome.kind === 'stopped' && outcome.stage, 'set-up');
     assert.equal(entry.stage, 'set-up');

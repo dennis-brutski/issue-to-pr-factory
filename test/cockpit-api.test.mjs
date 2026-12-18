@@ -78,10 +78,10 @@ function inboxSetup({ fail = null } = {}) {
   const calls = { candidates: 0, open: 0 };
   let time = 1_000_000;
   const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web' };
-  const candidates = [{ number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null,
+  const candidates = [{ number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
     comments: [{ author: cfg.owner, body: stopped('implement', 'It broke.', cfg.states.needsHuman), at: '2026-11-01T01:00:00Z' }] }];
   const openIssues = [{ number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],
-    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null }];
+    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null, assignees: [cfg.owner] }];
   const gh = {
     listCandidates: async () => { calls.candidates++; if (fail) throw new Error(fail); return candidates; },
     listOpenIssues: async () => { calls.open++; return openIssues; },
@@ -136,7 +136,7 @@ function actionSetup({ failRemove = null, labels = null, stop = stopped('impleme
   const calls = [];
   /** @type {string[]} */
   const lines = [];
-  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: labels ?? [cfg.states.needsHuman], headRef: null,
+  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: labels ?? [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
     comments: [{ author: cfg.owner, body: stop, at: '2026-11-01T01:00:00Z' }] };
   const open = { number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],
     subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null };
@@ -280,7 +280,7 @@ async function setupRoutes({ stop = null, labels = null, extra = [], diff = 'dif
   const calls = [];
   /** @type {string[]} */
   const lines = [];
-  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: labels ?? [cfg.states.needsHuman], headRef: null,
+  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: labels ?? [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
     comments: [{ author: cfg.owner, body: stop ?? await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }, ...extra] };
   const gh = {
     listCandidates: async () => { if (failList) throw new Error(failList); return [candidate].filter((c) => c.labels.length); },
@@ -392,7 +392,7 @@ test('the setup diff without protected paths in the config asks for the built-in
 
 test('failures that are not Errors are reported with what was thrown', async () => {
   const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web', protectedFiles: ['package.json'] };
-  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null,
+  const candidate = { number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
     comments: [{ author: cfg.owner, body: await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }] };
   /** @type {string[]} */
   const lines = [];
@@ -728,7 +728,7 @@ function statsSetup({ fail = null, moreEvents = [] } = {}) {
   const logs7 = join(runDir, 'logs', 'issue-7');
   put(logPath(logs7, 1, 'implement', at(3, 10, 1)), JSON.stringify({ type: 'result', num_turns: 3, total_cost_usd: 0.5, duration_ms: 60_000 }));
   put(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: iso(at(3, 10)), ms: 1000, ok: true, stage: 'implement' })}\n`);
-  const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false }];
+  const prs = [{ number: 12, ref: 'factory/issue-7', repo: 'me/web', state: 'open', merged: false, at: iso(at(3, 10, 30)), mergedAt: null, title: 't', body: '', draft: false, author: config.owner }];
   const comments = [{ author: cfg.owner, body: stopped('implement', reasons.noChanges(), cfg.states.needsHuman), at: iso(at(3, 10, 40)), on: 7 }];
   const events = [{ issue: 7, event: 'labeled', at: iso(at(4, 10)) }, ...moreEvents];
   const calls = { prs: 0, comments: 0, events: 0 };
@@ -1055,9 +1055,9 @@ async function writesSetup(write = async () => {}) {
   mkdirSync(logs7, { recursive: true });
   writeFileSync(join(logs7, 'steps.jsonl'), `${JSON.stringify({ step: 'setup', start: '2026-11-01T00:00:00Z', ms: 1000, ok: true, stage: 'implement' })}\n`);
   const candidates = [
-    { number: 7, kind: 'issue', title: 'Item 7', body: '', labels: [cfg.states.needsHuman], headRef: null,
+    { number: 7, kind: 'issue', title: 'Item 7', body: '', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
       comments: [{ author: cfg.owner, body: stopped('implement', 'It broke.', cfg.states.needsHuman), at: '2026-11-01T01:00:00Z' }] },
-    { number: 8, kind: 'issue', title: 'Item 8', body: '', labels: [cfg.states.needsHuman], headRef: null,
+    { number: 8, kind: 'issue', title: 'Item 8', body: '', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
       comments: [{ author: cfg.owner, body: await beforeSetup(cfg), at: '2026-11-01T01:00:00Z' }] },
   ];
   const open = { number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],

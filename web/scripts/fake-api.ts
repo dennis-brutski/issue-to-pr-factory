@@ -178,8 +178,8 @@ function gitHubAt(now: number, cfg: Config): GitHub {
   say(198, ago(88_050), pullRequest(pullUrl(199)));
   say(199, ago(86_000), mergedByAutoMerge('9f8e7d6c5b', ago(86_000)));
   const pulls: PullRequest[] = [
-    { number: 208, ref: 'factory/issue-207', repo: REPO, state: 'open', merged: false, at: ago(3910), mergedAt: null, title: 'Sort players by score', body: '', draft: false },
-    { number: 199, ref: 'factory/issue-198', repo: REPO, state: 'closed', merged: true, at: ago(88_050), mergedAt: ago(86_000), title: 'Undo the last round', body: '', draft: false },
+    { number: 208, ref: 'factory/issue-207', repo: REPO, author: OWNER, state: 'open', merged: false, at: ago(3910), mergedAt: null, title: 'Sort players by score', body: '', draft: false },
+    { number: 199, ref: 'factory/issue-198', repo: REPO, author: OWNER, state: 'closed', merged: true, at: ago(88_050), mergedAt: ago(86_000), title: 'Undo the last round', body: '', draft: false },
   ];
 
   // Stats: each day of the last 90 but a quiet one a week, one closed issue with its pull requests, and a stop most days.
@@ -194,7 +194,7 @@ function gitHubAt(now: number, cfg: Config): GitHub {
     const kinds = [...Array<'merged'>(1 + (k % 3)).fill('merged'), ...({ 1: ['draft'], 2: ['closed'], 4: ['open'] } as const)[k] ?? []];
     kinds.forEach((kind, p) => {
       const merged = kind === 'merged';
-      pulls.push({ number: 1000 + i * 10 + p, ref: `factory/issue-${n}`, repo: REPO, state: kind === 'open' || kind === 'draft' ? 'open' : 'closed',
+      pulls.push({ number: 1000 + i * 10 + p, ref: `factory/issue-${n}`, repo: REPO, author: OWNER, state: kind === 'open' || kind === 'draft' ? 'open' : 'closed',
         merged, at: iso(day + p * 3_600_000), mergedAt: merged ? iso(day + (p + 2) * 3_600_000) : null, title: `Past issue ${n}`, body: '',
         draft: kind === 'draft' });
     });
@@ -259,11 +259,12 @@ function fakeGh(hub: GitHub, cfg: Config) {
     listCandidates: async () => issues.filter((i) => i.open && i.labels.some((l) => factoryLabels.includes(l))).map((i) => ({
       number: i.number, kind: 'issue', title: i.title, body: i.body, author: OWNER, bodyEditedAt: null, labels: [...i.labels],
       labelEvents: i.labelEvents, renames: [], comments: on(i.number), blockedBy: i.blockedBy, headRef: null, headRepo: null,
-      priority: i.priority, effort: i.effort,
+      priority: i.priority, effort: i.effort, assignees: [OWNER],
     })),
     listOpenIssues: async () => issues.filter((i) => i.open).map((i) => ({
       number: i.number, title: i.title, url: issueUrl(i.number), body: i.body, labels: [...i.labels], blockedBy: i.blockedBy,
       subIssues: { total: 0, completed: 0 }, pullRequests: i.pullRequests, priority: i.priority, effort: i.effort,
+      assignees: [OWNER],
     })),
     listAllIssueComments: async () => [...comments],
     listIssueTitles: async () => issues.map((i) => ({ number: i.number, title: i.title })),

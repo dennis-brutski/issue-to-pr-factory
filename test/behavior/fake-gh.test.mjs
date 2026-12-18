@@ -50,6 +50,11 @@ describe('gh commands', () => {
     const [item] = await gh.listCandidates(cfg);
     assert.deepEqual([item.priority, item.effort], ['High', 'Low']);
   });
+  test('listCandidates gives an issue the logins it is assigned to', async () => {
+    const s = state(); s.items[0].assignees = ['dennis-factory', 'tim-factory']; write(s);
+    const [item] = await gh.listCandidates(cfg);
+    assert.deepEqual(item.assignees, ['dennis-factory', 'tim-factory']);
+  });
   test('listOpenIssues lists every open issue, labelled or not', async () => {
     const s = state();
     const plain = { kind: 'issue', body: '', author: 'dennis-brutski', labels: [], labelEvents: [], comments: [] };
@@ -60,7 +65,12 @@ describe('gh commands', () => {
     assert.deepEqual(issues.map((i) => i.number), [1, 2]);
     assert.deepEqual(issues[0].labels, ['agent:implement']);
     assert.deepEqual(issues[1], { number: 2, title: 'Plain', url: `https://github.com/${cfg.repo}/issues/2`, body: '', labels: [], blockedBy: [],
-      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }], priority: null, effort: null });
+      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }], priority: null, effort: null, assignees: [] });
+  });
+  test('listOpenIssues gives an issue the logins it is assigned to', async () => {
+    const s = state(); s.items[0].assignees = ['dennis-factory', 'tim-factory']; write(s);
+    const [issue] = await gh.listOpenIssues(cfg);
+    assert.deepEqual(issue.assignees, ['dennis-factory', 'tim-factory']);
   });
   test('listOpenIssues returns the Priority and Effort the issue has', async () => {
     const s = state();
@@ -324,6 +334,14 @@ describe('all pull requests', () => {
       { number: 3, ref: 'factory/issue-3', repo: 'mallory/demo', state: 'closed', merged: false, at: T, mergedAt: null, title: '#3', body: '', draft: false },
       { number: 4, ref: 'factory/issue-4', repo: null, state: 'open', merged: false, at: T, mergedAt: null, title: '#4', body: null, draft: false },
     ]);
+  });
+
+  test('listAllPullRequests with author gives who opened each pull request', async () => {
+    const s = JSON.parse(readFileSync(stateFile, 'utf8'));
+    s.items.find((i) => i.number === 3).author = 'tim-factory';
+    writeFileSync(stateFile, JSON.stringify(s));
+    assert.deepEqual((await gh.listAllPullRequests(cfg, { author: true })).map((p) => [p.number, p.author]),
+      [[2, 'dennis-brutski'], [3, 'tim-factory'], [4, 'dennis-brutski']]);
   });
 
   test('listAllPullRequests says which pull requests are drafts', async () => {

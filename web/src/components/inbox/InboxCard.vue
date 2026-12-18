@@ -127,7 +127,7 @@ function approveCommit() {
             title="The stage the run stopped in"
           >
             {{ entry.item.stage }}
-          </BaseChip><span class="grow" /><BasePill
+          </BaseChip><span class="ic-meta"><BasePill
             tone="draft"
             title="Protected files changed: setup waits for you to read and approve them"
           >
@@ -135,7 +135,7 @@ function approveCommit() {
           </BasePill><span
             v-if="when"
             class="faint when"
-          >{{ when }}</span>
+          >{{ when }}</span></span>
         </div>
         <div class="ic-reason sm">
           protected files changed
@@ -165,7 +165,7 @@ function approveCommit() {
           title="The stage the run stopped in"
         >
           {{ stop.stage }}
-        </BaseChip><span class="grow" /><BasePill
+        </BaseChip><span class="ic-meta"><BasePill
           v-if="entry.kind === 'stopped'"
           tone="wait"
           title="The run stopped and waits for you"
@@ -192,7 +192,7 @@ function approveCommit() {
         </BasePill><span
           v-if="when"
           class="faint when"
-        >{{ when }}</span>
+        >{{ when }}</span></span>
       </div>
       <template v-if="entry.kind === 'stopped'">
         <div class="ic-reason">
@@ -437,6 +437,8 @@ function approveCommit() {
 .ic-b{padding:1rem 1.15rem;display:flex;flex-direction:column;gap:.6rem}
 .ic-h{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .ic-title{font-weight:600}
+/* Badge and age, at the right; on a narrow card they wrap to the next line together. */
+.ic-meta{display:inline-flex;align-items:center;gap:.55rem;margin-left:auto;white-space:nowrap}
 .issue{display:inline-flex;align-items:center;gap:.55rem;flex-wrap:wrap;min-width:0;color:inherit;text-decoration:none}
 .issue:hover>*{text-decoration:underline}
 .ic-reason{font-size:var(--t-lg);font-weight:600;display:flex;align-items:center;gap:.5rem}
@@ -454,5 +456,5 @@ function approveCommit() {
    fit on one row at the 4-column card width. */
 .ic-a.tight{gap:.4rem}
 .gh.end{margin-left:auto;padding:0 .35rem}
-:global(.phone) .gh{min-height:2.95rem;font-size:var(--t-md)}
+.phone .gh{min-height:2.95rem;font-size:var(--t-md)}
 </style>

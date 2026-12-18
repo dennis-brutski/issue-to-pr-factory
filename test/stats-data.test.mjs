@@ -13,7 +13,7 @@ const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime();
 const iso = (ms) => new Date(ms).toISOString();
 
 const pr = (number, issue, opened, { state = 'open', merged = false, draft = false, repo = 'me/web', ref = `factory/issue-${issue}` } = {}) =>
-  ({ number, ref, repo, state, merged, at: iso(opened), mergedAt: merged ? iso(opened + HOUR) : null, title: `#${number}`, body: '', draft });
+  ({ number, ref, repo, state, merged, at: iso(opened), mergedAt: merged ? iso(opened + HOUR) : null, title: `#${number}`, body: '', draft, author: cfg.owner });
 const run = (issue, stage, from, minutes, costUsd) => ({
   issue, index: 1, startedAt: from, endedAt: from + minutes * MIN, nextAt: null, stage, steps: [],
   sessions: [{ name: stage, seq: 1, at: from + MIN, usage: { costUsd, durationMs: MIN }, confidence: null }],
@@ -56,6 +56,11 @@ const stats = (o = {}) => statsOf({ prs, comments, runs, waits, cfg, since, unti
 describe('statsOf', () => {
   test('totals count the period only: pull requests, merged, stops, cost, and the median time from the run to its pull request', () => {
     assert.deepEqual(stats().totals, { pullRequests: 4, merged: 1, stops: 2, costUsd: 6, medianToPrMs: 25 * MIN });
+  });
+
+  test("pull requests another factory's bot opened do not count", () => {
+    const theirs = prs.map((p) => ({ ...p, author: 'tim-factory' }));
+    assert.deepEqual(stats({ prs: theirs }).totals, { pullRequests: 0, merged: 0, stops: 2, costUsd: 6, medianToPrMs: null });
   });
 
   test('the median time to a pull request of an odd count is the middle one', () => {
@@ -108,10 +113,28 @@ describe('statsOf', () => {
     assert.deepEqual(r.timeByWeek[1], { week: '2026-W45', machineMs: 90 * MIN, waitingMs: 7 * HOUR, waitingItems: 3 });
   });
 
+  test("only this factory's items' waits count: an issue it ran, an item it stopped, or its pull request; not another factory's", () => {
+    const theirStop = { author: 'tim-factory', body: stopped('implement', 'Not done.', cfg.states.needsHuman), at: iso(at(2, 9)), on: 50 };
+    const r = stats({
+      comments: [...comments, theirStop, { author: cfg.owner, body: stopped('gate', 'Unclear.', cfg.states.needsHuman), at: iso(at(2, 9)), on: 51 }],
+      waits: [
+        { issue: 7, from: at(2, 10), to: at(2, 11) }, // it ran #7
+        { issue: 51, from: at(2, 12), to: at(2, 13) }, // it stopped #51 before any run
+        { issue: 22, from: at(2, 14), to: at(2, 15) }, // its pull request
+        { issue: 50, from: at(2, 16), to: at(2, 20) }, // another factory's stop
+        { issue: 52, from: at(2, 16), to: at(2, 20) }, // labelled by hand, never the factory's
+        { issue: 31, from: at(2, 16), to: at(2, 20) }, // a fork's pull request
+      ],
+    });
+    assert.deepEqual(r.timeByWeek[1], { week: '2026-W45', machineMs: 120 * MIN, waitingMs: 3 * HOUR, waitingItems: 3 });
+  });
+
   test('a week never has more than a week of waiting, however many items wait all of it', () => {
     const from = at(2), until = at(9);
     const many = Array.from({ length: 40 }, (_, i) => ({ issue: i + 1, from: from - HOUR, to: null }));
-    const r = stats({ waits: many, runs: [], until, now: until });
+    // Each item is this factory's: it stopped there.
+    const stops = many.map((w) => ({ author: cfg.owner, body: stopped('implement', 'Not done.', cfg.states.needsHuman), at: iso(from - HOUR), on: w.issue }));
+    const r = stats({ waits: many, runs: [], comments: stops, until, now: until });
     assert.deepEqual(r.timeByWeek[1], { week: '2026-W45', machineMs: 0, waitingMs: until - from, waitingItems: 40 });
   });
 
