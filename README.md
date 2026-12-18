@@ -78,6 +78,8 @@ Then:
    5. Say in the bot's GitHub profile who owns it, for example "Machine account, owned by alex".
 
    At start the factory checks both logins: your `gh` must be the owner, the bot folder's `gh` the bot. The cockpit's buttons still act as you. `approvers` lists the logins whose labels, issue edits and comments count (default: just you); the bot's own labels always count for its own factory.
+
+   **Issues go to a factory by assigning them to its bot**, also when only one factory runs: the factory takes only the issues assigned to its bot (to you, without a bot) and logs "not assigned to …" for the others. So several people can each run a factory on the same repo, each with their own bot and Claude plan: each works, recovers after a restart, and shows in its inbox, counts and stats only its own issues and the pull requests its bot opened. Who assigned an issue does not matter: nothing runs without a label from you or your `approvers`. An issue assigned to two bots goes to the first factory that marks it `agent:in-progress`.
 2. Write `targets/<name>.mjs` for your repository, a **target** (fields in [Targets](docs/targets.md)). Targets are git-ignored, like `local.mjs`. A minimal one:
    ```js
    export default {
@@ -94,7 +96,7 @@ Then:
 3. Give your repo an `AGENTS.md`: how to run its tests, where things go, its rules. Copy [`.github/ISSUE_TEMPLATE/agent-task.md`](.github/ISSUE_TEMPLATE/agent-task.md) into the target repo at the same path, so issues come with acceptance criteria.
 4. Run `npm run smoke` once, and `npm run smoke:checks -- <name>` for each target. Each runs one real agent session (uses your Claude plan).
 5. `npm start -- <name>`.
-6. Day to day: write an issue as clearly as for a colleague, add `agent:implement` (or `agent:explore` when unsure), and do something else. It ends in a pull request (`agent:done`) or a stop (`agent:needs-human`, with a comment saying why). Once the pull request is open, `agent:implement` comes off the issue, so only the status stays; a stop without a pull request keeps it.
+6. Day to day: write an issue as clearly as for a colleague, assign it to the factory's bot (to you, without a bot), add `agent:implement` (or `agent:explore` when unsure), and do something else. It ends in a pull request (`agent:done`) or a stop (`agent:needs-human`, with a comment saying why). Once the pull request is open, `agent:implement` comes off the issue, so only the status stays; a stop without a pull request keeps it.
 
 ## Use
 ```sh
