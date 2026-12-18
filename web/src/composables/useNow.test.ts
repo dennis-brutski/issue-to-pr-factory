@@ -53,3 +53,12 @@ test('offline, the clock stays at the time the state froze', async () => {
   expect(clock.text()).toBe('16000');
   clock.unmount();
 });
+
+test('a component that starts to use the running clock reads the time then, not at the last tick', () => {
+  const a = mount(Clock, { global: { plugins: [pinia] } });
+  vi.setSystemTime(10_400);
+  const b = mount(Clock, { global: { plugins: [pinia] } });
+  expect(b.text()).toBe('10400');
+  a.unmount();
+  b.unmount();
+});
