@@ -102,6 +102,15 @@ test('a target file given by path loads, named after the file', async () => {
   assert.equal(cfg.pollSec, 1);
   assert.equal(cfg.runDir, '/tmp/x');
 });
+test('a target whose file name has a space or a colon is refused: its log lines could not be read back', async () => {
+  for (const name of ['my app', 'my:app']) {
+    const refused = new RegExp(`^Error: target "${name}": the file name must not have a space or a colon, as log lines start with it\\. Rename ${name}\\.mjs$`);
+    await assert.rejects(loadSettings(undefined, { factoryRoot: root({ [name]: target() }) }), refused);
+    const file = join(tmp(), `${name}.mjs`);
+    writeFileSync(file, target());
+    await assert.rejects(loadSettings(file, { factoryRoot: root() }), refused);
+  }
+});
 test('a target without baseBranch is refused', async () => {
   const r = root({ one: "export default { repo: 'a/b' };\n" });
   await assert.rejects(loadSettings('one', { factoryRoot: r }), /target one: repo and baseBranch are required/);
@@ -190,6 +199,20 @@ describe("the targets part of local.mjs: each target's own settings", () => {
     assert.equal(Object.hasOwn(cfg, 'targets'), false);
     assert.equal(Object.hasOwn(file, 'targets'), false);
     assert.equal(Object.hasOwn(layers.local, 'targets'), false);
+  });
+  test("targets set anywhere but at the top of local.mjs stops the factory, as its settings would not apply", async () => {
+    const inFile = root({ one: target({ targets: { one: { autoMerge: true } } }) });
+    await assert.rejects(loadSettings('one', { factoryRoot: inFile }), /^Error: targets\/one\.mjs: targets may only be set at the top of local\.mjs$/);
+    const inPart = root({ one: target() }, withParts({ one: { targets: { z: 1 } } }));
+    await assert.rejects(loadSettings('one', { factoryRoot: inPart }), /^Error: local\.mjs targets\.one: targets may only be set at the top of local\.mjs$/);
+    const inLocalBlock = root({ one: target() }, "export default { owner: 'alex', local: { baseUrl: 'http://h', model: 'qwen', targets: {} } };\n");
+    await assert.rejects(loadSettings('one', { factoryRoot: inLocalBlock, local: true }), /^Error: the local block: targets may only be set at the top of local\.mjs$/);
+  });
+  test('targets that is not an object stops the factory, naming the file and the key', async () => {
+    for (const parts of [null, 'one', ['one']]) {
+      const r = root({ one: target() }, withParts(parts));
+      await assert.rejects(loadSettings('one', { factoryRoot: r }), /^Error: local\.mjs: targets must be an object$/, JSON.stringify(parts));
+    }
   });
   test('paused is read from the part and kept on cfg', async () => {
     const r = root({ one: target(), two: target() }, withParts({ one: { paused: true } }));
