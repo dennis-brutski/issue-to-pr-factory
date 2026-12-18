@@ -1100,6 +1100,18 @@ describe('several targets', () => {
     assert.deepEqual(a.logs, ['could not list issues: GitHub is down']);
   });
 
+  test('every target is asked at the same time: a slow list does not hold up the next one', async () => {
+    let answerA;
+    const aList = new Promise((r) => { answerA = r; });
+    let bAsked = false;
+    const a = bundle('a', () => aList), b = bundle('b', () => { bAsked = true; return [issue(4)]; });
+    const poll = ticked(shared(), [a, b], loopState());
+    await new Promise((r) => setImmediate(r));
+    assert.ok(bAsked, "b's list is asked while a's is still going");
+    answerA([issue(1)]);
+    assert.deepEqual(await poll, [at('a', 1), at('b', 4)]);
+  });
+
   test('a waiting issue is said once per target, with the same number in both', async () => {
     const waiting = issue(160, { body: '## Depends on\n\n- #151\n' });
     const a = bundle('a', [waiting]), b = bundle('b', [waiting]);
