@@ -211,6 +211,8 @@ test('a factory nobody awaits outlives the exit limit without an unhandled rejec
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(f.proc.exitCode, null, 'still running');
     f.signal('SIGINT');
+    // Reading exited starts the limit; on a busy machine stopping can take longer than 0.5 s.
+    await w.until(() => f.proc.exitCode !== null, 10000, 'the factory to exit');
     assert.equal(await f.exited, 0);
     assert.deepEqual(rejections, []);
   } finally { process.off('unhandledRejection', onRejection); w.close(); }
