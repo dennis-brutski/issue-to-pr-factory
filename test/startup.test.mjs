@@ -67,3 +67,10 @@ test('portTakenWarning with webHost says the home network link changes and to gi
   assert.match(w, /own `webPort`/);
   assert.match(w, /targets\/demo\.mjs or local\.mjs/);
 });
+
+test('portTakenWarning with several targets never says to set webPort in a target file, which would stop the factory', () => {
+  const w = portTakenWarning({ target: 'demo', webPort: 4711, webHost: 'lan' }, { several: true });
+  assert.match(w, /home network link changes on every start/);
+  assert.match(w, /serve every target from one factory, or set another `webPort` in local\.mjs$/);
+  assert.doesNotMatch(w, /targets\//);
+});
