@@ -17,7 +17,7 @@ const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const issue = (number, o = {}) => ({
   number, kind: 'issue', title: `Issue ${number}`, body: '', author: 'dennis-brutski', bodyEditedAt: null,
   labels: ['agent:implement'], labelEvents: [{ label: 'agent:implement', actor: 'dennis-brutski', at: T }],
-  comments: [], headRef: null, headRepo: null, ...o,
+  comments: [], headRef: null, headRepo: null, assignees: ['dennis-brutski'], ...o,
 });
 const pr = (number, issueNumber) => issue(number, {
   kind: 'pr', labels: ['agent:review'], labelEvents: [{ label: 'agent:review', actor: 'dennis-brutski', at: T }],
@@ -129,6 +129,23 @@ test('recover re-queues every in-progress item', async () => {
   const d = fakes({ candidates: [issue(3, { labels: ['agent:implement', 'agent:in-progress'] }), issue(5)] });
   assert.deepEqual(await recover(d.deps), [3]);
   assert.deepEqual(d.labelsRemoved, ['3:agent:in-progress']);
+});
+test("recover re-queues only the in-progress issues assigned to the factory's bot", async () => {
+  const inProgress = ['agent:implement', 'agent:in-progress'];
+  const d = fakes({ candidates: [issue(3, { labels: inProgress, assignees: ['dennis-brutski'] }),
+    issue(4, { labels: inProgress, assignees: ['tim-factory'] }), issue(6, { labels: inProgress, assignees: [] })] });
+  assert.deepEqual(await recover(d.deps), [3]);
+  assert.deepEqual(d.labelsRemoved, ['3:agent:in-progress']);
+});
+test("tick leaves an issue assigned to another bot, or to nobody, alone and says why once", async () => {
+  const d = fakes({ candidates: [issue(3, { assignees: ['tim-factory'] }), issue(4, { assignees: [] }), issue(5, { assignees: ['dennis-brutski'] })] });
+  const state = loopState();
+  assert.deepEqual(await tick(d.deps, new Map(), state), [5]);
+  assert.deepEqual(d.logs.filter((l) => l.includes('not assigned')), ['#3 not assigned to dennis-brutski', '#4 not assigned to dennis-brutski']);
+  await tick(d.deps, new Map(), state);
+  assert.equal(d.logs.filter((l) => l.includes('not assigned')).length, 2);
+  assert.deepEqual(d.labelsAdded, []);
+  assert.deepEqual(d.comments, []);
 });
 test('parked item is not picked up again on the next tick', async () => {
   const d = fakes({ candidates: [issue(3, { labels: ['agent:implement', 'agent:needs-human'] })] });
@@ -253,7 +270,7 @@ describe('conflicting pull requests', () => {
   const issue = (number, o = {}) => ({
     number, kind: 'issue', title: `Issue ${number}`, body: '', author: 'dennis-brutski', bodyEditedAt: null,
     labels: ['agent:implement'], labelEvents: [{ label: 'agent:implement', actor: 'dennis-brutski', at: T }],
-    comments: [], headRef: null, headRepo: null, mergeable: null, ...o,
+    comments: [], headRef: null, headRepo: null, mergeable: null, assignees: ['dennis-brutski'], ...o,
   });
   const pr = (number, issueNumber, o = {}) => issue(number, {
     kind: 'pr', labels: [], labelEvents: [], headRef: `factory/issue-${issueNumber}`,
@@ -462,7 +479,7 @@ describe('free port', () => {
   const issue = (number) => ({
     number, kind: 'issue', title: `Issue ${number}`, body: '', author: 'dennis-brutski', bodyEditedAt: null,
     labels: ['agent:implement'], labelEvents: [{ label: 'agent:implement', actor: 'dennis-brutski', at: '2026-11-01T10:00:00Z' }],
-    comments: [], headRef: null, headRepo: null,
+    comments: [], headRef: null, headRepo: null, assignees: ['dennis-brutski'],
   });
   const canBind = (port) => new Promise((resolve) => {
     const s = createServer();
@@ -619,7 +636,7 @@ describe('issue titles', () => {
   const issue = (number, o = {}) => ({
     number, kind: 'issue', title: '', body: '', author: 'dennis-brutski', bodyEditedAt: null,
     labels: ['agent:implement'], labelEvents: [{ label: 'agent:implement', actor: 'dennis-brutski', at: T }],
-    comments: [], headRef: null, headRepo: null, ...o,
+    comments: [], headRef: null, headRepo: null, assignees: ['dennis-brutski'], ...o,
   });
 
   async function startLog(item) {
@@ -841,7 +858,7 @@ describe('usage limit', () => {
   });
 
   test('loopState starts with no wait and no waiting issues', () => {
-    assert.deepEqual(loopState(), { pause: null, waiting: new Set() });
+    assert.deepEqual(loopState(), { pause: null, waiting: new Set(), others: new Set() });
   });
 
   test('the wait and the waiting issues are kept in the loop state, never in deps', async () => {
