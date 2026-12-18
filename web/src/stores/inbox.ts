@@ -77,7 +77,7 @@ export const useInboxStore = defineStore('inbox', () => {
   /**
    * Runs one action on an item, unless one is under way on it, then shows its outcome as a toast and loads the inbox again.
    * @param n the item
-   * @param action the API call, like `() => call('POST /api/items/:n/retry', { n }, {})`
+   * @param action the API call, like `() => call('POST /api/items/:target/:n/retry', { target, n }, {})`
    * @param done the toast's text when it worked
    * @returns whether the action ran and worked
    */

@@ -29,7 +29,7 @@ export type Entry = {
 export const emptyEntry = (): Entry => ({ data: null, at: null, error: null, status: null, loading: false, stale: false });
 
 /**
- * The answers of the cockpit's reads, by key (the route and its params, like `/api/history/409`), with when each came.
+ * The answers of the cockpit's reads, by key (the route and its params, like `/api/history/score-pad/409`), with when each came.
  * Kept in memory only: a full page reload starts empty.
  * When the live state shows a run that has ended, the history list and that issue's history are out of date, and
  * the ones on screen are read again.
