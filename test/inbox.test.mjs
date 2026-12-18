@@ -207,6 +207,14 @@ test('backlog: the open issues with the backlog label, shaped and sorted like re
   assert.equal(backlog[1].body, 'x'.repeat(700));
 });
 
+test('open: the numbers of all open issues, labelled or not', () => {
+  const issue = (number, o = {}) => ({ number, title: `Issue ${number}`, url: `https://github.com/me/web/issues/${number}`,
+    body: `Body ${number}`, labels: [], blockedBy: [], subIssues: { total: 0, completed: 0 }, pullRequests: [],
+    priority: null, effort: null, ...o });
+  const openIssues = [issue(4), issue(2, { labels: ['backlog'] }), issue(9, { labels: [NEEDS] }), issue(7, { labels: [config.triggers.implement] })];
+  assert.deepEqual(inbox({ candidates: [], openIssues, cfg }).open, [4, 2, 9, 7]);
+});
+
 // A labelled issue as gh.listCandidates gives it: the owner put the trigger on.
 const labelled = (number, o = {}) => ({ number, kind: 'issue', title: `Item ${number}`, body: `Body ${number}`, author: OWNER,
   bodyEditedAt: null, labels: [config.triggers.implement], labelEvents: [{ label: config.triggers.implement, actor: OWNER, at: at(1) }],
