@@ -6,7 +6,7 @@ What each screen of the cockpit page shows. To start the page, see [Cockpit page
 
 The header and the rail on the left are on every screen. The header shows the target repo, how many runs are going, the time of the **next check** of GitHub for labelled issues, plan usage and any usage-limit wait, warnings, the Stop factory button, where the page opens, and the theme. Where the page opens is **this computer only**, or **home network**, which leads to Access in Settings.
 
-The rail lists the running, queued, stopped and finished issues, and its links lead to the screens below. **Queued** lists the labelled issues and pull requests the factory would start next, or that wait for other issues, in the order it takes them. Each says what it waits for, other issues or a free slot, and opens on GitHub.
+The rail lists the running, queued, stopped and finished issues, and its links lead to the screens below. **Queued** lists the labelled issues and pull requests the factory would start next, or that wait for other issues, in the order it takes them. Each says what it waits for, other issues or a free slot, and opens on GitHub. **Stopped** lists the factory's last runs that stopped, newest first; it leaves out a run whose issue is queued again or closed.
 
 Once the factory has stopped, the page says so. Close the tab, and open the new link the next start prints.
 

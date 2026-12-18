@@ -25,9 +25,12 @@ const running = computed(() => store.runningOldestFirst);
 const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter(keep).slice(0, 3);
 // A stopped run whose issue is queued again was answered: it no longer waits for the owner.
 const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue) !== undefined;
-// A parked or failed run is not finished, so it gets its own list. An answered one is shown under Queued.
+// A stopped run whose issue was closed, say finished by hand, no longer waits for the owner either.
+// Until the inbox is read, nobody knows which issues are open: every stopped run is shown.
+const closed = (r: Run) => r.status !== 'done' && inbox.inbox !== null && !inbox.inbox.open.includes(r.issue);
+// A parked or failed run is not finished, so it gets its own list. An answered one is shown under Queued, a closed one nowhere.
 const endedSections = computed(() => [
-  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done' && !answered(r)) },
+  { key: 'stopped', label: 'Stopped', runs: newest((r) => r.status !== 'done' && !answered(r) && !closed(r)) },
   { key: 'finished', label: 'Finished', runs: newest((r) => r.status === 'done') },
 ]);
 // While connecting: Running gets two placeholder rows, Queued one, each with its title's width in percent.
