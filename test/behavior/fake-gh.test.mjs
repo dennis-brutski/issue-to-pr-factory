@@ -37,6 +37,21 @@ describe('gh commands', () => {
     assert.equal(items[0].number, 1);
     assert.equal(items[0].labelEvents[0].actor, 'dennis-brutski');
   });
+  test('a repo under `repos` has its own items, numbers and labels; every other repo keeps the top ones', async () => {
+    const s = state(), other = { ...cfg, repo: 'dennis-brutski/other' };
+    s.repos = { [other.repo]: { nextNumber: 2, repoLabels: [], items: [{ ...s.items[0], title: 'Fix b' }] } };
+    write(s);
+    assert.deepEqual([(await gh.listCandidates(cfg))[0].title, (await gh.listCandidates(other))[0].title], ['Fix a', 'Fix b']);
+    await gh.comment(other, 1, 'hello');
+    await gh.createLabel(other, 'backlog');
+    assert.deepEqual([await gh.listLabels(cfg), await gh.listLabels(other)], [[], ['backlog']]);
+    const pr = await gh.openPullRequest(other, { branch: 'factory/issue-1', title: 't', body: 'b', draft: false });
+    assert.equal(pr.number, 2);
+    const after = state();
+    assert.deepEqual([after.items.length, after.items[0].comments.length, after.nextNumber], [1, 0, 2]);
+    assert.deepEqual([after.repos[other.repo].items.length, after.repos[other.repo].items[0].comments.length, after.repos[other.repo].nextNumber], [2, 1, 3]);
+    assert.ok(after.calls.length > 0 && !('calls' in after.repos[other.repo]), 'the calls stay in one list');
+  });
   test('listCandidates returns the blocked-by links', async () => {
     const s = state();
     s.items[0].blockedBy = [2];
