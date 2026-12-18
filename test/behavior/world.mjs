@@ -126,12 +126,13 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const w = {
     dir, origin, runDir, settingsFile,
     claudeConfig, pageDir,
-    issue({ title = 'Change a', body = 'Do it.', labels = [], by = OWNER, author = OWNER } = {}) {
+    // assignees: who the issue is assigned to; the factory's bot (the owner, without one) unless a test says otherwise.
+    issue({ title = 'Change a', body = 'Do it.', labels = [], by = OWNER, author = OWNER, assignees = [/** @type {string} */ (settings.bot ?? OWNER)] } = {}) {
       let n;
       change((s) => {
         n = s.nextNumber++;
         s.items.push({ number: n, kind: 'issue', title, body, author, state: 'OPEN', labels: [...labels],
-          labelEvents: labels.map((label) => ({ label, actor: by, at: now() })), comments: [] });
+          labelEvents: labels.map((label) => ({ label, actor: by, at: now() })), comments: [], assignees: [...assignees] });
       });
       return n;
     },
