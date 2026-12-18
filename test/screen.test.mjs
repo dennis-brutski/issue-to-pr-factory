@@ -1106,4 +1106,30 @@ describe('a target in front of the issue (one factory, several targets)', () => 
     assert.equal(show(T, 'job-search warning: x is off'), `${T}  ⚠ job-search warning: x is off`);
     assert.equal(show(T, 'job-search could not list issues: gh failed'), `${T}  ✖ job-search could not list issues: gh failed`);
   }));
+  test('#1 running in two targets is two rows in the footer, each with its own step, and ends on its own', () => noColour(() => {
+    const { show } = setup({ columns: 100 });
+    for (const t of ['web', 'api']) show(T, `${t} #1 implement started`);
+    show(T, 'web #1 factory step: setup');
+    show(T, 'api #1 gate session started');
+    show(T, 'api #1 gate step: reading');
+    const rows = show.footer();
+    assert.equal(rows.length, 2);
+    assert.match(rows[0], /^api #1 +gate .*reading/);
+    assert.match(rows[1], /^web #1 +implement .*🏭 setup/);
+    show(T, 'api #1 implement done');
+    assert.deepEqual(show.footer().map((r) => r.slice(0, 6)), ['web #1']);
+  }));
+  test('a run summary counts only its own target\'s sessions', () => noColour(() => {
+    const { show, clock } = setup();
+    show(T, 'web #1 implement started');
+    show(T, 'api #1 implement started');
+    show(T, 'api #1 implement session ended · ≈ $0.10');
+    clock.set(45_000);
+    assert.match(show(T, 'web #1 implement done'), /done in 45s$/);
+    assert.match(show(T, 'api #1 implement done'), /done in 45s · 1 session · ≈ \$0\.10$/);
+  }));
+  test('a link to an issue goes to its target\'s repo', () => noColour(() => {
+    const show = screen({ repo: (target) => `me/${target}`, columns: undefined, stream: new PassThrough() });
+    assert.match(show(T, 'api #1 explore promoted: queued'), /https:\/\/github\.com\/me\/api\/issues\/1$/);
+  }));
 });
