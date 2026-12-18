@@ -2,7 +2,7 @@
 // Times are built in local time, as the days and weeks are, so the tests hold in any time zone.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { statsOf } from '../lib/stats-data.mjs';
+import { statsOf, statsOfAll } from '../lib/stats-data.mjs';
 import { stopped, reasons, rework } from '../lib/comments.mjs';
 import { config } from './fixtures/config.mjs';
 
@@ -156,5 +156,41 @@ describe('statsOf', () => {
     assert.deepEqual(r.costByDay.map((d) => d.costUsd), [0, 0, 0, 0]);
     assert.deepEqual(r.stopsByCause, []);
     assert.deepEqual(r.rework, { issues: 0, reworked: 0 });
+  });
+});
+
+describe('statsOfAll', () => {
+  const api = { ...config, repo: 'me/api' };
+  // The same factory in two repos: #7 in each, run at the same time, its pull request 30 minutes after in one, an hour in the other.
+  const part = (target, c, toPr) => ({
+    target, cfg: c,
+    prs: [{ ...pr(20, 7, at(2, 10, 0) + toPr * MIN, { repo: c.repo }) }],
+    comments: [{ author: c.owner, body: stopped('explore', reasons.noChanges(), c.states.needsHuman), at: iso(at(2, 12)), on: 7 }],
+    runs: [run(7, 'implement', at(2, 10), 20, 1)],
+    waits: [{ issue: 7, from: at(2, 12), to: at(2, 14) }],
+  });
+  const both = statsOfAll([part('web', cfg, 30), part('api', api, 60)], { since, until: now, now });
+
+  test('counts add up over the targets: pull requests, stops, cost, by day and by cause', () => {
+    assert.deepEqual([both.totals.pullRequests, both.totals.stops, both.totals.costUsd], [2, 2, 2]);
+    assert.deepEqual(both.pullRequestsByDay[1], { day: '2026-11-02', merged: 0, open: 2, draft: 0, closedUnmerged: 0 });
+    assert.deepEqual(both.stopsByCause, [{ label: 'no changes', count: 2 }]);
+    assert.equal(both.costByDay[1].costUsd, 2);
+  });
+
+  test('the median time to a pull request is the median of every target\'s, not a sum', () => {
+    assert.equal(both.totals.medianToPrMs, 45 * MIN);
+  });
+
+  test('covered time is worked out together: two runs or waits at the same time in two targets count once', () => {
+    assert.deepEqual(both.timeByWeek[1], { week: '2026-W45', machineMs: 20 * MIN, waitingMs: 2 * HOUR, waitingItems: 2 });
+  });
+
+  test('issues are told apart by target and number: #7 in two targets is two issues', () => {
+    assert.deepEqual(both.rework, { issues: 2, reworked: 0 });
+  });
+
+  test('one target gives what statsOf gives', () => {
+    assert.deepEqual(statsOfAll([{ target: 'web', prs, comments, runs, waits, cfg }], { since, until: now, now }), stats());
   });
 });
