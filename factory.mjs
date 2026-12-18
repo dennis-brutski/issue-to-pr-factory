@@ -184,7 +184,8 @@ try {
     } catch (e) { log(warning(e.message)); }
   }
   while (!stopping) {
-    // Every target at the same time: a slow one does not hold the others up.
+    // Every target at the same time: a slow one does not slow the others' cleanup. tickTargets waits for all of
+    // them, though, so one that hangs stops every target from starting runs (see the limit in tickTargets).
     await Promise.all(bundles.map(async (b) => {
       await b.ws.checkClone(); // a session may have planted config: stop the whole factory, not just one run
       await cleanup(b, b.running);
