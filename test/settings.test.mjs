@@ -206,7 +206,8 @@ describe("the targets part of local.mjs: each target's own settings", () => {
   });
   test('no warnings for settings in their own places', async () => {
     const r = root({ one: target({ autoMerge: true }) }, withParts({ one: { model: 'haiku' } }, " pollSec: 60, webPort: null,"));
-    assert.deepEqual((await readSettings('one', { factoryRoot: r })).warnings, []);
+    const { warnings, factoryWarnings } = await readSettings('one', { factoryRoot: r });
+    assert.deepEqual([warnings, factoryWarnings], [[], []]);
   });
   const FACTORY_WIDE = { owner: 'sam', ownerName: 'Sam', bot: 'sam-bot', pollSec: 30, maxParallel: 4, maxParallelChecks: 2, webPort: 4800, webHost: '192.168.1.5', local: { baseUrl: 'http://x', model: 'm' } };
   test('each factory-wide key in a target file warns, naming the file and the key, and still applies', async () => {
@@ -227,8 +228,9 @@ describe("the targets part of local.mjs: each target's own settings", () => {
   });
   test('a local.mjs that reads process.argv warns to move per-target settings into targets', async () => {
     const r = root({ one: target() }, "export default { owner: 'alex', ...(process.argv.includes('one') ? { autoMerge: true } : {}) };\n");
-    const { warnings } = await readSettings('one', { factoryRoot: r });
-    assert.deepEqual(warnings, ["local.mjs reads process.argv: move each target's settings into its part of targets in local.mjs (targets: { '<target>': { … } }), as one factory will serve every target"]);
+    const { warnings, factoryWarnings } = await readSettings('one', { factoryRoot: r });
+    assert.deepEqual(warnings, []); // not about one target
+    assert.deepEqual(factoryWarnings, ["local.mjs reads process.argv: move each target's settings into its part of targets in local.mjs (targets: { '<target>': { … } }), as one factory will serve every target"]);
   });
 });
 

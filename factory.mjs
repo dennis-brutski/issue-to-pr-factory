@@ -21,7 +21,7 @@ import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
 import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
-import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning } from './lib/log-lines.mjs';
+import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning, targetLog } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
 import { cockpitRoutes } from './lib/cockpit-api.mjs';
 import { BACKLOG } from './lib/ready.mjs';
@@ -53,7 +53,7 @@ const sourceChangedAt = () => {
 };
 /** @type {Config} */
 let cfg;
-let args, settings;
+let args, settings, warnings, factoryWarnings;
 // settings: what the cockpit's settings page shows and resets to; changes there go on cfg itself.
 try {
   args = parseFactoryArgs(process.argv.slice(2));
@@ -61,7 +61,7 @@ try {
   // so the owner's page settings never go over a test world's target.
   const pageDir = process.env.FACTORY_PAGE_DIR || factoryRoot;
   const read = await readSettings(args.target, { factoryRoot, pageDir, local: args.local });
-  cfg = read.cfg;
+  ({ cfg, warnings, factoryWarnings } = read);
   settings = { dir: pageDir, file: read.file, layers: read.layers };
 } catch (e) { cannotRun(e.message); process.exit(1); }
 const root = cfg.runDir;
@@ -72,7 +72,7 @@ const ws = workspace({ root, url: cloneUrl(cfg), base: cfg.baseBranch, botGhDir:
 const show = screen({ repo: cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: () => cfg.pollSec }); // read each poll: the cockpit may change it
 // Every run from its start until it ends (lib/runs.mjs), so a fatal error can halt them all: after it, runs start no more sessions.
 // Made before the footer, so its `k` always finds the board; log is read only when the board logs.
-const board = runBoard({ cfg, gh: botGh, log: (m) => log(m) });
+const board = runBoard({ cfg, gh: botGh, log: (m) => aboutTarget(m) });
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, stop: board.stop, onInterrupt: process.emit.bind(process, 'SIGINT') });
 process.on('exit', () => out.close()); // also after a crash or process.exit: the terminal goes back to normal
@@ -81,6 +81,8 @@ const view = cockpit({ repo: cfg.repo, pollSec: () => cfg.pollSec }); // read at
 /** @type {Awaited<ReturnType<typeof startWeb>> | null} */
 let web = null;
 const log = (msg) => { if (view.feed(msg, Date.now())) web?.changed(); const line = show(new Date().toTimeString().slice(0, 8), msg); if (line !== null) out.print(line); };
+// Lines about the target or one of its issues name it first; the factory's own lines go to log.
+const aboutTarget = targetLog(cfg.target, log);
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
@@ -89,9 +91,9 @@ const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim()
 // downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
 // runDeps is what one run needs (Deps in lib/stages.mjs). The loop gets its own, with runItem already given runDeps.
 const usage = () => planUsage({ url: cfg.planUsageUrl });
-const runDeps = { cfg, root, log, gh: botGh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
+const runDeps = { cfg, root, log: aboutTarget, gh: botGh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots: slots(cfg.maxParallelChecks),
   downloadImage, planUsage: usage };
-const loopDeps = { cfg, log, gh: botGh, ownerGh: gh, ws, run, planUsage: usage, stopping: () => stopping,
+const loopDeps = { cfg, log: aboutTarget, factoryLog: log, gh: botGh, ownerGh: gh, ws, run, planUsage: usage, stopping: () => stopping,
   runItem: (item, stage, port) => runItem(item, stage, runDeps, port) };
 
 let release;
@@ -126,6 +128,8 @@ process.on('SIGINT', interrupt);
 process.on('SIGTERM', () => process.emit('SIGINT'));
 
 try {
+  for (const w of factoryWarnings) log(warning(w));
+  for (const w of warnings) aboutTarget(warning(w));
   // Copies a killed run left during its held-out checks. The lock is held, so none of them is in use (ADR 0009).
   ws.removeLeftoverCopies();
   await preflight(loopDeps);
@@ -134,12 +138,12 @@ try {
   const onBase = await ws.pathsOnBase();
   // A path the base branch ignores is meant to be missing, like targets/ in the factory itself.
   const ignored = await ws.ignoredOnBase(configuredPaths(cfg).filter((p) => !onBase.has(p)));
-  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) log(warning(w));
+  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) aboutTarget(warning(w));
   const network = setupNetworkWarning(cfg);
-  if (network) log(warning(network));
+  if (network) aboutTarget(warning(network));
   const labels = await botGh.listLabels(cfg);
   for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states), BACKLOG])
-    if (!labels.includes(l)) { await botGh.createLabel(cfg, l); log(`created label ${l}`); }
+    if (!labels.includes(l)) { await botGh.createLabel(cfg, l); aboutTarget(`created label ${l}`); }
   await recover(loopDeps);
   log(factoryStarted(`for ${cfg.repo} (${cfg.target}${args.local ? `, local: ${cfg.model}` : ''}) at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time`));
   if (cfg.webPort !== null) {
@@ -157,7 +161,7 @@ try {
         setTimeout(interrupt, 200);
         return 'kill';
       };
-      const routes = cockpitRoutes({ cfg, gh, board, log, ws, settings, stopFactory,
+      const routes = cockpitRoutes({ cfg, gh, board, log: aboutTarget, factoryLog: log, ws, settings, stopFactory,
         access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } });
       const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
       // One factory runs per target, so a second one finds the port taken: it takes a free port instead.

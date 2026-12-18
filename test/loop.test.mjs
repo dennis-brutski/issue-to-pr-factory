@@ -785,6 +785,14 @@ describe('usage limit', () => {
     assert.deepEqual(d.labelsAdded, []);
   });
 
+  test('the wait line is the factory\'s: it goes to factoryLog, not to the target\'s log', async () => {
+    const { d } = limited([at('seven_day', new Date(2026, 11, 3, 9, 5).getTime())], { candidates: [issue(3)] });
+    const factory = [];
+    await ticked({ ...d, deps: { ...d.deps, factoryLog: (m) => factory.push(m) } }, new Map());
+    assert.deepEqual(factory, ['usage limit reached; waiting until 2026-12-03 09:05']);
+    assert.deepEqual(d.logs.filter((l) => l.includes('waiting until')), []);
+  });
+
   test('the weekly limit without its own reset time waits for the plan lookup\'s weekly reset', async () => {
     const week = NOW + 3 * 24 * 3600_000;
     const { d, clock } = limited([at('seven_day', null)], { candidates: [issue(3)] });

@@ -89,7 +89,9 @@ test('a port in use gives a warning and the page starts on a free port instead',
     const f = w.start();
     await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
     assert.match(f.output(), new RegExp(`warning: cockpit port ${port} is in use: it runs on a free port instead`));
-    assert.doesNotMatch(f.output(), /home network link|webPort/);
+    // The world sets webPort in its target file, which has a startup warning of its own (ADR 0012).
+    const rest = f.output().replace(/^.* demo warning: targets\/demo\.mjs sets webPort, .*\n/m, '');
+    assert.doesNotMatch(rest, /home network link|webPort/);
     const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
     assert.notEqual(Number(new URL(link).port), port);
     assert.equal((await fetch(link, { redirect: 'manual' })).status, 302);

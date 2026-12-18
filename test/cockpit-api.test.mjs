@@ -64,6 +64,20 @@ test('stop the factory logs it, then takes the step the factory gives: finish fi
   assert.deepEqual(lines, ['cockpit: stop the factory', '(stop)', 'cockpit: stop the factory', '(stop)']);
 });
 
+test('lines about the factory go to factoryLog, lines about an issue to log', async () => {
+  const lines = [], factory = [];
+  const dir = tempDir('cockpit-factory-log-');
+  const layers = { default: {}, config: {}, local: {}, target: {}, page: {} };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: { ...config, maxParallelChecks: 1, pollSec: 60 }, gh: {}, board: { stop: () => true }, log: (m) => lines.push(m),
+    factoryLog: (m) => factory.push(m), ws: {}, stopFactory: () => 'finish', settings: { dir, file: { pollSec: 60 }, layers } }));
+  const req = { params: { issue: 7 }, body: {}, query: new URLSearchParams() };
+  await routes['POST /api/runs/:issue/stop'](req);
+  await routes['POST /api/factory/stop'](req);
+  await routes['PATCH /api/settings']({ ...req, body: { pollSec: 90 } });
+  assert.deepEqual(lines, ['#7 cockpit: stopped']);
+  assert.deepEqual(factory, ['cockpit: stop the factory', 'cockpit: set pollSec to 90']);
+});
+
 test('stop the factory without a stopFactory is not found and logs nothing', async () => {
   /** @type {string[]} */
   const lines = [];
