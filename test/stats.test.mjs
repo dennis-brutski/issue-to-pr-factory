@@ -549,7 +549,7 @@ describe('review load', () => {
 describe('gate calibration', () => {
   const cfg = { repo: 'dennis-brutski/demo', owner: 'dennis-brutski' };
   const pull = (number, issue, state, extra = {}) => ({ number, ref: `factory/issue-${issue}`, repo: 'dennis-brutski/demo',
-    state: state === 'open' ? 'open' : 'closed', merged: state === 'merged', at: '2026-11-10T10:00:00Z', ...extra });
+    state: state === 'open' ? 'open' : 'closed', merged: state === 'merged', at: '2026-11-10T10:00:00Z', author: 'dennis-brutski', ...extra });
   const body = (number, confidence) => ({ number, body: `Closes #1\n\n---\n🏭 Built by issue-to-pr-factory abc · model opus · gate confidence ${confidence} · checks: x` });
   const on = (n, text, extra = {}) => ({ author: 'dennis-brutski', body: text, at: '2026-11-10T10:00:00Z', on: n, ...extra });
   const REWORK = '🏭 **Rework**\n\nRenamed a';
@@ -578,6 +578,12 @@ describe('gate calibration', () => {
     assert.deepEqual(rows(countGate(prs, bodies, commentsOn, [], cfg)), {
       '70–79': [1, 0, 0], '80–89': [1, 1, 0], '90+': [0, 1, 1], other: [1, 0, 1],
     });
+  });
+
+  test('countGate counts only the pull requests this factory\'s bot opened', () => {
+    const prs = [pull(10, 1, 'merged', { author: 'dennis-factory' }), pull(11, 2, 'merged', { author: 'tim-factory' }), pull(12, 3, 'closed', { author: 'tim-factory' })];
+    const g = countGate(prs, [body(10, 90), body(11, 90), body(12, 90)], [], [], { ...cfg, bot: 'dennis-factory' });
+    assert.deepEqual(rows(g)['90+'], [1, 0, 0]);
   });
 
   test('countGate reads the confidence from the footer line, not from text above it', () => {

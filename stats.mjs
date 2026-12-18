@@ -71,8 +71,8 @@ const gateGroup = (body) => {
   return n >= 90 ? '90+' : n >= 80 ? '80–89' : n >= 70 ? '70–79' : 'other';
 };
 /**
- * Closed factory pull requests by gate confidence and outcome, and the "not clear enough" stops.
- * @param {{ number: number, ref: string, repo: string, state: string, merged: boolean, at: string }[]} prs
+ * This factory's closed pull requests by gate confidence and outcome, and the "not clear enough" stops.
+ * @param {{ number: number, ref: string, repo: string, state: string, merged: boolean, at: string, author?: string }[]} prs
  * @param {{ number: number, body: string }[]} bodies
  * @param {OnComment[]} commentsOn
  * @param {OnComment[]} comments
@@ -83,8 +83,8 @@ export function countGate(prs, bodies, commentsOn, comments, cfg, since = null) 
   const groups = new Map(GATE_GROUPS.map((g) => [g, [0, 0, 0]]));
   const reworks = thread(commentsOn, cfg).factory.filter((c) => isRework(c.body));
   const reworked = (p) => reworks.some((c) => c.on === p.number || c.on === issueOfBranch(p.ref));
-  for (const p of prs) {
-    if (issueOfBranch(p.ref) === null || !same(p.repo, cfg.repo) || !after(p.at, since) || p.state === 'open') continue;
+  for (const p of factoryPulls(prs, cfg)) {
+    if (!after(p.at, since) || p.state === 'open') continue;
     const row = groups.get(gateGroup(bodies.find((b) => b.number === p.number)?.body));
     row[!p.merged ? 2 : reworked(p) ? 1 : 0] += 1;
   }
