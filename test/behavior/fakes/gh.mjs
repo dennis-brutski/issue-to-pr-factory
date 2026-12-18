@@ -63,6 +63,8 @@ try {
         closedByPullRequestsReferences: { nodes: i.pullRequests ?? [] } } : {}),
       // fields: { Priority: 'High', ... }, as the single-select issue field values GitHub gives.
       ...(/\bissueFieldValues\(/.test(query) ? { issueFieldValues: { nodes: Object.entries(i.fields ?? {}).map(([name, value]) => ({ name: value, field: { name } })) } } : {}),
+      // assignees: ['dennis-factory'], the logins the issue is assigned to.
+      ...(/\bassignees\(/.test(query) ? { assignees: { nodes: (i.assignees ?? []).map((login) => ({ login })) } } : {}),
       ...(/\bblockedBy\(/.test(query) ? { blockedBy: { nodes: (i.blockedBy ?? []).map((n) => ({ number: n, state: s.items.find((x) => x.number === n)?.state ?? 'OPEN', repository: { nameWithOwner: `${field('owner')[0]}/${field('name')[0]}` } })) } } : {}),
       ...(i.kind === 'pr' ? {
         headRefName: i.headRefName, headRepository: i.headRepo ? { nameWithOwner: i.headRepo } : null,
