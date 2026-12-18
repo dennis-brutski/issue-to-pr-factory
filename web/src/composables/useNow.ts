@@ -6,15 +6,16 @@ let users = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
 
 /**
- * The page's one clock, in milliseconds. It ticks every second while any component uses it, reads the time anew
- * whenever a component starts to use it, and stays at the time the state froze while the factory is offline. Call
- * it in a component's setup: it stops when that unmounts.
+ * The page's one clock, in milliseconds. It ticks every second while any component uses it, and stays at the
+ * time the state froze while the factory is offline. Call it in a component's setup: it stops when that unmounts.
  * @returns the current time, read-only
  */
 export function useNow(): Readonly<Ref<number>> {
   const store = useCockpitStore();
-  now.value = Date.now();
-  if (users++ === 0) timer = setInterval(() => { now.value = Date.now(); }, 1000);
+  if (users++ === 0) {
+    now.value = Date.now();
+    timer = setInterval(() => { now.value = Date.now(); }, 1000);
+  }
   if (getCurrentScope()) {
     onScopeDispose(() => {
       if (--users === 0) clearInterval(timer);
