@@ -2,7 +2,8 @@
 // checks, for the review to compare (AGENTS.md, Look check). The page gets its fixed live state, settings, stats and
 // inbox (with its setup diff) from the fake API (scripts/fake-api.ts); Live, Stats and the inbox are shot, each beside
 // the prototype's own screen. History is shot while it loads, against an /api/history that never answers, beside the
-// prototype with Data → First load clicked; one run's page is shot too, its /api/history/:issue answers.
+// prototype with Data → First load clicked; one run's page is shot too, against a fake whose history answers: the page
+// finds the run's target in the history list.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,20 +27,21 @@ const liveReady = (width: number) => [
 ];
 // A screen whose prototype needs a demo control clicked first names it in `click`: the prototype opens on Settings,
 // where the controls are, clicks it, then goes to the screen.
-type Screen = { path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string };
+// A screen shot while /api/history never answers says `hang`.
+type Screen = { path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string; hang?: true };
 const SCREENS: Screen[] = [
   { path: '/', hash: '', suffix: '', ready: liveReady },
   { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
   { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
   {
     path: '/#/history', hash: '#/history', suffix: '-history-loading', ready: () => ['[aria-busy="true"] .sk'],
-    click: '[data-act="fetch"][data-v="loading"]',
+    click: '[data-act="fetch"][data-v="loading"]', hang: true,
   },
   // One run's page, with its outcome card's auto-merge line, beside the prototype's run of #409 that auto-merged.
   { path: '/#/history/198', hash: '#/history/409', suffix: '-history-run', ready: () => ['[data-auto-merge]'] },
 ];
-const api = await startFakeApi({ dist: DIST, history: 'hang' });
-const base = api.base;
+const hanging = await startFakeApi({ dist: DIST, history: 'hang' });
+const answering = await startFakeApi({ dist: DIST });
 // Chromium cannot nest its own sandbox inside the factory's agent sandbox.
 const browser = await chromium.launch({ args: process.env.PW_CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
 try {
@@ -49,7 +51,7 @@ try {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
       const page = await context.newPage();
       for (const screen of SCREENS) {
-        await page.goto(base + screen.path, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
+        await page.goto((screen.hang ? hanging : answering).base + screen.path, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
         // A build or connect error leaves #app empty: stop instead of saving a blank page.
         await page.waitForFunction(() => (document.querySelector('#app')?.children.length ?? 0) > 0, null, { timeout: 10_000 });
         for (const ready of screen.ready(width)) await page.waitForSelector(ready, { timeout: 10_000 });
@@ -71,5 +73,6 @@ try {
   console.log(`${SIZES.length * THEMES.length * SCREENS.length * 2} screenshots in web/shots/`);
 } finally {
   await browser.close();
-  await api.close();
+  await hanging.close();
+  await answering.close();
 }

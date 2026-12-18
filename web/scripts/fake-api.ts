@@ -1,5 +1,5 @@
 // The fake factory that `npm run shots` and `npm run e2e` run the built page against: the built page, any other path
-// its index, and the cockpit's real routes (lib/cockpit-api.mjs) over a fake GitHub kept in memory and log folders in a
+// its index, and the cockpit's real routes (lib/cockpit-api.mjs), for one target, score-pad, over a fake GitHub kept in memory and log folders in a
 // temp folder. It records each request it gets. Writes change the fake GitHub (a retried item leaves the inbox) and the
 // settings file in the temp folder, until it is closed.
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { config } from '../../config.mjs';
-import { cockpitRoutes } from '../../lib/cockpit-api.mjs';
+import { cockpitTargets, targetCockpit } from '../../lib/cockpit-api.mjs';
 import { approveSetup, mergedByAutoMerge, pullRequest, reasons, rework, stopped } from '../../lib/comments.mjs';
 import { logPath } from '../../lib/sessions.mjs';
 import { type Config, DEFAULTS } from '../../lib/settings.mjs';
@@ -22,7 +22,7 @@ import type { CockpitState, Run } from '../src/types';
 function stateAt(now: number): CockpitState {
   const ago = (s: number) => now - s * 1000;
   const run = (r: Partial<Run> & Pick<Run, 'issue' | 'stage' | 'title' | 'status' | 'startedAt'>): Run => ({
-    session: null, step: null, lastStepAt: null, endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0,
+    target: TARGET_NAME, session: null, step: null, lastStepAt: null, endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0,
     denials: 0, sessions: 0, steps: [], activity: [], ...r,
   });
   return {
@@ -65,6 +65,8 @@ function stateAt(now: number): CockpitState {
 }
 
 const REPO = 'dennis-brutski/score-pad';
+/** The fake factory's one target: the page names it in every call about an item. */
+const TARGET_NAME = 'score-pad';
 const OWNER = 'dennis-brutski';
 // The settings layers as readSettings reads them: the shared defaults, then local.mjs, then the target's file.
 // No setting starts on the page: the e2e test expects only its own change to show 'page' and a reset button.
@@ -91,7 +93,7 @@ const SETUP_DIFF = [
   '',
 ].join('\n');
 
-type Gh = Parameters<typeof cockpitRoutes>[0]['gh'];
+type Gh = Parameters<typeof targetCockpit>[0]['gh'];
 type Comment = { author: string; body: string; at: string; on: number };
 type LabelEvent = Awaited<ReturnType<Gh['listLabelEvents']>>[number];
 type PullRequest = Awaited<ReturnType<Gh['listAllPullRequests']>>[number];
@@ -316,14 +318,15 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   writeLogs(join(runDir, 'logs'), now);
   const layers = { default: DEFAULTS, config, local: LOCAL, target: TARGET, page: {} };
   // config.mjs's empty setup and checks type them as lists of nothing, so the target's commands need the cast.
-  const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: 'score-pad', runDir } as unknown as Config;
+  const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: TARGET_NAME, runDir } as unknown as Config;
   const cfg = { ...file };
-  const routes = cockpitRoutes({
+  // As factory.mjs builds them: one target's routes, behind the routes that name the target.
+  const routes = cockpitTargets({ targets: [{ cfg, ...targetCockpit({
     cfg, gh: fakeGh(gitHubAt(now, cfg), cfg), log: () => {}, settings: { dir, file, layers },
     board: { stop: (issue) => stateAt(Date.now()).runs.some((r) => r.issue === issue && r.status === 'running') },
     ws: { paths: (n) => paths(runDir, n), protectedDiff: async () => SETUP_DIFF },
     access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }),
-  });
+  }) }] });
   if (options.history === 'hang') routes['GET /api/history'] = () => new Promise(() => {});
   if (options.history === 'throw') routes['GET /api/history'] = async () => { throw new Error('the history broke'); };
 
