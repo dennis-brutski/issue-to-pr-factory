@@ -23,7 +23,7 @@ import { terminalLog } from './lib/live.mjs';
 import { cockpit } from './lib/cockpit.mjs';
 import { factoryStarted, stopping as stoppingLine, finishing, stopped, warning, targetLog } from './lib/log-lines.mjs';
 import { startWeb } from './lib/web.mjs';
-import { cockpitRoutes } from './lib/cockpit-api.mjs';
+import { targetCockpit, cockpitTargets } from './lib/cockpit-api.mjs';
 import { BACKLOG } from './lib/ready.mjs';
 import { newToken } from './lib/web-auth.mjs';
 import { homeNetwork } from './lib/cert.mjs';
@@ -166,8 +166,10 @@ try {
         setTimeout(interrupt, 200);
         return 'kill';
       };
-      const routes = cockpitRoutes({ cfg, gh, board, log: aboutTarget, factoryLog: log, ws, settings, stopFactory,
-        access: () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null } });
+      // One set of routes per target, with its own settings, board and workspace; the person's own gh for every one.
+      const access = () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null };
+      const routes = cockpitTargets({ targets: bundles.map((b) => ({ cfg: b.cfg,
+        ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, settings, stopFactory, access }) })) });
       const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
       // One factory runs per target, so a second one finds the port taken: it takes a free port instead.
       web = await start(cfg.webPort).catch((e) => {
