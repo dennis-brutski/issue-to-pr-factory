@@ -60,6 +60,16 @@ test('a stopped card shows the detail and the whole reason the answer gives, not
   expect(card.find('details.more .log').text()).toBe('Given more');
 });
 
+test('the badge and the age are one group in the card\'s head, so they wrap together', async () => {
+  for (const compact of [false, true]) {
+    for (const entry of [stopped(), { kind: 'setup', item: makeSetup({ number: 7 }) } as Item]) {
+      const meta = (await mountCard(entry, compact)).find('.ic-h > .ic-meta');
+      expect(meta.find('.pill').exists()).toBe(true);
+      expect(meta.find('.when').exists()).toBe(true);
+    }
+  }
+});
+
 test('a stopped card shows the issue, its stage, the reason, when, the detail and the whole stop under Details', async () => {
   const card = await mountCard(stopped());
   expect(card.attributes('aria-label')).toBe('#1 stopped');
