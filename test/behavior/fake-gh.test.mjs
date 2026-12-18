@@ -65,7 +65,12 @@ describe('gh commands', () => {
     assert.deepEqual(issues.map((i) => i.number), [1, 2]);
     assert.deepEqual(issues[0].labels, ['agent:implement']);
     assert.deepEqual(issues[1], { number: 2, title: 'Plain', url: `https://github.com/${cfg.repo}/issues/2`, body: '', labels: [], blockedBy: [],
-      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }], priority: null, effort: null });
+      subIssues: { total: 2, completed: 1 }, pullRequests: [{ number: 9, open: true }], priority: null, effort: null, assignees: [] });
+  });
+  test('listOpenIssues gives an issue the logins it is assigned to', async () => {
+    const s = state(); s.items[0].assignees = ['dennis-factory', 'tim-factory']; write(s);
+    const [issue] = await gh.listOpenIssues(cfg);
+    assert.deepEqual(issue.assignees, ['dennis-factory', 'tim-factory']);
   });
   test('listOpenIssues returns the Priority and Effort the issue has', async () => {
     const s = state();
