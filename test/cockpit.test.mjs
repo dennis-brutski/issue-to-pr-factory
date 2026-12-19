@@ -299,6 +299,13 @@ describe('usage', () => {
     assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 0 });
   });
 
+  test('a local run counts its denied calls, from a session that ended and from a killed one', () => {
+    const c = started();
+    c.feed('#12 gate session ended · 3 turns · 41s · 12k in · 3.4k out · local · 1 denied', 2);
+    c.feed('#12 implement session ended · 2 denied', 3);
+    assert.deepEqual(usage(run(c)), { sessions: 2, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 3 });
+  });
+
   test('a session ended line ends the session', () => {
     const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
     c.feed('#12 implement session ended', 3);
