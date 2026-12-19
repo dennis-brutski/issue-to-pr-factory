@@ -21,7 +21,7 @@ One factory can serve several targets. Then:
 
 ## Live
 
-One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
+One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. When tool calls of the agents were refused, **N denied** opens the list: the tool, its path or command, how often, in which session, and why. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
 
 ![Live: two running issues side by side, each with its steps, the current step, cost and activity, and under them an issue that waits for you](img/cockpit-live.png)
 
@@ -44,7 +44,7 @@ Every past run: its stage, outcome, sessions, duration, cost, and denied tool ca
 
 ## One run
 
-Open a run in History to see it step by step: the timeline of factory steps and agent sessions, each session with the decisions it made (the gate's scores, questions and claims; the explore write-up's flags), who spent the time, and the outcome: its pull request, or the full stop reason, write-up or comment under Details. Under the pull request, the outcome says whether the run handed it to auto-merge, and if not, why: the reason, or that auto-merge is off in the settings. Runs from before this was recorded say nothing about it. An issue that ran more than once lists its runs to switch between.
+Open a run in History to see it step by step: the timeline of factory steps and agent sessions, each session with the decisions it made (the gate's scores, questions and claims; the explore write-up's flags), who spent the time, the refused tool calls behind the number under **denied**, and the outcome: its pull request, or the full stop reason, write-up or comment under Details. Under the pull request, the outcome says whether the run handed it to auto-merge, and if not, why: the reason, or that auto-merge is off in the settings. Runs from before this was recorded say nothing about it. An issue that ran more than once lists its runs to switch between.
 
 ![One run: machine time, cost, sessions and denied at the top, the timeline of steps and sessions, who spent the time, and the outcome](img/cockpit-history-run.png)
 

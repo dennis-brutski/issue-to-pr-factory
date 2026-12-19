@@ -1,6 +1,6 @@
 <!-- prototype: historyRunH, historyRunSkelH -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { historyRun, pathOf } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
@@ -11,6 +11,7 @@ import RepoTag from '../components/base/RepoTag.vue';
 import MarkdownText from '../components/base/MarkdownText.vue';
 import MoreDetails from '../components/base/MoreDetails.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
+import RefusalList from '../components/base/RefusalList.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
@@ -18,6 +19,7 @@ import { useRepoLink } from '../composables/useRepoLink';
 import { dateTime, duration, kindTitle, money } from '../model/format';
 import { autoMergeShown, lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
 import { queuedWait } from '../model/inbox';
+import { refusalsOfRun } from '../model/refusals';
 import { useInboxStore } from '../stores/inbox';
 import { useReposStore } from '../stores/repos';
 import type { HistoryIssue } from '../types';
@@ -62,6 +64,7 @@ const merged = computed(() => {
 const rows = computed(() => (run.value ? timelineOf(run.value, now.value) : []));
 const lanes = computed(() => (run.value ? lanesOf(run.value, now.value) : []));
 const waited = computed(() => (run.value?.waits.length ? waitedMs(run.value, now.value) : null));
+const listed = ref(false);
 const last = computed(() => rows.value.filter((r) => r.kind !== 'wait').at(-1));
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -200,14 +203,30 @@ const FITS = 12;
         <div class="lbl">
           denied
         </div>
-        <div
-          class="v"
-          :class="run.usage.denials ? 'denied' : 'faint'"
+        <button
+          v-if="run.usage.denials"
+          type="button"
+          class="v denied"
+          :aria-expanded="listed"
+          @click="listed = !listed"
         >
-          {{ run.usage.denials ?? 0 }}
+          {{ run.usage.denials }}
+        </button>
+        <div
+          v-else
+          class="v faint"
+        >
+          0
         </div>
       </BaseCard>
     </div>
+    <BaseCard
+      v-if="listed && run.usage.denials"
+      class="listed"
+      aria-label="Denied"
+    >
+      <RefusalList :refusals="refusalsOfRun(run)" />
+    </BaseCard>
     <div class="split">
       <BaseCard aria-label="Timeline">
         <div class="card-h">
@@ -414,6 +433,8 @@ const FITS = 12;
 .sum .card{padding:.8rem 1rem}.sum .v{font-family:var(--f-mono);font-size:var(--t-xl);font-weight:500;margin-top:.2rem}
 .sum .waited{border-color:color-mix(in srgb,var(--wait) 40%,transparent)}.sum .waited .v{color:var(--wait)}
 .denied{color:var(--wait)}
+button.denied{display:block;width:100%;text-align:left;padding:0;border:0;background:none;cursor:pointer;text-decoration:underline dotted;text-underline-offset:.2em}
+.listed{padding:.8rem 1rem}
 .split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:1rem;align-items:start}
 .side{display:flex;flex-direction:column;gap:1rem}
 .card-h{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
