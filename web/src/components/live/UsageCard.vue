@@ -44,7 +44,7 @@ watch(
       :key="shown.cost"
       :class="['u-cost', 'mono', flash.cost && 'flash']"
       data-u="cost"
-      title="What the run has cost so far, estimated"
+      title="What the run has cost so far: an estimate at API list price, not your bill"
     >
       {{ shown.cost }}
     </div>

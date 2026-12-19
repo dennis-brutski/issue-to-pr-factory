@@ -149,7 +149,10 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
       class="usage"
       aria-label="Usage"
     >
-      <div>
+      <div
+        data-u="cost"
+        title="What the run has cost so far: an estimate at API list price, not your bill"
+      >
         <div class="faint u-l">
           cost
         </div>

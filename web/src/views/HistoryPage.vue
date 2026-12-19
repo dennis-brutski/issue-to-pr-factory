@@ -80,7 +80,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
       v-if="runs"
       class="faint total"
       data-totals
-      title="What the runs shown cost, and how long they ran"
+      title="What the runs shown cost (an estimate at API list price, not your bill), and how long they ran"
     >total <b class="mono">{{ money(sum.costUsd) }}</b> · <b class="mono">{{ duration(sum.seconds) }}</b> machine</span>
   </div>
   <BaseCard
@@ -125,7 +125,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
           <th
             scope="col"
             class="r"
-            title="What the run cost, estimated"
+            title="What the run cost: an estimate at API list price, not your bill"
           >
             Cost
           </th>

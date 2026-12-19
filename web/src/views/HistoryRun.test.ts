@@ -254,7 +254,7 @@ test('the stage, the step kinds and the summary tiles explain themselves on hove
   expect(page.find('.head .chip').attributes('title')).toBe('The stage this run did');
   expect(page.find('.tl .tn .chip').attributes('title')).toBe('A step the factory runs itself, no agent');
   expect(page.findAll('.sum .card').map((c) => c.attributes('title'))).toEqual([
-    'How long the factory and its agents worked', 'How long the run waited for you', 'What the run cost, estimated',
+    'How long the factory and its agents worked', 'How long the run waited for you', 'What the run cost: an estimate at API list price, not your bill',
     'Agent sessions the run started', 'Tool calls the agent was denied',
   ]);
 });
