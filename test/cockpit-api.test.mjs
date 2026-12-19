@@ -11,6 +11,7 @@ import { readSettings, readOthers } from '../lib/settings.mjs';
 import { dirname, join } from 'node:path';
 import { logPath, readLog } from '../lib/sessions.mjs';
 import { pullRequest, rework, mergedByAutoMerge } from '../lib/comments.mjs';
+import { historyList } from '../lib/history.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 /** The routes with a fake board whose stop answers `running`, and the log lines they write. */
@@ -1259,7 +1260,8 @@ test('with two targets, a stop on #12 of one target stops only its board', async
 test('every route that names an item goes to its target, and an unknown target is a 404', async () => {
   const { routes, call, writes } = twoTargets();
   const named = ['POST /api/runs/:target/:issue/stop', 'POST /api/items/:target/:n/retry', 'POST /api/issues/:target/:n/approve',
-    'POST /api/issues/:target/:n/backlog', 'GET /api/items/:target/:n/setup-diff', 'POST /api/items/:target/:n/approve-setup', 'GET /api/history/:target/:issue'];
+    'POST /api/issues/:target/:n/backlog', 'GET /api/items/:target/:n/setup-diff', 'POST /api/items/:target/:n/approve-setup', 'GET /api/history/:target/:issue',
+    'GET /api/runs/:target/:issue/refusals'];
   assert.deepEqual(Object.keys(routes).filter((k) => k.includes(':target')).sort(), [...named].sort());
   for (const route of named) {
     assert.deepEqual(await call(route, { target: 'nope', n: 12, issue: 12 }, { stage: 'implement' }), { status: 404, body: { error: 'the factory has no target named nope' } }, route);
@@ -1416,4 +1418,22 @@ test("the targets route gives each target's shown-only settings with their sourc
   assert.deepEqual(of('env').value, { TOKEN: '…' });
   for (const key of ['model', 'pollSec', 'owner', 'bot', 'webPort', 'webHost', 'local', 'target', 'repo', 'baseBranch']) assert.equal(of(key), undefined, key);
   assert.deepEqual(broken.settings, []);
+});
+
+test("the refusals route gives the newest run's refused tool calls from its logs alone, as many as its history counts", async () => {
+  const runDir = tempDir('cockpit-refusals-');
+  const cfg = { ...config, repo: 'me/web', runDir }, dir = join(runDir, 'logs', 'issue-7');
+  const refused = (tool, path, id) => ({ tool_name: tool, tool_use_id: id, tool_input: { file_path: path } });
+  const result = (...denials) => JSON.stringify({ type: 'result', num_turns: 1, permission_denials: denials });
+  const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  put(logPath(dir, 1, 'implement', 1000), result(refused('Write', '/tmp/x/edit.py', 'w')));
+  put(logPath(dir, 1, 'rework', 5000), `${JSON.stringify({ type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'b', message: 'No.' })}\n--- stderr ---\nkilled\n`);
+  put(logPath(dir, 2, 'review', 6000), result(refused('Read', '/tmp/x/web.diff', 'r1'), refused('Read', '/tmp/x/web.diff', 'r2')));
+  // No gh at all: the route reads only the logs.
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} }));
+  const call = async (issue) => /** @type {any} */ (await routes['GET /api/runs/:issue/refusals']({ params: { issue }, body: {}, query: new URLSearchParams() }));
+  const read = { stage: 'review', session: 'review', tool: 'Read', input: '/tmp/x/web.diff', reason: null };
+  assert.deepEqual(await call(7), { status: 200, body: { refusals: [{ stage: 'review', session: 'rework', tool: 'Bash', input: '', reason: 'No.' }, read, read] } });
+  assert.deepEqual(historyList(join(runDir, 'logs')).map((r) => r.usage.denials), [3, 1]);
+  assert.deepEqual(await call(8), { status: 404, body: { error: '#8 has no run logs' } });
 });

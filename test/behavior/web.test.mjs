@@ -276,6 +276,25 @@ test('GET /api/history and /api/history/<n> show a past run with its sessions, s
   } finally { w.close(); }
 });
 
+test('GET /api/runs/<target>/<n>/refusals lists the refused tool calls the run counts as denied', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    const result = { permission_denials: [{ tool_name: 'Read', tool_use_id: 'r', tool_input: { file_path: '/tmp/x/web.diff' } }] };
+    w.script(n, [gate(90), { session: 'implement', output: { status: 'incomplete', summary: 'x', detail: 'not yet' }, result }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
+    assert.match(f.output(), /1 denied/);
+    const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
+    const res = await fetch(new URL(`/api/runs/demo/${n}/refusals`, link), { headers: { cookie } });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(await res.json(), { refusals: [{ stage: 'implement', session: 'implement', tool: 'Read', input: '/tmp/x/web.diff', reason: null }] });
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
 test('GET /api/settings and /api/access answer from the running factory: its settings without secrets, and its address', async () => {
   const w = await world({ settings: { webPort: 0, pollSec: 3600, env: { SOME_TOKEN: 'hidden-value' } } });
   try {
