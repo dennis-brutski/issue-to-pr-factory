@@ -16,7 +16,7 @@ import { useAccess } from './composables/useAccess';
 import { useLayout } from './composables/useLayout';
 import { useTheme } from './composables/useTheme';
 import { hasSettings } from './router';
-import { useCockpitStore } from './stores/cockpit';
+import { runKey, useCockpitStore } from './stores/cockpit';
 import { useInboxStore } from './stores/inbox';
 import { useReposStore } from './stores/repos';
 import FactoryEnded from './views/FactoryEnded.vue';
@@ -31,12 +31,11 @@ const filtered = computed(() => ['live', 'inbox', 'history', 'stats'].includes(S
 useTheme();
 const inbox = useInboxStore();
 const repos = useReposStore();
-// A run that stops or ends may change what waits for the owner: the store reads the inbox at most every 10 s.
+// A poll, or a run that starts or ends, may change what waits for the owner: the store reads the inbox at most every
+// 10 s. An agent's step changes nothing there, and each read costs GitHub points for every target.
+watch(() => store.state && JSON.stringify([store.state.nextCheckAt, store.running.map(runKey)]), () => inbox.refresh());
 // A new warning may say a target halted: the targets are read again at most every 2 s.
-watch(() => store.state, () => {
-  inbox.refresh();
-  repos.refresh();
-});
+watch(() => store.state, () => repos.refresh());
 // The tab names the target and how many wait, so another tab can tell.
 watchEffect(() => {
   const repo = store.state?.repo;

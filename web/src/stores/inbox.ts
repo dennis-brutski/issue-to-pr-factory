@@ -19,8 +19,8 @@ const readInbox: Reader<Inbox> = () => call('GET /api/inbox', {});
 
 /**
  * What waits for the owner (`/api/inbox`, kept in the reads store), and the actions on it. The inbox page loads it, and
- * so does every change of the live state, at most every 10 s; an action loads it again. It is always read again: the
- * tab's title and icon count it on every page.
+ * so does every poll and every run that starts or ends, at most every 10 s; an action loads it again. It is always
+ * read again: the tab's title and icon count it on every page.
  */
 export const useInboxStore = defineStore('inbox', () => {
   const reads = useReadsStore();

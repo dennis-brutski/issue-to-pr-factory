@@ -305,6 +305,15 @@ describe('pages', () => {
     assert.equal(items.filter((i) => i.kind === 'pr').length, 55);
   });
 
+  // GitHub charges for the sizes a query asks for: each pull request asked for costs half a point, there or not.
+  test('pull requests are asked for 10 at a time, and none is missed', async () => {
+    const asked = () => JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).calls.map((c) => c.find((a) => a.startsWith('query=')))
+      .filter((q) => /pullRequests\(/.test(q)).map((q) => Number(/pullRequests\([^)]*first: (\d+)/.exec(q)[1]));
+    assert.equal((await gh.listCandidates(cfg)).filter((i) => i.kind === 'pr').length, 55);
+    assert.equal((await gh.listPullRequests(cfg)).length, 55);
+    assert.deepEqual(asked(), Array(12).fill(10));
+  });
+
   test('the fake gh returns at most the requested page size, with a cursor', async () => {
     const q = 'query($after: String) { repository(owner: "o", name: "n") { issues(states: OPEN, first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { number } } } }';
     const page = async (after) => {
