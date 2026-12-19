@@ -85,3 +85,9 @@ test('a multi-byte character split across two chunks arrives whole, also in onLi
   assert.equal(r.stderr, 'é🏭\n');
   assert.deepEqual(lines, ['é🏭']);
 });
+
+test('raw gives the output as bytes, undamaged', async () => {
+  const [cmd, args] = node("process.stdout.write(Buffer.from([0x89, 0x50, 0, 0xff, 0x0a]))");
+  const r = await run(cmd, args, { raw: true });
+  assert.deepEqual([r.code, r.stdout, [...r.bytes]], [0, '', [0x89, 0x50, 0, 0xff, 0x0a]]);
+});
