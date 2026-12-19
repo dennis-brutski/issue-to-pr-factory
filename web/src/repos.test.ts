@@ -225,6 +225,14 @@ test('/run/<target>/<issue> shows the run of that target', async () => {
   expect(app.find('main h1').text()).toBe('Web twelve');
 });
 
+test('/run/<target>/<issue> for an issue that is not running links to the history of that target', async () => {
+  const app = await open('/run/api/99');
+  expect(app.find('main .empty b').text()).toBe('#99 is not running.');
+  const history = app.find('main .empty a');
+  expect(history.text()).toBe('See its history');
+  expect(history.attributes('href')).toBe('/history/api/99');
+});
+
 test('an old run URL opens the run only one target has, and goes to Live otherwise', async () => {
   const app = await open('/run/4');
   expect(at()).toBe('/run/api/4');
