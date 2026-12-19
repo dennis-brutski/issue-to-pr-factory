@@ -144,6 +144,26 @@ describe('protected files and tests', () => {
     assert.match((await verifyBranch(ws, cfg, dir)).park ?? '', binaryPark('bin.dat'));
   });
 
+  // A merge commit that itself adds the file, and a second merge commit that itself removes it.
+  const mergeAddsAndRemoves = async (file, content) => {
+    const changes = { one: () => write(dir, file, content), two: () => git(dir, 'rm', '-q', file) };
+    for (const [side, change] of Object.entries(changes)) {
+      await git(dir, 'checkout', '-q', '-b', side); await commit(dir, { [`${side}.txt`]: 'x\n' });
+      await git(dir, 'checkout', '-q', 'factory/issue-7'); await commit(dir, { [`${side}-main.txt`]: 'x\n' });
+      await git(dir, 'merge', '-q', '--no-commit', side); await change(); await commit(dir, {}, `Merge ${side}`);
+    }
+  };
+
+  test('a binary file one merge commit itself adds and a later merge commit removes parks', async () => {
+    await mergeAddsAndRemoves('bin.dat', '\0x\n');
+    assert.match((await verifyBranch(ws, cfg, dir)).park ?? '', binaryPark('bin.dat'));
+  });
+
+  test('a secret one merge commit itself adds and a later merge commit removes parks', async () => {
+    await mergeAddsAndRemoves('notes.txt', `one\n${'gh' + 'p_' + 'a'.repeat(36)}\n`);
+    assert.match((await verifyBranch(ws, cfg, dir)).park ?? '', /^The branch adds what looks like a secret[^\n]*:\n- notes\.txt line 2: looks like a GitHub token\n/);
+  });
+
   test('a binary file that came with a merge of the base is not judged', async () => {
     const seed = join(dir, '..', '..', '..', 'seed');
     await commit(dir, { 'x.png': png('one') });
@@ -160,6 +180,17 @@ describe('protected files and tests', () => {
   test('a binary file whose name git would quote parks', async () => {
     await commit(dir, { 'bin é.dat': '\0x\n' });
     assert.match((await verifyBranch(ws, cfg, dir)).park ?? '', binaryPark('bin é.dat'));
+  });
+
+  test('a binary file with a Unicode line separator in its name parks', async () => {
+    await commit(dir, { 'a\u2028b.dat': '\0x\n', 'a\u2029b.dat': '\0y\n' });
+    assert.match((await verifyBranch(ws, cfg, dir)).park ?? '', binaryPark('a\u2028b.dat', 'a\u2029b.dat'));
+  });
+
+  test('a binary file the patches show but the versions miss parks, also with a quoted name', async () => {
+    await commit(dir, { 'bin é.dat': '\0x\n' });
+    const blind = { ...ws, againstBase: async (d) => ({ ...await ws.againstBase(d), binaryPatches: async () => '' }) };
+    assert.match((await verifyBranch(blind, cfg, dir)).park ?? '', binaryPark('bin [^\n]*\\.dat'));
   });
 
   test('a text file named .png that .gitattributes hides from the diff parks', async () => {

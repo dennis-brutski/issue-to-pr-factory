@@ -254,3 +254,17 @@ test('binaryVersions gives each binary version with its content id, from ordinar
   assert.deepEqual(binaryVersions(patch), [{ file: 'a.png', id: id('1') }, { file: 'my img.png', id: id('2') }, { file: 't\\tb.png', id: id('3') },
     { file: 'm.bin', id: id('7') }, { file: '(a file whose name looks like a secret)', id: id('8') }]);
 });
+test('binaryVersions reads a name that holds a Unicode line separator', () => {
+  for (const c of ['\u2028', '\u2029']) {
+    const file = `a${c}b.dat`, id = '1'.repeat(40);
+    const patch = `diff --git a/${file} b/${file}\nindex ${'0'.repeat(40)}..${id}\nBinary files /dev/null and b/${file} differ\n`
+      + `diff --combined ${file}\nindex ${id},${id}..${id}\nBinary files differ\n`;
+    assert.deepEqual(binaryVersions(patch), [{ file, id }, { file, id }]);
+  }
+});
+
+test('addedLines gives the lines a merge commit adds itself, not those one of its parents has', () => {
+  const patch = ['diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1 +1,2 @@', ' one', '+two',
+    'diff --combined m.txt', 'index 1,2..3', '--- a/m.txt', '+++ b/m.txt', '@@@ -4,3 -4,3 +4,5 @@@ x', '  both', '+ from parent two', ' +from parent one', '- gone', ' -gone', '++own', '  both', '++last'].join('\n');
+  assert.deepEqual(addedLines(patch), [{ file: 'a.txt', line: 2, text: 'two' }, { file: 'm.txt', line: 7, text: 'own' }, { file: 'm.txt', line: 9, text: 'last' }]);
+});
