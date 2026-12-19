@@ -4,6 +4,7 @@ import { onMounted, onUnmounted } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import BaseCard from '../base/BaseCard.vue';
+import RepoTag from '../base/RepoTag.vue';
 
 // `targets` names the target each warning is about, at the same place; null for the factory's own. Left out while one is served.
 withDefaults(defineProps<{ warnings: string[]; targets?: (string | null)[] }>(), { targets: () => [] });
@@ -41,10 +42,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
       :key="i"
     >
       <div class="w">
-        <AppIcon name="warn" /><span><span
+        <AppIcon name="warn" /><span><RepoTag
           v-if="targets[i]"
-          class="repo"
-        >{{ targets[i] }}</span> {{ w }}</span>
+          :target="targets[i]"
+        /> {{ w }}</span>
       </div>
     </template>
   </BaseCard>
@@ -55,5 +56,4 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 .head{display:flex;align-items:center;margin-bottom:.5rem}
 .grow{flex:1}
 .w{display:flex;gap:.5rem;font-size:var(--t-sm);color:var(--wait)}
-.repo{font-family:var(--f-mono);font-size:var(--t-xs);font-weight:500;padding:.05rem .4rem;border-radius:var(--r-sm);border:1px solid var(--line-2);color:var(--text-2);white-space:nowrap;line-height:1.5}
 </style>
