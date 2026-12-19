@@ -29,5 +29,5 @@ const showAll = () => router.push({ path: route.path, query: { ...route.query, r
 <style scoped>
 .note{font-size:var(--t-sm)}
 .name{color:var(--text)}
-.linkbtn{background:none;border:0;padding:0;font:inherit;color:var(--run);cursor:pointer;text-decoration:underline}
+.linkbtn{background:none;border:0;padding:0;font:inherit;font-size:var(--t-xs);font-weight:600;margin-left:.3em;color:var(--run);cursor:pointer;text-decoration:underline}
 </style>
