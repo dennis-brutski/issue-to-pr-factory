@@ -7,6 +7,7 @@ import RepoTag from '../base/RepoTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
 import { useRepoLink } from '../../composables/useRepoLink';
+import { useShownInbox } from '../../composables/useShownInbox';
 import { useShownRun } from '../../composables/useShownRun';
 import { ago } from '../../model/format';
 import { queuedWait } from '../../model/inbox';
@@ -29,8 +30,7 @@ const liveLink = (r: Run) => link('/live', { run: String(r.issue), ...(repos.sev
 const activeKey = computed(() => (route.name === 'live' && shown.value ? runKey(shown.value) : undefined));
 
 // Only what the repo filter keeps.
-const running = computed(() => store.runningOldestFirst.filter((r) => repos.shows(r.target)));
-const queued = computed(() => inbox.queued.filter((q) => repos.shows(q.target)));
+const { running, queued } = useShownInbox();
 const newest = (keep: (r: Run) => boolean) => store.endedNewestFirst.filter((r) => repos.shows(r.target) && keep(r)).slice(0, 3);
 // A stopped run whose issue is queued again was answered: it no longer waits for the owner.
 const answered = (r: Run) => r.status !== 'done' && inbox.queuedAs(r.issue, r.target) !== undefined;
