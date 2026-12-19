@@ -2,41 +2,42 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { history, historyRun, pathOf } from '../api';
+import { historyRun, pathOf } from '../api';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
+import RepoTag from '../components/base/RepoTag.vue';
 import MarkdownText from '../components/base/MarkdownText.vue';
 import MoreDetails from '../components/base/MoreDetails.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
+import { useRepoLink } from '../composables/useRepoLink';
 import { dateTime, duration, kindTitle, money } from '../model/format';
 import { autoMergeShown, lanesOf, outcomeShown, outcomeText, shownRun, timelineOf, waitedMs } from '../model/history';
 import { queuedWait } from '../model/inbox';
-import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
-import type { CockpitApi, HistoryIssue } from '../types';
+import { useReposStore } from '../stores/repos';
+import type { HistoryIssue } from '../types';
 
 const route = useRoute();
 const now = useNow();
+const repos = useReposStore();
+const link = useRepoLink();
+// /history/<target>/<issue>: the URL names both.
 const issue = computed(() => Number(route.params.issue));
-// The issue's target: its run's in the live state, else its item's in the history list, read only then. With the same
-// number in two targets the first match counts (the page's URL names no target yet).
-const live = useCockpitStore();
-const liveTarget = computed(() => live.state?.runs.find((r) => r.issue === issue.value && r.target !== undefined)?.target ?? null);
-const list = useCached<CockpitApi['GET /api/history']['answer']>(() => (liveTarget.value === null ? pathOf('GET /api/history', {}) : null), history);
-const target = computed(() => liveTarget.value ?? list.data.value?.runs.find((r) => r.issue === issue.value)?.target ?? null);
+const target = computed(() => String(route.params.target ?? ''));
 const read = useCached<HistoryIssue>(
-  () => (target.value === null ? null : pathOf('GET /api/history/:target/:issue', { target: target.value, issue: issue.value })),
-  (fresh) => historyRun(target.value ?? '', issue.value, fresh),
+  () => (target.value === '' ? null : pathOf('GET /api/history/:target/:issue', { target: target.value, issue: issue.value })),
+  (fresh) => historyRun(target.value, issue.value, fresh),
 );
 const told = read.data;
-// Not found: the history list has no run of the issue, or its target has no run logs for it.
-const notFound = computed(() => !told.value && (read.status.value === 404 || (target.value === null && list.data.value !== null)));
-const error = computed(() => (told.value ? null : read.error.value ?? (target.value === null ? list.error.value : null)));
+// Not found: the target has no run logs for the issue.
+const notFound = computed(() => !told.value && read.status.value === 404);
+const error = computed(() => (told.value ? null : read.error.value));
+const runLink = (index: number) => link(`/history/${encodeURIComponent(target.value)}/${issue.value}`, { run: String(index) });
 
 const run = computed(() => (told.value ? shownRun(told.value.runs, typeof route.query.run === 'string' ? route.query.run : undefined) : undefined));
 const outcome = computed(() => (run.value ? outcomeShown(run.value.outcome) : null));
@@ -47,7 +48,7 @@ const inbox = useInboxStore();
 const queued = computed(() => {
   const runs = told.value?.runs ?? [];
   if (!run.value || run.value !== runs.at(-1) || run.value.outcome.kind !== 'stopped') return null;
-  const q = inbox.queuedAs(issue.value);
+  const q = inbox.queuedAs(issue.value, target.value);
   return q ? `Answered: queued, ${q.waitsFor.length ? queuedWait(q) : 'runs when a slot is free'}` : null;
 });
 const head = computed(() => (queued.value ? { mark: '↻', label: 'queued', tone: 'oc-unknown' } : outcome.value));
@@ -78,7 +79,7 @@ const FITS = 12;
     class="empty"
   >
     <b>Run not found.</b>
-    <RouterLink to="/history">
+    <RouterLink :to="link('/history')">
       Back to History
     </RouterLink>
   </BaseCard>
@@ -89,16 +90,19 @@ const FITS = 12;
   >
     <b>Could not load the run.</b>
     <span class="dim small">{{ error }}</span>
-    <RouterLink to="/history">
+    <RouterLink :to="link('/history')">
       Back to History
     </RouterLink>
   </BaseCard>
   <HistoryRunSkeleton v-else-if="!told" />
   <template v-else-if="run && outcome">
     <div class="crumb">
-      <RouterLink to="/history">History</RouterLink><span>/</span><span>#{{ told.issue }} {{ run.stage }}</span>
+      <RouterLink :to="link('/history')">History</RouterLink><span>/</span><template v-if="repos.several">
+        <span>{{ target }}</span><span>/</span>
+      </template><span>#{{ told.issue }} {{ run.stage }}</span>
     </div>
     <div class="head">
+      <RepoTag :target="target" />
       <IssueTag
         :issue="told.issue"
         big
@@ -135,7 +139,7 @@ const FITS = 12;
       <RouterLink
         v-for="r in told.runs"
         :key="r.index"
-        :to="{ path: `/history/${told.issue}`, query: { run: String(r.index) } }"
+        :to="runLink(r.index)"
         :aria-current="r.index === run.index ? 'page' : undefined"
         :title="`Show run ${r.index} of #${told.issue}`"
       >

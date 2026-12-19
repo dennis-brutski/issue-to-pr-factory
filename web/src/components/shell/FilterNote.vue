@@ -16,7 +16,7 @@ const showAll = () => router.push({ path: route.path, query: { ...route.query, r
     class="dim note"
     data-filter-note
   >
-    Showing <span class="mono name">{{ repos.only }}</span> only · <button
+    Showing <span class="mono name">{{ repos.only }}</span> only ·<button
       class="linkbtn"
       type="button"
       @click="showAll"

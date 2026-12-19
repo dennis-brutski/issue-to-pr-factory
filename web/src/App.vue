@@ -1,12 +1,13 @@
 <!-- prototype: render (the frame, the phone's top line and .is-off) -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, watch, watchEffect } from 'vue';
-import { START_LOCATION, useRouter } from 'vue-router';
+import { START_LOCATION, useRoute, useRouter } from 'vue-router';
 import { connect } from './api';
 import AppIcon from './components/base/AppIcon.vue';
 import BasePill from './components/base/BasePill.vue';
 import AppBanner from './components/shell/AppBanner.vue';
 import AppToasts from './components/shell/AppToasts.vue';
+import FilterNote from './components/shell/FilterNote.vue';
 import PhoneTabs from './components/shell/PhoneTabs.vue';
 import RepoPicker from './components/shell/RepoPicker.vue';
 import RunRail from './components/shell/RunRail.vue';
@@ -24,6 +25,9 @@ import LoggedOut from './views/LoggedOut.vue';
 const store = useCockpitStore();
 const layout = useLayout();
 const router = useRouter();
+const route = useRoute();
+// The views the repo filter narrows say so above their content.
+const filtered = computed(() => ['live', 'inbox', 'history', 'stats'].includes(String(route.name)));
 useTheme();
 const inbox = useInboxStore();
 const repos = useReposStore();
@@ -136,6 +140,7 @@ onUnmounted(() => {
       class="scroll"
       tabindex="-1"
     >
+      <FilterNote v-if="filtered" />
       <RouterView />
     </main>
     <PhoneTabs :waiting="inbox.count" />
@@ -160,6 +165,7 @@ onUnmounted(() => {
         class="main"
         tabindex="-1"
       >
+        <FilterNote v-if="filtered" />
         <RouterView />
       </main>
     </div>

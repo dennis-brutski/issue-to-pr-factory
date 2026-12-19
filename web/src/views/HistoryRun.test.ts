@@ -3,9 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { makeInbox, makeQueued } from '../components/inbox/fixtures';
-import { makeRun } from '../components/live/fixtures';
 import { createAppRouter } from '../router';
-import { useCockpitStore } from '../stores/cockpit';
 import { useInboxStore } from '../stores/inbox';
 import type { HistoryIssue, Queued } from '../types';
 import HistoryRun from './HistoryRun.vue';
@@ -75,7 +73,7 @@ afterEach(() => {
 test('an unknown issue shows Run not found. with a link back', async () => {
   const urls = answer(404, { error: '#8 has no run logs' });
   const { page } = await mountRun('/history/web/8');
-  expect(urls).toEqual(['/api/history']);
+  expect(urls).toEqual(['/api/history/web/8']);
   expect(page.find('.empty').text()).toContain('Run not found.');
   expect(page.find('.empty a').attributes('href')).toBe('/history');
 });
@@ -243,7 +241,7 @@ test('Reload reads the run with fresh=1, and shows that it reads', async () => {
   const urls = firstOnly(issue);
   const { page } = await mountRun('/history/web/409');
   await page.find('.head button[aria-label=Reload]').trigger('click');
-  expect(urls).toEqual(['/api/history', '/api/history/web/409', '/api/history/web/409?fresh=1']);
+  expect(urls).toEqual(['/api/history/web/409', '/api/history/web/409?fresh=1']);
   expect(page.find('.head [role=status]').text()).toBe('Refreshing…');
   expect(page.find('h1').text()).toBe('Show the history');
 });
@@ -356,7 +354,7 @@ const stoppedFirst: IssueRun = { ...first, outcome: { kind: 'stopped', label: 'n
 
 test('the newest stopped run of a queued issue says queued, and the outcome card that it was answered', async () => {
   answer(200, { ...issue, runs: [stoppedFirst, second] });
-  const page = await mountQueued('/history/web/409', [makeQueued(409)]);
+  const page = await mountQueued('/history/score-pad/409', [makeQueued(409)]);
   expect(page.find('.head .oc').text()).toBe('↻ queued');
   expect(page.find('.head .oc').classes()).toContain('oc-unknown');
   expect(page.find('[data-outcome] .oc').text()).toBe('⏸ review · stopped');
@@ -365,7 +363,7 @@ test('the newest stopped run of a queued issue says queued, and the outcome card
 
 test('the Answered line says what a queued issue waits for', async () => {
   answer(200, issue);
-  const page = await mountQueued('/history/web/409', [makeQueued(412, { slot: 409, waitsFor: ['#420'] })]);
+  const page = await mountQueued('/history/score-pad/409', [makeQueued(412, { slot: 409, waitsFor: ['#420'] })]);
   expect(page.find('[data-queued]').text()).toBe('Answered: queued, waits for #420');
 });
 

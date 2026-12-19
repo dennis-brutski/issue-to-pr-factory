@@ -9,9 +9,11 @@ import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import BasePill from '../base/BasePill.vue';
 import IssueTag from '../base/IssueTag.vue';
+import RepoTag from '../base/RepoTag.vue';
 import MarkdownText from '../base/MarkdownText.vue';
 import MoreDetails from '../base/MoreDetails.vue';
 import { useNow } from '../../composables/useNow';
+import { useRepoLink } from '../../composables/useRepoLink';
 import { ago } from '../../model/format';
 import type { Item } from '../../model/inbox';
 import { itemKey, useInboxStore } from '../../stores/inbox';
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{ entry: Item; compact?: boolean }>(), { 
 const store = useInboxStore();
 const router = useRouter();
 const now = useNow();
+const repoLink = useRepoLink();
 const n = computed(() => props.entry.item.number);
 // The item's target: every call about the item names it.
 const target = computed(() => props.entry.item.target);
@@ -117,7 +120,7 @@ function approveCommit() {
   <RouterLink
     v-if="entry.kind === 'setup' && compact"
     v-slot="{ href, navigate }"
-    to="/inbox"
+    :to="repoLink('/inbox')"
     custom
   >
     <BaseCard
@@ -128,7 +131,7 @@ function approveCommit() {
     >
       <div class="ic-b">
         <div class="ic-h">
-          <IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip
+          <RepoTag :target="entry.item.target" /><IssueTag :issue="n" /><span class="ic-title">{{ entry.item.title }}</span><BaseChip
             v-if="entry.item.stage"
             title="The stage the run stopped in"
           >
@@ -160,6 +163,7 @@ function approveCommit() {
   >
     <div class="ic-b">
       <div class="ic-h">
+        <RepoTag :target="entry.item.target" />
         <a
           class="issue"
           :href="entry.item.url"

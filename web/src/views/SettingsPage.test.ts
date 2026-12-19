@@ -278,7 +278,7 @@ test('Copy and the QR buttons say what they do on hover', async () => {
 test('the trust settings say where the settings of one repo are', async () => {
   const note = (await mountPage()).find('.trust-note');
   expect(note.text()).toContain('set per repo: see Repos.');
-  expect(note.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/repos', query: {} });
+  expect(note.findComponent(RouterLinkStub).props('to')).toBe('/repos');
 });
 
 test('with --local the model, which the page may not change then, is still shown', async () => {

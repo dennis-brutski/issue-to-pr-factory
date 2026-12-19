@@ -20,7 +20,7 @@ const FACTORY_WIDE = ['owner', 'ownerName', 'bot', 'pollSec', 'maxParallel', 'ma
   'model', 'gateModel', 'simpleModel', 'maxBudgetUsd'];
 const trust = computed(() => store.settings?.settings.filter((s) => !s.editable && FACTORY_WIDE.includes(s.key)) ?? []);
 const link = useRepoLink();
-// A factory-wide setting changes in local.mjs, unless a target's file still sets it.
+// A factory-wide setting changes in local.mjs, unless a target's file still sets it: then in that file.
 const target = computed(() => String(store.settings?.settings.find((s) => s.key === 'target')?.value ?? '<target>'));
 </script>
 

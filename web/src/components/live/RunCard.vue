@@ -5,6 +5,7 @@ import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import IssueTag from '../base/IssueTag.vue';
+import RepoTag from '../base/RepoTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
 import { useCockpitStore } from '../../stores/cockpit';
@@ -35,6 +36,7 @@ const cached = computed(() => cachedPercent(props.run));
   >
     <div class="rc-h">
       <div class="rc-top">
+        <RepoTag :target="run.target" />
         <IssueTag :issue="run.issue" />
         <BaseChip
           kind="running"

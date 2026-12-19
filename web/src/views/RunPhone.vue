@@ -6,13 +6,15 @@ import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
+import RepoTag from '../components/base/RepoTag.vue';
 import ActivityFeed from '../components/live/ActivityFeed.vue';
 import LiveConnecting from '../components/live/LiveConnecting.vue';
 import NotRunning from '../components/live/NotRunning.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
-import { useShownRun } from '../composables/useShownRun';
+import { useRepoLink } from '../composables/useRepoLink';
+import { askedRun, useShownRun } from '../composables/useShownRun';
 import { cachedPercent, clock, duration, money, tokens } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
 import { useCockpitStore } from '../stores/cockpit';
@@ -21,10 +23,11 @@ const store = useCockpitStore();
 const route = useRoute();
 const now = useNow();
 const run = useShownRun();
+const link = useRepoLink();
 // An ended run's clocks stop at its end.
 const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 
-const issue = computed(() => Number(route.params.issue));
+const asked = computed(() => askedRun(route));
 const running = computed(() => run.value?.status === 'running');
 const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
@@ -44,10 +47,11 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
   />
   <NotRunning
     v-else-if="!run"
-    :issue="issue"
+    :issue="asked?.issue ?? 0"
+    :target="asked?.target"
   >
     <RouterLink
-      to="/live"
+      :to="link('/live')"
       class="back-live"
     >
       Back to Live
@@ -56,12 +60,13 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
   <template v-else>
     <div class="head">
       <RouterLink
-        to="/live"
+        :to="link('/live')"
         class="back"
         aria-label="Back to Live"
       >
         <AppIcon name="back" />
       </RouterLink>
+      <RepoTag :target="run.target" />
       <IssueTag :issue="run.issue" />
       <BaseChip
         kind="running"
