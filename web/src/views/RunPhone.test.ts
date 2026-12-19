@@ -80,6 +80,13 @@ test('the usage card shows cost, tokens and denials', async () => {
   expect(usage.text()).toContain('2 denied');
 });
 
+test('the usage card says on hover that the cost is the API list price, not the bill', async () => {
+  const run = await mountRun([{ ...twoRounds, costUsd: 1.5 }], '/run/13');
+  const cost = run.find('[aria-label="Usage"] [data-u=cost]');
+  expect(cost.text()).toContain('1.50');
+  expect(cost.attributes('title')).toBe('What the run has cost so far: an estimate at API list price, not your bill');
+});
+
 test('an unknown issue says it is not running, with links to its history and back to Live', async () => {
   const run = await mountRun([twoRounds], '/run/99');
   expect(run.find('.empty').text()).toContain('#99 is not running.');
