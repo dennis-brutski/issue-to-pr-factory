@@ -131,7 +131,7 @@ export default {
 ## Cockpit page
 A web page to watch runs live and see what is queued, act on what waits in the inbox, look at history and stats, and see and change settings. It starts with the factory, on port 4711.
 
-![The cockpit page's Live screen: the header with the repo, the running count and plan usage; the rail on the left with the running issues; two running issues side by side, each with its steps, the current step, cost and activity; and under them an issue that waits for you](docs/img/cockpit-live.png)
+![The cockpit page's Live screen with several repos: the header with the repo picker, the running count, a halted target and a warning; the rail on the left with the running, queued and finished issues, each with its repo tag; two running issues of two repos side by side, each with its steps, the current step, cost and activity; and under them three issues that wait for you](docs/img/cockpit-live.png)
 
 *The cockpit's Live screen. Every screen, with a picture: [The cockpit page](docs/cockpit.md).*
 
