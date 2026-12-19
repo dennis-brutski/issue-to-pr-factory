@@ -875,7 +875,7 @@ test('the settings route lists every setting with its value, source, whether the
   assert.deepEqual(entry(r, 'model').applies, 'next session');
   assert.deepEqual(entry(r, 'maxBudgetUsd').applies, 'next session');
   assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, applies: 'restart' });
-  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart' });
+  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart', perTarget: true });
   assert.deepEqual(r.body.restartNeeded, []);
 });
 
@@ -891,6 +891,22 @@ test("a key set in the target's part of local.mjs shows local.mjs as its source,
   assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'sonnet', source: 'local', editable: true, applies: 'next session', fileValue: 'sonnet' });
   assert.deepEqual(entry(r, 'confidenceThreshold'), { key: 'confidenceThreshold', value: 90, source: 'page', editable: true, applies: 'next session', fileValue: 80 });
   assert.equal(entry(r, 'targets'), undefined);
+});
+
+test("the settings route marks a target's own settings the page only shows, and no factory-wide or changeable one", async () => {
+  const { get } = await settingsSetup();
+  const r = await get();
+  const perTarget = r.body.settings.filter((s) => s.perTarget).map((s) => s.key);
+  for (const key of ['setup', 'env', 'target', 'repo', 'baseBranch']) assert.ok(perTarget.includes(key), key);
+  for (const key of ['owner', 'bot', 'webPort', 'webHost', 'pollSec', 'model']) assert.equal(entry(r, key).perTarget, undefined, key);
+  assert.deepEqual(r.body.settings.filter((s) => s.perTarget && s.editable), []);
+});
+
+test('with --local the models the local block sets are factory-wide, not a target\'s', async () => {
+  const { get } = await settingsSetup({ local: true });
+  const r = await get();
+  assert.equal(entry(r, 'model').editable, false);
+  assert.equal(entry(r, 'model').perTarget, undefined);
 });
 
 test('the settings route hides the values of env and leaves out the local block', async () => {

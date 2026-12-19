@@ -17,8 +17,8 @@ const SETTINGS: Settings = {
     { key: 'bot', value: null, source: 'config', editable: false, applies: 'restart' },
     { key: 'webPort', value: 4711, source: 'default', editable: false, applies: 'restart' },
     { key: 'webHost', value: 'lan', source: 'target', editable: false, applies: 'restart' },
-    { key: 'setup', value: ['npm ci'], source: 'target', editable: false, applies: 'restart' },
-    { key: 'target', value: 'score-pad', source: 'default', editable: false, applies: 'restart' },
+    { key: 'setup', value: ['npm ci'], source: 'target', editable: false, applies: 'restart', perTarget: true },
+    { key: 'target', value: 'score-pad', source: 'default', editable: false, applies: 'restart', perTarget: true },
   ],
   restartNeeded: [],
 };

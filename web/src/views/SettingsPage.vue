@@ -15,10 +15,8 @@ const store = useSettingsStore();
 void store.load();
 
 const operating = computed(() => store.settings?.settings.filter((s) => s.editable) ?? []);
-// The factory-wide settings the page only shows; a target's own are on the Repos page.
-const FACTORY_WIDE = ['owner', 'ownerName', 'bot', 'pollSec', 'maxParallel', 'maxParallelChecks', 'webPort', 'webHost',
-  'model', 'gateModel', 'simpleModel', 'maxBudgetUsd'];
-const trust = computed(() => store.settings?.settings.filter((s) => !s.editable && FACTORY_WIDE.includes(s.key)) ?? []);
+// The factory-wide settings the page only shows; a target's own, which the server marks, are on the Repos page.
+const trust = computed(() => store.settings?.settings.filter((s) => !s.editable && !s.perTarget) ?? []);
 const link = useRepoLink();
 // A factory-wide setting changes in local.mjs, unless a target's file still sets it: then in that file.
 const target = computed(() => String(store.settings?.settings.find((s) => s.key === 'target')?.value ?? '<target>'));
