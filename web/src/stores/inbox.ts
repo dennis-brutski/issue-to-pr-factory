@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { call, pathOf } from '../api';
 import { useToasts } from '../composables/useToasts';
 import { backlogOf, itemsOf } from '../model/inbox';
-import type { Inbox } from '../types';
+import type { Inbox, Queued } from '../types';
 import { useCockpitStore } from './cockpit';
 import { emptyEntry, type Reader, useReadsStore } from './reads';
 
@@ -49,18 +49,21 @@ export const useInboxStore = defineStore('inbox', () => {
   const cockpit = useCockpitStore();
   /**
    * What the factory takes next, in its order: not in `count`, since it does not wait for the owner. The inbox can be up
-   * to 15 s old, so an item whose slot runs now is left out: a pull request waits while its issue runs.
+   * to 15 s old, so an item whose slot runs now in its target is left out: a pull request waits while its issue runs.
    */
   const queued = computed(() => {
-    const running = new Set(cockpit.runningOldestFirst.map((r) => r.issue));
-    return (inbox.value?.queued ?? []).filter((q) => !running.has(q.slot));
+    // A run whose lines name no target counts for every one.
+    const runs = (q: Queued) => cockpit.running.some((r) => r.issue === q.slot && (r.target ?? q.target) === q.target);
+    return (inbox.value?.queued ?? []).filter((q) => !runs(q));
   });
   /**
    * The queued item an issue runs as, when the issue is queued again: after the owner answered its stop, say.
    * @param issue the issue
+   * @param target its target; left out, any
    * @returns undefined when it is not queued, or the inbox is not read
    */
-  const queuedAs = (issue: number) => queued.value.find((q) => q.slot === issue);
+  const queuedAs = (issue: number, target?: string) =>
+    queued.value.find((q) => q.slot === issue && (target ?? q.target) === q.target);
   /** The inbox could not be read and none was read before, so nobody knows what waits. */
   const unread = computed(() => error.value !== null && inbox.value === null);
   /** The first read has not answered yet, so nobody knows yet what waits. */
