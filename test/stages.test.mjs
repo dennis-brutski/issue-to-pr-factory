@@ -2554,6 +2554,17 @@ describe('session usage', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  test('a session killed before its result still logs how many tool calls were refused', async () => {
+    const event = (id) => JSON.stringify({ type: 'system', subtype: 'permission_denied', tool_name: 'Read', tool_use_id: id, message: 'No.' });
+    for (const localRun of [false, true]) {
+      const { d, logs, root } = setup([{ stdout: `${event('a')}\n${event('b')}`, r: { ok: false, output: null, reason: 'timed out', sessionId: 's' } }]);
+      try {
+        await runItem(issue, 'implement', { ...d, cfg: { ...d.cfg, localRun } }, 4201);
+        assert.ok(logs.includes('#7 gate session ended · 2 denied'), logs.join('\n'));
+      } finally { rmSync(root, { recursive: true, force: true }); }
+    }
+  });
+
   test('one session so far is named in the singular', async () => {
     const gate = { confidence: 87, questions: [] }, work = { status: 'complete', summary: 'Changed undo.', detail: '' }, review = { verdict: 'clean', findings: [] };
     const { d, opened, root } = setup([{ stdout: result(gate, 2, 0.1), r: ok(gate) }, { r: ok(work) }, { r: ok(review) }]);

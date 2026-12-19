@@ -393,3 +393,31 @@ test('a queued issue of the same number in another target leaves the run stopped
   const page = await mountQueued('/history/web/409', [makeQueued(409, { target: 'api' })]);
   expect(page.find('.head .oc').text()).toBe('⏸ stopped');
 });
+
+test("the denied tile opens the shown run's own refused calls, also from a session without a result", async () => {
+  const read = { tool: 'Read', input: '/tmp/x/web.diff', reason: 'Not allowed.' };
+  const withRefusals = (run: IssueRun, refusals: (typeof read)[]): IssueRun => ({
+    ...run, usage: { ...run.usage, denials: refusals.length }, sessions: run.sessions.map((s, i) => ({ ...s, usage: null, refusals: i === 0 ? refusals : [] })),
+  });
+  const wrote = { tool: 'Write', input: '/tmp/x/edit.py', reason: 'Not allowed.' };
+  answer(200, { ...issue, runs: [withRefusals(first, [wrote]), withRefusals(second, [read, read, read])] });
+  const { page, router } = await mountRun('/history/web/409?run=2');
+  const button = page.find('.sum button');
+  expect(button.text()).toBe('3');
+  expect(page.find('[data-refusals]').exists()).toBe(false);
+  await button.trigger('click');
+  expect(page.findAll('[data-refusals] li')).toHaveLength(1);
+  const row = page.find('[data-refusals] li').text();
+  for (const part of ['Read', '×3', '/tmp/x/web.diff', 'review · rework session', 'Not allowed.']) expect(row).toContain(part);
+
+  await router.push('/history/web/409?run=1');
+  await settle();
+  expect(page.find('[data-refusals]').text()).toContain('/tmp/x/edit.py');
+  expect(page.find('[data-refusals]').text()).not.toContain('web.diff');
+});
+
+test('a run with nothing denied has no list to open', async () => {
+  answer(200, issue);
+  const { page } = await mountRun('/history/web/409?run=2');
+  expect(page.find('.sum button').exists()).toBe(false);
+});

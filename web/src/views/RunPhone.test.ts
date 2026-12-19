@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
@@ -145,4 +145,16 @@ test('the stage chip explains itself on hover', async () => {
 test('the step kind chips say who runs each step on hover', async () => {
   const run = await mountRun([twoRounds], '/run/13');
   expect(run.find('.vr .chip').attributes('title')).toBe('A step an agent session runs');
+});
+
+test('a tap on "1 denied" opens the list of refused calls', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({
+    refusals: [{ stage: 'implement', session: 'implement', tool: 'Write', input: '/tmp/x/edit.py', reason: 'Not allowed.' }],
+  }))));
+  const run = await mountRun([{ ...twoRounds, denials: 1 }], '/run/13');
+  await run.find('[aria-label="Usage"] button').trigger('click');
+  await flushPromises();
+  const list = run.find('[data-refusals]').text();
+  for (const part of ['Write', '/tmp/x/edit.py', 'implement session', 'Not allowed.']) expect(list).toContain(part);
+  vi.unstubAllGlobals();
 });

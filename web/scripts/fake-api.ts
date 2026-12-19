@@ -289,7 +289,7 @@ function writeLogs(logs: string, now: number) {
     confidence: 55, difficulty: 'simple', files: ['src/players.ts'], missing: ['the sort order'], contradictions: [],
     scores: { clarity: 1, size: 3, checkable: 2 }, questions: [{ question: 'Sort high to low, or low to high?', options: ['High to low', 'Low to high'], recommended: 0 }],
   } });
-  session(207, 1, 'rework', ago(5370), 1_200_000, 1.2, { permission_denials: [{ tool_name: 'Bash' }] });
+  session(207, 1, 'rework', ago(5370), 1_200_000, 1.2, { permission_denials: [{ tool_name: 'Read', tool_input: { file_path: '/tmp/claude-1000/web.diff' } }] });
   session(207, 2, 'fix', ago(4000), 90_000, 0.6);
   steps(207, step('setup', ago(9000), 30_000, { stage: 'implement' }), step('setup', ago(5400), 30_000, { stage: 'review' }),
     step('checks', ago(4100), 180_000));

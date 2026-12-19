@@ -4,7 +4,7 @@ import type {
 } from '../../lib/cockpit-types.mjs';
 
 export type {
-  Access, Activity, CockpitApi, CockpitState, Failed, HistoryIssue, HistoryItem, Inbox, Run, RunStep, Settings, Stats, Tagged, TargetInfo,
+  Access, Activity, CockpitApi, CockpitState, Failed, HistoryIssue, HistoryItem, Inbox, Refusal, Run, RunStep, Settings, Stats, Tagged, TargetInfo,
 } from '../../lib/cockpit-types.mjs';
 
 /** A stopped item of the inbox, with its target and repo. */
