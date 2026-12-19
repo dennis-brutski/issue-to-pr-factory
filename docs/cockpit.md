@@ -10,6 +10,15 @@ The rail lists the running, queued, stopped and finished issues, and its links l
 
 Once the factory has stopped, the page says so. Close the tab, and open the new link the next start prints.
 
+## Several repos
+
+One factory can serve several targets. Then:
+
+- **Repo tag.** Every item shows its target in a plain outlined label next to its issue number: Live's cards, the rail (on the second line, before the stage), the inbox, History and the run pages. With one target the tag is not shown.
+- **Repo filter.** Where the header names the repo, a picker says **All repos ▾** or the chosen target. Its list shows each target with its running and waiting runs, or that it is paused or halted, and ends with **Repos page →**. On a phone it opens as a sheet from the bottom. The filter narrows Live, Inbox, History and Stats; a filtered view says "Showing `<target>` only" with **Show all repos**. The filter is in the URL as `?repo=<target>`, so it holds from one screen to the next, through a reload and in a link you share.
+- **Halted.** When a fatal error halts one target, the header says "`<target>` halted" and leads to Repos; the other targets go on. A warning about one target names it.
+- **URLs.** A run is `/run/<target>/<issue>` and its history `/history/<target>/<issue>`. The old `/run/<issue>` and `/history/<issue>` still open the run when only one target has that issue, and go to Live or History otherwise.
+
 ## Live
 
 One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
@@ -45,8 +54,12 @@ The last 7, 30 or 90 days: pull requests, merged, stops, cost, and the median ti
 
 ![Stats: five totals, then charts of pull requests by outcome, rework, why runs stop, time per week and cost per day](img/cockpit-stats.png)
 
+## Repos
+
+One row per target in `targets/`: its state (running, paused, left out or halted), name, repo and base branch, how many of its runs are running, queued and stopped, and its warnings. A row that does not run says why: the error that halted it or left it out, that it is paused in `local.mjs`, or that it was not named when the factory started. The chevron opens its warnings and its settings that the page only shows; they change in its file in `targets/` or in `local.mjs`. Pausing or starting a target stays in `local.mjs` and the terminal. In the rail, Repos counts the targets and the paused ones. On a phone, which has no Repos tab, the repo filter's sheet leads there, and the page has a Back link.
+
 ## Settings
 
-**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. For the home network, give each target its own `webPort` and let it in through the firewall: see `webHost` in [Settings you change](settings.md). **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are read-only: they change only in the file. For every setting, see [Settings you change](settings.md).
+**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. For the home network, give each target its own `webPort` and let it in through the firewall: see `webHost` in [Settings you change](settings.md). **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are the factory-wide ones the page only shows (`owner`, `bot`, `webPort`, `webHost`): they change only in `local.mjs`. A target's own read-only settings are on Repos. For every setting, see [Settings you change](settings.md).
 
 ![Settings: the page's address, an operating setting with its source, and the read-only trust settings](img/cockpit-settings.png)

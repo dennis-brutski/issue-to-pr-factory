@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readTargets, cloneUrl, parseFactoryArgs } from './lib/settings.mjs';
+import { readTargets, readOthers, cloneUrl, parseFactoryArgs } from './lib/settings.mjs';
 import { run, children, killGroup } from './lib/exec.mjs';
 import * as gh from './lib/github.mjs';
 import { workspace } from './lib/workspace.mjs';
@@ -51,13 +51,13 @@ const sourceChangedAt = () => {
   ];
   return Math.max(0, ...files.map((f) => statSync(f, { throwIfNoEntry: false })).filter((s) => s?.isFile()).map((s) => s.mtimeMs));
 };
-let args, read;
+let args, read, readOpts;
 try {
   args = parseFactoryArgs(process.argv.slice(2));
   // FACTORY_PAGE_DIR: where local.web.json lives instead of the factory folder. FACTORY_SETTINGS_DIR: likewise for local.mjs
   // and targets/. Only the behaviour tests set them, so the owner's own settings never go over a test world's target.
-  read = await readTargets(args.targets, { factoryRoot, settingsDir: process.env.FACTORY_SETTINGS_DIR || factoryRoot,
-    pageDir: process.env.FACTORY_PAGE_DIR || factoryRoot, local: args.local });
+  readOpts = { factoryRoot, settingsDir: process.env.FACTORY_SETTINGS_DIR || factoryRoot, pageDir: process.env.FACTORY_PAGE_DIR || factoryRoot, local: args.local };
+  read = await readTargets(args.targets, readOpts);
 } catch (e) { cannotRun(e.message); process.exit(1); }
 // The factory-wide settings (owner, pollSec, maxParallel, webPort, …) are the same in every target's: the first one's are read.
 const { cfg } = read.targets[0];
@@ -100,7 +100,10 @@ const bundleOf = (settings) => {
   // What one run needs (Deps in lib/stages.mjs). downloadImage: images attached to an issue, fetched here, outside the sandbox, for the agents to Read.
   const runDeps = { cfg, root, log: aboutTarget, gh: botGh, ws, runAgent, runSetup, runChecks, runTestFiles, factoryCommit, board, checkSlots,
     downloadImage, planUsage: usage };
-  return { settings, cfg, log: aboutTarget, gh: botGh, ws, board, halted: () => board.halted() !== null, lock: join(root, 'factory.lock'),
+  /** @type {string[]} */
+  const warnings = []; // its startup warnings, for the cockpit's Repos page
+  const warn = (/** @type {string} */ text) => { warnings.push(text); aboutTarget(warning(text)); };
+  return { settings, cfg, warnings, warn, log: aboutTarget, gh: botGh, ws, board, halted: () => board.halted() !== null, lock: join(root, 'factory.lock'),
     release: () => {}, running: new Map(), runItem: (item, stage, port) => runItem(item, stage, runDeps, port) };
 };
 const bundles = read.targets.map(bundleOf);
@@ -169,14 +172,24 @@ async function startTarget(b) {
   const onBase = await ws.pathsOnBase();
   // A path the base branch ignores is meant to be missing, like targets/ in the factory itself.
   const ignored = await ws.ignoredOnBase(configuredPaths(cfg).filter((p) => !onBase.has(p)));
-  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) b.log(warning(w));
+  for (const w of driftWarnings(cfg, (p) => onBase.has(p) || ignored.has(p))) b.warn(w);
   const network = setupNetworkWarning(cfg);
-  if (network) b.log(warning(network));
+  if (network) b.warn(network);
   const labels = await b.gh.listLabels(cfg);
   for (const l of [...Object.values(cfg.triggers), ...Object.values(cfg.states), BACKLOG])
     if (!labels.includes(l)) { await b.gh.createLabel(cfg, l); b.log(`created label ${l}`); }
   await recover(b);
 }
+
+/** @type {Map<TargetBundle, string>} */
+const leftOut = new Map(); // why a target could not start
+// How a target does, for the cockpit's Repos page.
+/** @param {TargetBundle} b @returns {Pick<import('./lib/cockpit-types.mjs').TargetInfo, 'state' | 'error'>} */
+const stateOf = (b) => {
+  const failed = leftOut.get(b), halted = b.board.halted();
+  if (failed !== undefined) return { state: 'left out', error: failed };
+  return halted === null ? { state: 'running', error: null } : { state: 'halted', error: halted };
+};
 
 /**
  * Starts every target at the same time. One that fails is halted and left out; the others start.
@@ -186,6 +199,7 @@ async function startTargets() {
   const failed = [...read.failed];
   await Promise.all(bundles.map(async (b) => {
     try { await startTarget(b); } catch (e) {
+      leftOut.set(b, e.message);
       haltBoard(b, e.message);
       failed.push({ target: b.cfg.target, error: e.message });
     }
@@ -216,7 +230,8 @@ async function startCockpit() {
     // settings: what the settings page shows and resets to; a change there goes on every target's cfg itself.
     const access = () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null };
     const dir = process.env.FACTORY_PAGE_DIR || factoryRoot;
-    const routes = cockpitTargets({ targets: bundles.map((b) => ({ cfg: b.cfg,
+    const others = await readOthers(Object.keys(repos), readOpts);
+    const routes = cockpitTargets({ others, targets: bundles.map((b) => ({ cfg: b.cfg, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
       ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access,
         settings: { dir, file: b.settings.file, layers: b.settings.layers, others: bundles.filter((o) => o !== b).map((o) => o.settings) } }) })) });
     const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
@@ -240,7 +255,7 @@ try { for (const b of bundles) checkLock(b.lock); } catch (e) { console.error(e.
 
 try {
   for (const w of read.factoryWarnings) log(warning(w));
-  for (const b of bundles) for (const w of b.settings.warnings) b.log(warning(w));
+  for (const b of bundles) for (const w of b.settings.warnings) b.warn(w);
   await preflight({ run, gh: botGh, ownerGh: gh, cfg });
   if (cfg.webPort !== null) await startCockpit();
   const served = (await startTargets()).map(({ cfg: c }) => `${c.repo} (${c.target}${args.local ? `, local: ${c.model}` : ''})`);

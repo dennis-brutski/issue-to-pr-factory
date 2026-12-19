@@ -103,10 +103,11 @@ export function call<K extends keyof CockpitApi>(
  * The Stats page's numbers over the last `days` days, today included. Never throws.
  * @param days the period
  * @param fresh whether the server reads gh again instead of using what it kept (`?fresh=1`)
+ * @param target the one target to count; left out, all of them
  * @returns the stats, or the status and the server's error (status 0 when the factory could not be reached)
  */
-export function stats(days: 7 | 30 | 90, fresh = false): Promise<Answer<'GET /api/stats'>> {
-  return call('GET /api/stats', { days, fresh: fresh ? 1 : undefined });
+export function stats(days: 7 | 30 | 90, fresh = false, target?: string): Promise<Answer<'GET /api/stats'>> {
+  return call('GET /api/stats', { days, fresh: fresh ? 1 : undefined, target });
 }
 
 async function send<K extends keyof CockpitApi>(path: string, init: RequestInit): Promise<Answer<K>> {

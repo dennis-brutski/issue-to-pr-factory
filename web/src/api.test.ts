@@ -273,6 +273,12 @@ test('stats(7) reads the last 7 days', async () => {
   expect(sent).toEqual([{ url: '/api/stats?days=7', method: 'GET' }]);
 });
 
+test('stats of one target asks for that target', async () => {
+  answers(200, '{"days":7}');
+  await stats(7, false, 'web');
+  expect(sent.map((s) => s.url)).toEqual(['/api/stats?days=7&target=web']);
+});
+
 test('stats answers the server\'s error', async () => {
   answers(502, '{"error":"gh failed"}');
   expect(await stats(90)).toEqual({ ok: false, status: 502, error: 'gh failed' });

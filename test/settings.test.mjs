@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../config.mjs';
-import { loadSettings, readSettings, checkSettings, sourcesOf, EDITABLE, DEFAULTS, cloneUrl, parseFactoryArgs, readTargets, targetNames, repoOfRemote, forEachTarget } from '../lib/settings.mjs';
+import { loadSettings, readSettings, checkSettings, sourcesOf, EDITABLE, DEFAULTS, cloneUrl, parseFactoryArgs, readTargets, readOthers, targetNames, repoOfRemote, forEachTarget } from '../lib/settings.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
 const tmp = () => tempDir('factory-settings-');
@@ -659,5 +659,19 @@ describe('readTargets: the targets one factory serves', () => {
     const r = root({ one: target() }), factory = tmp();
     const { targets: [one] } = await readTargets([], { factoryRoot: factory, settingsDir: r });
     assert.deepEqual([one.cfg.owner, one.cfg.runDir], ['alex', join(factory, 'runs', 'one')]);
+  });
+});
+
+describe('readOthers: the targets in targets/ the factory does not serve', () => {
+  test('gives each its settings, whether it is paused, and the error of one that cannot be read', async () => {
+    const local = "export default { owner: 'alex', targets: { three: { paused: true, autoMerge: true } } };\n";
+    const r = root({ one: target(), two: target({ repo: 'me/two' }), three: target({ repo: 'me/three' }), broken: 'export default {\n' }, local);
+    const others = await readOthers(['one'], { factoryRoot: r });
+    assert.deepEqual(others.map((o) => [o.target, o.paused, o.settings?.cfg.repo ?? null]), [['broken', false, null], ['three', true, 'me/three'], ['two', false, 'me/two']]);
+    assert.match(others[0].error ?? '', /cannot load settings .*broken\.mjs/);
+    assert.deepEqual([others[1].error, others[1].settings?.cfg.autoMerge], [null, true]);
+  });
+  test('gives none when every target is served', async () => {
+    assert.deepEqual(await readOthers(['one'], { factoryRoot: root({ one: target() }) }), []);
   });
 });

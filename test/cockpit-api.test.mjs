@@ -7,7 +7,7 @@ import { verifyBranch } from '../lib/verify.mjs';
 import { BUILT_IN_FILES, BUILT_IN_DIRS } from '../lib/brakes.mjs';
 import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { readSettings } from '../lib/settings.mjs';
+import { readSettings, readOthers } from '../lib/settings.mjs';
 import { dirname, join } from 'node:path';
 import { logPath, readLog } from '../lib/sessions.mjs';
 import { pullRequest, rework, mergedByAutoMerge } from '../lib/comments.mjs';
@@ -875,7 +875,7 @@ test('the settings route lists every setting with its value, source, whether the
   assert.deepEqual(entry(r, 'model').applies, 'next session');
   assert.deepEqual(entry(r, 'maxBudgetUsd').applies, 'next session');
   assert.deepEqual(entry(r, 'owner'), { key: 'owner', value: 'alex', source: 'local', editable: false, applies: 'restart' });
-  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart' });
+  assert.deepEqual(entry(r, 'setup'), { key: 'setup', value: [], source: 'config', editable: false, applies: 'restart', perTarget: true });
   assert.deepEqual(r.body.restartNeeded, []);
 });
 
@@ -891,6 +891,22 @@ test("a key set in the target's part of local.mjs shows local.mjs as its source,
   assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'sonnet', source: 'local', editable: true, applies: 'next session', fileValue: 'sonnet' });
   assert.deepEqual(entry(r, 'confidenceThreshold'), { key: 'confidenceThreshold', value: 90, source: 'page', editable: true, applies: 'next session', fileValue: 80 });
   assert.equal(entry(r, 'targets'), undefined);
+});
+
+test("the settings route marks a target's own settings the page only shows, and no factory-wide or changeable one", async () => {
+  const { get } = await settingsSetup();
+  const r = await get();
+  const perTarget = r.body.settings.filter((s) => s.perTarget).map((s) => s.key);
+  for (const key of ['setup', 'env', 'target', 'repo', 'baseBranch']) assert.ok(perTarget.includes(key), key);
+  for (const key of ['owner', 'bot', 'webPort', 'webHost', 'pollSec', 'model']) assert.equal(entry(r, key).perTarget, undefined, key);
+  assert.deepEqual(r.body.settings.filter((s) => s.perTarget && s.editable), []);
+});
+
+test('with --local the models the local block sets are factory-wide, not a target\'s', async () => {
+  const { get } = await settingsSetup({ local: true });
+  const r = await get();
+  assert.equal(entry(r, 'model').editable, false);
+  assert.equal(entry(r, 'model').perTarget, undefined);
 });
 
 test('the settings route hides the values of env and leaves out the local block', async () => {
@@ -1352,4 +1368,52 @@ test('with several targets, a change one of them cannot take is refused for all,
   assert.match(r.body.error, /^api: sessionIdleMin \(30\) must be above commandMaxMin \(40\)/);
   assert.deepEqual([web.sessionIdleMin, api.sessionIdleMin], [25, 50]);
   assert.equal(existsSync(join(dir, 'local.web.json')), false);
+});
+
+/**
+ * The routes of a factory that serves web, with the other targets of its folder: paused, broken (its settings are wrong)
+ * and idle (not named at the start). `state` is what the factory says of web.
+ */
+async function targetsRoute(state = undefined) {
+  const dir = tempDir('cockpit-targets-');
+  mkdirSync(join(dir, 'targets'));
+  writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', targets: { web: { autoMerge: true }, paused: { paused: true } } };\n");
+  const files = { web: { repo: 'me/web', baseBranch: 'main', setup: [['npm', ['ci']]], env: { TOKEN: 'secret-1' } }, paused: { repo: 'me/paused', baseBranch: 'dev', pollSec: 9 },
+    broken: { repo: 'me/broken' }, idle: { repo: 'me/idle', baseBranch: 'main' } };
+  for (const [name, fields] of Object.entries(files)) writeFileSync(join(dir, 'targets', `${name}.mjs`), `export default ${JSON.stringify(fields)};\n`);
+  const { cfg, layers } = await readSettings('web', { factoryRoot: dir });
+  const deps = /** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} });
+  const routes = cockpitTargets({ targets: [{ cfg, layers, state, warnings: () => ['setup runs with the full network'], ...targetCockpit(deps) }],
+    others: await readOthers(['web'], { factoryRoot: dir }) });
+  const { status, body } = /** @type {any} */ (await routes['GET /api/targets']({ params: {}, body: {}, query: new URLSearchParams() }));
+  assert.equal(status, 200);
+  return Object.fromEntries(body.targets.map((t) => [t.target, t]));
+}
+
+test('the targets route lists a served, a paused and a left-out target with their states and warnings', async () => {
+  const t = await targetsRoute();
+  const shown = ({ repo, baseBranch, state, error, warnings }) => ({ repo, baseBranch, state, error, warnings });
+  assert.deepEqual(Object.keys(t), ['web', 'broken', 'idle', 'paused']);
+  assert.deepEqual(shown(t.web), { repo: 'me/web', baseBranch: 'main', state: 'running', error: null, warnings: ['setup runs with the full network'] });
+  assert.deepEqual(shown(t.paused), { repo: 'me/paused', baseBranch: 'dev', state: 'paused', error: null,
+    warnings: ["targets/paused.mjs sets pollSec, which is the factory's for every target: set it in local.mjs"] });
+  assert.deepEqual(shown(t.broken), { repo: null, baseBranch: null, state: 'left out', error: 'target broken: repo and baseBranch are required', warnings: [] });
+  assert.deepEqual(shown(t.idle), { repo: 'me/idle', baseBranch: 'main', state: 'left out', error: null, warnings: [] });
+});
+
+test('the targets route gives a halted target and one left out at startup with their error', async () => {
+  for (const state of /** @type {const} */ (['halted', 'left out'])) {
+    const { web } = await targetsRoute(() => ({ state, error: 'git fetch failed' }));
+    assert.deepEqual([web.state, web.error], [state, 'git fetch failed']);
+  }
+});
+
+test("the targets route gives each target's shown-only settings with their source, without secrets, page settings or factory-wide ones", async () => {
+  const { web, broken } = await targetsRoute();
+  const of = (key) => web.settings.find((s) => s.key === key);
+  assert.deepEqual(of('setup'), { key: 'setup', value: [['npm', ['ci']]], source: 'target' });
+  assert.deepEqual(of('autoMerge'), { key: 'autoMerge', value: true, source: 'local' });
+  assert.deepEqual(of('env').value, { TOKEN: '…' });
+  for (const key of ['model', 'pollSec', 'owner', 'bot', 'webPort', 'webHost', 'local', 'target', 'repo', 'baseBranch']) assert.equal(of(key), undefined, key);
+  assert.deepEqual(broken.settings, []);
 });
