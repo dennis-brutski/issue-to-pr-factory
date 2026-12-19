@@ -8,6 +8,7 @@ import BasePill from './components/base/BasePill.vue';
 import AppBanner from './components/shell/AppBanner.vue';
 import AppToasts from './components/shell/AppToasts.vue';
 import PhoneTabs from './components/shell/PhoneTabs.vue';
+import RepoPicker from './components/shell/RepoPicker.vue';
 import RunRail from './components/shell/RunRail.vue';
 import StatusBar from './components/shell/StatusBar.vue';
 import { useAccess } from './composables/useAccess';
@@ -16,6 +17,7 @@ import { useTheme } from './composables/useTheme';
 import { hasSettings } from './router';
 import { useCockpitStore } from './stores/cockpit';
 import { useInboxStore } from './stores/inbox';
+import { useReposStore } from './stores/repos';
 import FactoryEnded from './views/FactoryEnded.vue';
 import LoggedOut from './views/LoggedOut.vue';
 
@@ -24,8 +26,13 @@ const layout = useLayout();
 const router = useRouter();
 useTheme();
 const inbox = useInboxStore();
+const repos = useReposStore();
 // A run that stops or ends may change what waits for the owner: the store reads the inbox at most every 10 s.
-watch(() => store.state, () => inbox.refresh());
+// A new warning may say a target halted: the targets are read again at most every 2 s.
+watch(() => store.state, () => {
+  inbox.refresh();
+  repos.refresh();
+});
 // The tab names the target and how many wait, so another tab can tell.
 watchEffect(() => {
   const repo = store.state?.repo;
@@ -53,6 +60,7 @@ const stopFocus = router.afterEach((to, from, failure) => {
 
 let close: (() => void) | undefined;
 onMounted(() => {
+  void repos.load();
   close = connect({ state: (s) => store.receive(s), lost: () => store.lost(), loggedOut: () => store.loggedOut() });
 });
 // A stopped factory does not come back: the page stops retrying.
@@ -82,11 +90,14 @@ onUnmounted(() => {
       @click.prevent="focusMain"
     >Skip to content</a>
     <div class="top">
-      <AppIcon
-        name="factory"
-        class="fac"
-      />
-      <span class="mono repo">{{ store.state?.repo }}</span>
+      <RepoPicker v-if="repos.several" />
+      <template v-else>
+        <AppIcon
+          name="factory"
+          class="fac"
+        />
+        <span class="mono repo">{{ store.state?.repo }}</span>
+      </template>
       <span class="grow" />
       <BasePill
         v-if="store.halted"
