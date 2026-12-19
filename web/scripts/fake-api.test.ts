@@ -181,3 +181,57 @@ test("the live state's runs are score-pad's", async () => {
   const state = JSON.parse(text.split('data: ')[1]);
   expect(state.runs.map((r: { target: string }) => r.target)).toEqual(['score-pad', 'score-pad', 'score-pad']);
 });
+
+test('with repos the fake serves three targets, one of them halted, and knows a paused one', async () => {
+  const several = await startFakeApi({ dist, repos: true });
+  try {
+    const get = async (path: string) => (await fetch(several.base + path)).json();
+    const { targets } = await get('/api/targets');
+    expect(targets.map((t: { target: string; state: string }) => [t.target, t.state])).toEqual([
+      ['score-pad', 'running'], ['job-search', 'running'], ['issue-to-pr-factory', 'halted'], ['gin-rummy-vs-llm', 'paused'],
+    ]);
+    expect(targets[2].error).toBeTruthy();
+    expect(targets[0].warnings.length).toBeGreaterThan(0);
+    const inbox = await get('/api/inbox');
+    expect(new Set(inbox.stopped.map((s: { target: string }) => s.target))).toEqual(new Set(['score-pad', 'job-search']));
+    expect(new Set(inbox.queued.map((s: { target: string }) => s.target))).toEqual(new Set(['score-pad', 'job-search']));
+    const history = await get('/api/history');
+    expect(new Set(history.runs.map((r: { target: string }) => r.target))).toEqual(new Set(['score-pad', 'job-search']));
+    expect((await fetch(`${several.base}/api/stats?target=job-search`)).status).toBe(200);
+  } finally {
+    await several.close();
+  }
+});
+
+test('with repos the live state names the served targets, its runs and its warnings carry their target', async () => {
+  const several = await startFakeApi({ dist, repos: true });
+  const ac = new AbortController();
+  try {
+    const res = await fetch(`${several.base}/api/events`, { signal: ac.signal });
+    const reader = res.body!.getReader();
+    let text = '';
+    while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+    const state = JSON.parse(/data: (.*)/.exec(text)![1]);
+    expect(state.targets.map((t: { target: string }) => t.target)).toEqual(['score-pad', 'job-search', 'issue-to-pr-factory']);
+    expect(state.warningTargets).toHaveLength(state.warnings.length);
+    expect(state.warningTargets).toContain('score-pad');
+    expect(new Set(state.runs.filter((r: { status: string }) => r.status === 'running').map((r: { target: string }) => r.target)))
+      .toEqual(new Set(['score-pad', 'job-search']));
+    expect((await fetch(`${several.base}/api/runs/job-search/219/stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(200);
+  } finally {
+    ac.abort();
+    await several.close();
+  }
+});
+
+test('without repos the state names no targets', async () => {
+  const ac = new AbortController();
+  const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+  const reader = res.body!.getReader();
+  let text = '';
+  while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+  ac.abort();
+  const state = JSON.parse(/data: (.*)/.exec(text)![1]);
+  expect(state.targets).toBeUndefined();
+  expect((await call('GET', '/api/targets')).body.targets.map((t: { target: string }) => t.target)).toEqual(['score-pad']);
+});
