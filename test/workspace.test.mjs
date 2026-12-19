@@ -6,6 +6,7 @@ import { run } from '../lib/exec.mjs';
 import { workspace } from '../lib/workspace.mjs';
 import * as ws from '../lib/workspace.mjs';
 import { fakeWorkspace } from './fakes/workspace.mjs';
+import { fakeView } from './fakes/workspace.mjs';
 import { FAKE_BWRAP_BIN } from './behavior/world.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
@@ -689,6 +690,24 @@ describe('handle guard', () => {
     const reads = [['changes', () => view.changes()], ['diff', () => view.diff('a.txt')], ['messages', () => view.messages()]];
     for (const [name, call] of reads)
       await assert.rejects(call, /credential\.helper/, name);
+  });
+
+  test('the view gives the bytes of a content id as they are, and null for one it cannot read', async () => {
+    const h = handle();
+    const { dir } = await h.ensureWorktree(7);
+    const bytes = Buffer.from([0x89, 0x50, 0, 0xff, 0x0a]);
+    writeFileSync(join(dir, 'x.bin'), bytes);
+    await git(dir, 'add', '-A'); await git(dir, 'commit', '-q', '-m', 'add x.bin');
+    const view = await h.againstBase(dir);
+    const id = await git(dir, 'rev-parse', 'HEAD:x.bin');
+    assert.ok((await view.binaryPatches()).includes(`..${id}`));
+    assert.deepEqual(await view.blob(id), bytes);
+    assert.equal(await view.blob('1'.repeat(40)), null);
+    assert.equal(await view.blob('HEAD:x.bin'), null, 'only a content id');
+    assert.deepEqual(Object.keys(fakeView()).sort(), Object.keys(view).sort());
+    await plant();
+    await assert.rejects(() => view.blob(id), /credential\.helper/);
+    await assert.rejects(() => view.binaryPatches(), /credential\.helper/);
   });
 
   test('a changed .git link stops git in that worktree', async () => {
