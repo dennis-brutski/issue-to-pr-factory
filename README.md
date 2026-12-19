@@ -1,7 +1,7 @@
 # issue-to-pr-factory
 [![CI](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain) [![Branch coverage](https://raw.githubusercontent.com/dennis-brutski/issue-to-pr-factory/badges/coverage.svg)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain)
 
-A software factory for a single maintainer (for now). It turns labelled GitHub issues into checked pull requests, with Claude Code agents confined in a sandbox.
+A software factory for maintainers: each person runs their own factory, with their own bot and Claude plan, on one repo or many. It turns labelled GitHub issues into checked pull requests, with Claude Code agents confined in a sandbox.
 
 You write issues, label them, start the factory and do something else. The factory runs the agents. You come back and review and merge pull requests and answer comments in one batch.
 
@@ -42,7 +42,7 @@ This is what a run looks like in the terminal. The log scrolls; under it, the **
 - **Trusted:** the base commit GitHub reports, your review, and the confinement.
 - **Assumed hostile:** issue text, agent output, and branch code until the checks pass.
 - Treat issue text as untrusted input: it goes into every prompt.
-- Only labels and comments by you count (and by the `approvers` you list, and the factory's own bot); anyone else's are ignored.
+- Only labels and comments by you or your `approvers` count (and the factory's own bot's); anyone else's are ignored.
 
 ## ⚠ Risks you accept
 - ⚠ Agents run Claude Code with your login (`~/.claude`) and spend your Claude plan.
@@ -72,7 +72,7 @@ Then:
 
    Without more, the factory posts and pushes as you. To give it a GitHub account of its own (a **bot**), so its comments, labels, pull requests and pushes show under that account:
    1. Sign up the bot's account on GitHub by hand, for example `alex-factory`, and turn on two-factor authentication for it. GitHub allows one machine account per person, besides your own.
-   2. Invite it as a collaborator on the target repo, then accept the invitation while signed in as the bot.
+   2. Invite it as a collaborator on each target repo, then accept the invitation while signed in as the bot.
    3. Log `gh` in as the bot in its own folder, so your own `gh` login stays as it is: `GH_CONFIG_DIR=~/.config/gh/factory gh auth login`. Use the browser flow, or a classic token with the `repo` scope (fine-grained tokens do not reach another person's repo).
    4. Set `bot: 'alex-factory'` in `local.mjs`.
    5. Say in the bot's GitHub profile who owns it, for example "Machine account, owned by alex".
@@ -95,7 +95,7 @@ Then:
    Setup has network, checks have none, and `--ignore-scripts` stops install scripts from running unread code with network; add `setupHosts` to limit setup to the hosts it names.
 3. Give your repo an `AGENTS.md`: how to run its tests, where things go, its rules. Copy [`.github/ISSUE_TEMPLATE/agent-task.md`](.github/ISSUE_TEMPLATE/agent-task.md) into the target repo at the same path, so issues come with acceptance criteria.
 4. Run `npm run smoke` once, and `npm run smoke:checks -- <name>` for each target. Each runs one real agent session (uses your Claude plan).
-5. `npm start`. It serves every target in `targets/`.
+5. `npm start`. It serves every target in `targets/` that is not paused.
 6. Day to day: write an issue as clearly as for a colleague, assign it to the factory's bot (to you, without a bot), add `agent:implement` (or `agent:explore` when unsure), and do something else. It ends in a pull request (`agent:done`) or a stop (`agent:needs-human`, with a comment saying why). Once the pull request is open, `agent:implement` comes off the issue, so only the status stays; a stop without a pull request keeps it.
 
 ## Use
@@ -144,7 +144,7 @@ A web page to watch runs live and see what is queued, act on what waits in the i
    ```js
    export default { owner: 'your-github-login', ownerName: 'Alex', webPort: 7777 };
    ```
-   When something else has the port, such as a second factory that serves other targets, the factory warns and takes a free port instead.
+   When something else has the port, such as another person's factory on this machine, the factory warns and takes a free port instead.
 3. Start the factory. Before it starts the targets it prints `cockpit: http://127.0.0.1:<port>/?t=<token>`. Open that link. The token is new at every start, so open the new link after a restart.
 
 **On a phone:** set `webHost` to `'lan'` or to a private IPv4 address of this machine. The page then also goes over HTTPS in your home network. The terminal prints that link, the certificate's fingerprint and the firewall rule it needs. The certificate is self-signed, so the browser warns once: compare the fingerprint then. The browser on this computer warns about the certificate on the home link too; there, use the "this computer" link. Set `webPort` and `webHost` in `local.mjs`. If the port is taken, the factory uses a free one, and the home link changes on every start. Let the port in through the firewall, from the home network only, for example `sudo ufw allow from 192.168.178.0/24 to any port 4711 proto tcp`. Without that rule the phone only times out. For the firewall and the router, see `webHost` in [Settings you change](docs/settings.md). Why it works this way: [ADR 0011](docs/adr/0011-a-local-page-shows-and-steers-the-factory.md).
@@ -152,7 +152,7 @@ A web page to watch runs live and see what is queued, act on what waits in the i
 Only some settings can be changed on the page. For where they are saved, see step 1 of [Getting started](#getting-started).
 
 ## Labels
-You set one of these. Only labels **you** applied count.
+You set one of these. Only labels **you** or your `approvers` applied count.
 
 | Label | On | What happens |
 |---|---|---|
