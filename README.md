@@ -42,7 +42,7 @@ This is what a run looks like in the terminal. The log scrolls; under it, the **
 - **Trusted:** the base commit GitHub reports, your review, and the confinement.
 - **Assumed hostile:** issue text, agent output, and branch code until the checks pass.
 - Treat issue text as untrusted input: it goes into every prompt.
-- Only labels and comments by you or your `approvers` count (and the factory's own bot's); anyone else's are ignored.
+- Only labels and comments by your `approvers` count, plus the factory's own bot's; anyone else's are ignored. By default `approvers` is just you; once you set it, put your own login on it.
 
 ## ⚠ Risks you accept
 - ⚠ Agents run Claude Code with your login (`~/.claude`) and spend your Claude plan.
@@ -68,7 +68,7 @@ Then:
    ```js
    export default { owner: 'your-github-login', ownerName: 'Alex' };
    ```
-   `owner` is your GitHub login: only labels and comments by that account count, and `gh` must be logged in as it. The factory does not start without it. In the rest of this README, "you" means the owner. `ownerName` is what the agents call you.
+   `owner` is your GitHub login, the one `gh` must be logged in as; whose labels and comments count is set by `approvers` (below). The factory does not start without it. In the rest of this README, "you" means the owner. `ownerName` is what the agents call you.
 
    Without more, the factory posts and pushes as you. To give it a GitHub account of its own (a **bot**), so its comments, labels, pull requests and pushes show under that account:
    1. Sign up the bot's account on GitHub by hand, for example `alex-factory`, and turn on two-factor authentication for it. GitHub allows one machine account per person, besides your own.
@@ -77,9 +77,9 @@ Then:
    4. Set `bot: 'alex-factory'` in `local.mjs`.
    5. Say in the bot's GitHub profile who owns it, for example "Machine account, owned by alex".
 
-   At start the factory checks both logins: your `gh` must be the owner, the bot folder's `gh` the bot. The cockpit's buttons still act as you. `approvers` lists the logins whose labels, issue edits and comments count (default: just you); the bot's own labels always count for its own factory.
+   At start the factory checks both logins: your `gh` must be the owner, the bot folder's `gh` the bot. The cockpit's buttons still act as you. `approvers` lists the logins whose labels, issue edits and comments count (default: just you; once you set it, put your own login on it, or yours stop counting); the bot's own labels always count for its own factory.
 
-   **Issues go to a factory by assigning them to its bot**, also when only one factory runs: the factory takes only the issues assigned to its bot (to you, without a bot) and logs "not assigned to …" for the others. So several people can each run a factory on the same repo, each with their own bot and Claude plan: each works, recovers after a restart, and shows in its inbox, counts and stats only its own issues and the pull requests its bot opened. Who assigned an issue does not matter: nothing runs without a label from you or your `approvers`. An issue assigned to two bots goes to the first factory that marks it `agent:in-progress`.
+   **Issues go to a factory by assigning them to its bot**, also when only one factory runs: the factory takes only the issues assigned to its bot (to you, without a bot) and logs "not assigned to …" for the others. So several people can each run a factory on the same repo, each with their own bot and Claude plan: each works, recovers after a restart, and shows in its inbox, counts and stats only its own issues and the pull requests its bot opened. Who assigned an issue does not matter: nothing runs without a label from your `approvers` (by default just you) or the factory's own bot. An issue assigned to two bots goes to the first factory that marks it `agent:in-progress`.
 2. Write `targets/<name>.mjs` for your repository, a **target** (fields in [Targets](docs/targets.md)). Targets are git-ignored, like `local.mjs`. A minimal one:
    ```js
    export default {
@@ -152,7 +152,7 @@ A web page to watch runs live and see what is queued, act on what waits in the i
 Only some settings can be changed on the page. For where they are saved, see step 1 of [Getting started](#getting-started).
 
 ## Labels
-You set one of these. Only labels **you** or your `approvers` applied count.
+You set one of these. Only labels your `approvers` applied count (by default just you; once you set `approvers`, put your own login on it), plus the factory's own bot's.
 
 | Label | On | What happens |
 |---|---|---|
