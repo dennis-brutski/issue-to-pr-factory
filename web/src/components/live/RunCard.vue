@@ -109,7 +109,7 @@ const cached = computed(() => cachedPercent(props.run));
       </div>
     </div>
     <div class="uline">
-      <span title="What the run has cost so far, estimated">cost<b>{{ money(run.costUsd) }}</b></span>
+      <span title="What the run has cost so far: an estimate at API list price, not your bill">cost<b>{{ money(run.costUsd) }}</b></span>
       <span title="Input tokens">in<b>{{ tokens(run.tokensIn) }}</b></span>
       <span title="Share of input tokens read from the cache">cached<b>{{ cached }}%</b></span>
       <span title="Output tokens">out<b>{{ tokens(run.tokensOut) }}</b></span>

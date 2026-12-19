@@ -125,7 +125,7 @@ const link = (r: HistoryItem) => ({ path: `/history/${r.issue}`, query: { run: S
           <th
             scope="col"
             class="r"
-            title="What the run cost, estimated"
+            title="What the run cost: an estimate at API list price, not your bill"
           >
             Cost
           </th>

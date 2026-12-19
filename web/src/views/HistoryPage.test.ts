@@ -215,7 +215,7 @@ test('the filters, the stage chip and the column heads explain themselves on hov
   expect(page.find('tbody tr .chip').attributes('title')).toBe('The stage this run did');
   expect(page.find('[data-totals]').attributes('title')).toBe('What the runs shown cost, and how long they ran');
   expect(page.findAll('thead th').map((th) => th.attributes('title'))).toEqual([
-    undefined, undefined, undefined, 'Agent sessions the run started', 'How long the run took', 'What the run cost, estimated',
+    undefined, undefined, undefined, 'Agent sessions the run started', 'How long the run took', 'What the run cost: an estimate at API list price, not your bill',
     'Tool calls the agent was denied', undefined,
   ]);
 });

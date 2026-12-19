@@ -169,7 +169,7 @@ const FITS = 12;
       </BaseCard>
       <BaseCard
         as="div"
-        title="What the run cost, estimated"
+        title="What the run cost: an estimate at API list price, not your bill"
       >
         <div class="lbl">
           cost
