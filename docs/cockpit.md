@@ -60,6 +60,6 @@ One row per target in `targets/`: its state (running, paused, left out or halted
 
 ## Settings
 
-**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. For the home network, give each target its own `webPort` and let it in through the firewall: see `webHost` in [Settings you change](settings.md). **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are the factory-wide ones the page only shows (`owner`, `bot`, `webPort`, `webHost`): they change only in `local.mjs`. A target's own read-only settings are on Repos. For every setting, see [Settings you change](settings.md).
+**Access** shows the links that open the page on this computer and, with `webHost`, in your home network, with a QR code for the phone. For the home network, let the factory's `webPort` in through the firewall: see `webHost` in [Settings you change](settings.md). **Operating settings** can be changed here; each shows where its value comes from. **Trust settings** are the factory-wide ones the page only shows (`owner`, `bot`, `webPort`, `webHost`): they change only in `local.mjs`. A target's own read-only settings are on Repos. For every setting, see [Settings you change](settings.md).
 
 ![Settings: the page's address, an operating setting with its source, and the read-only trust settings](img/cockpit-settings.png)
