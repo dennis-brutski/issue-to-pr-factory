@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 
 // Node runs this file as it is, and tsc refuses a '.ts' import path here: the module is loaded by its URL, typed by name.
 const { startFakeApi } = (await import(new URL('./fake-api.ts', import.meta.url).href)) as typeof import('./fake-api');
+const { liveReady, openReady } = (await import(new URL('./ready.ts', import.meta.url).href)) as typeof import('./ready');
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -22,11 +23,8 @@ const SIZES = [[390, 844], [1440, 900], [2560, 1440], [3840, 2160]] as const;
 const THEMES = ['light', 'dark'] as const;
 // Each screen shot of the page and of the prototype, and what shows once the page has its data. Live keeps its old
 // file names and waits for the inbox's cards (on a desk, where Live has no inbox, for the nav's badge); at 3200 px and
-// up it waits for the last 30 days too, so the look check can compare them. The inbox waits for its setup diff.
-const liveReady = (width: number) => [
-  width < 640 || width >= 2000 ? '[aria-label="Waits for you"] .ic' : '.badge',
-  ...(width >= 3200 ? ['[aria-label="Last 30 days"] .tile'] : []),
-];
+// up it waits for the last 30 days too, so the look check can compare them (liveReady, scripts/ready.ts). The inbox
+// waits for its setup diff.
 // A screen whose prototype needs a demo control clicked first names it in `click`: the prototype opens on Settings,
 // where the controls are, clicks it, then goes to the screen.
 // A screen shot while /api/history never answers says `hang`; one shot against the fake that serves several targets says
@@ -80,10 +78,7 @@ try {
       const page = await context.newPage();
       for (const screen of SCREENS) {
         const fake = screen.hang ? hanging : screen.repos ? several : answering;
-        await page.goto(fake.base + screen.path, { waitUntil: 'load' }); // never 'networkidle': the live stream stays open
-        // A build or connect error leaves #app empty: stop instead of saving a blank page.
-        await page.waitForFunction(() => (document.querySelector('#app')?.children.length ?? 0) > 0, null, { timeout: 10_000 });
-        for (const ready of screen.ready(width)) await page.waitForSelector(ready, { timeout: 10_000 });
+        await openReady(page, fake.base + screen.path, screen.ready(width));
         if (screen.open) await page.locator(screen.open).click();
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: join(OUT, `page${screen.suffix}-${width}-${theme}.png`) });
