@@ -33,12 +33,15 @@ const dash = (n: number | null) => (n === null ? '—' : String(n));
 // Ends a sentence that the factory's error leaves open.
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-/** Why a target does not run, or null for one that runs. */
-function noteOf(t: TargetInfo): string | null {
-  if (t.state === 'halted') return `${sentence(t.error ?? 'It halted')} Its running issues were parked; the other repos go on. It starts again with the factory.`;
-  if (t.state === 'paused') return `Paused in local.mjs. npm start -- ${t.target} serves it anyway.`;
+type Part = { text: string; mono?: true };
+/** Why a target does not run, in parts whose file names and commands are set in monospace; null for one that runs. */
+function noteOf(t: TargetInfo): Part[] | null {
+  const run: Part = { text: `npm start -- ${t.target}`, mono: true };
+  if (t.state === 'halted') return [{ text: `${sentence(t.error ?? 'It halted')} Its running issues were parked; the other repos go on. It starts again with the factory.` }];
+  if (t.state === 'paused') return [{ text: 'Paused in ' }, { text: 'local.mjs', mono: true }, { text: '. ' }, run, { text: ' serves it anyway.' }];
   if (t.state === 'left out') {
-    return t.error ? `${sentence(t.error)} The other repos go on; it starts again with the factory.` : `Not named when the factory started. npm start -- ${t.target} serves it.`;
+    return t.error ? [{ text: `${sentence(t.error)} The other repos go on; it starts again with the factory.` }]
+      : [{ text: 'Not named when the factory started. ' }, run, { text: ' serves it.' }];
   }
   return null;
 }
@@ -129,7 +132,11 @@ const whereOf = (t: TargetInfo) => `targets/${t.target}.mjs${t.settings.some((s)
         :class="['note', t.state === 'halted' ? 'fail' : 'faint']"
         data-note
       >
-        {{ noteOf(t) }}
+        <span
+          v-for="(p, i) in noteOf(t)"
+          :key="i"
+          :class="{ mono: p.mono }"
+        >{{ p.text }}</span>
       </div>
       <div
         v-if="open.has(t.target)"

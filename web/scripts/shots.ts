@@ -39,6 +39,8 @@ const SCREENS: Screen[] = [
   },
   // One run's page, with its outcome card's auto-merge line, beside the prototype's run of #409 that auto-merged.
   { path: '/#/history/198', hash: '#/history/409', suffix: '-history-run', ready: () => ['[data-auto-merge]'] },
+  // The Repos page: the fake factory serves one target, the prototype four.
+  { path: '/#/repos', hash: '#/repos', suffix: '-repos', ready: () => ['[data-target]'] },
 ];
 const hanging = await startFakeApi({ dist: DIST, history: 'hang' });
 const answering = await startFakeApi({ dist: DIST });
