@@ -1,35 +1,32 @@
 <!-- prototype: runCardH -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import IssueTag from '../base/IssueTag.vue';
 import RepoTag from '../base/RepoTag.vue';
-import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
-import { useCockpitStore } from '../../stores/cockpit';
-import { clock, kindTitle } from '../../model/format';
+import { clock } from '../../model/format';
 import { usageOf } from '../../model/usage';
-import type { Run } from '../../types';
+import type { Activity, Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import IdleReadout from './IdleReadout.vue';
 import LiveRefusals from './LiveRefusals.vue';
 import RunPipeline from './RunPipeline.vue';
-import StepCommand from './StepCommand.vue';
+import StepArea from './StepArea.vue';
+import StepNow from './StepNow.vue';
 import StopButton from './StopButton.vue';
 
 const props = defineProps<{ run: Run }>();
 const now = useNow();
-const store = useCockpitStore();
-// A halted factory parks its runs: the running step waits.
-const parked = computed(() => store.halted);
 const since = (ms: number) => clock((now.value - ms) / 1000);
 
 /** The step that runs now: the run's last one, while it runs. */
 const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
 const used = computed(() => usageOf(props.run));
 const listed = ref(false);
+/** The step the reader chose in the step area, null while it follows the running step. */
+const picked = ref<Activity | null>(null);
 </script>
 
 <template>
@@ -82,33 +79,12 @@ const listed = ref(false);
     />
     <div
       v-if="step"
-      :class="['now', parked && 'parked']"
+      class="steps"
     >
-      <div class="now-h">
-        <AppIcon
-          v-if="parked"
-          name="pause"
-          class="pause"
-        />
-        <StatusDot
-          v-else
-          live
-        /><b>{{ step.name }}</b>
-        <BaseChip
-          :kind="step.kind === 'factory' ? 'factory' : 'default'"
-          :title="kindTitle(step.kind)"
-        >
-          {{ step.kind }}
-        </BaseChip>
-        <span class="grow" />
-        <span
-          :class="['mono', 'now-t', parked && 'parked']"
-          data-step-time
-        >{{ since(run.lastStepAt ?? step.at) }}</span>
-      </div>
-      <StepCommand
-        v-if="run.step"
-        :text="run.step"
+      <StepNow :run="run" />
+      <StepArea
+        v-model:picked="picked"
+        :run="run"
       />
     </div>
     <div class="uline">
@@ -142,6 +118,8 @@ const listed = ref(false);
       :limit="5"
       :chips="false"
       :running="run.status === 'running'"
+      :picked="picked"
+      @pick="picked = $event"
     />
   </BaseCard>
 </template>
@@ -154,16 +132,12 @@ const listed = ref(false);
 .rc-times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.25rem;align-items:end;padding:.8rem 1.1rem;border-bottom:1px solid var(--line)}
 .grow{flex:1}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em;margin-top:.3rem}
-.now{margin:0 1.1rem 1rem;padding:.7rem .85rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:flex;flex-direction:column;gap:.45rem}
-.now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
-.pause{color:var(--wait)}
-.now-h{display:flex;align-items:center;gap:.5rem;min-width:0}
-.now-t{font-size:var(--t-xl);font-weight:500;color:var(--run);line-height:1}.now-t.parked{color:var(--wait)}
+.steps{margin:0 1.1rem 1rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
 .uline{display:flex;gap:.3rem 1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
 .uline b{font-family:var(--f-mono);font-weight:500;color:var(--text);font-size:var(--t-sm);margin-left:.25rem}
 .uline .denied{color:var(--wait);font-weight:600}.uline .denied b{color:inherit}
 .uline button{padding:0;border:0;background:none;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:.2em}
 .listed{padding:0 1.1rem .8rem}
-.rc .feed{border-top:1px solid var(--line);max-height:10rem;flex:none}
-.rc :deep(.fr){padding:.3rem 1.1rem}
+.rc .feed{border-top:1px solid var(--line);height:calc(5 * 2rem + .6rem);flex:none}
+.rc :deep(.fr){padding:0 1.1rem;height:2rem;align-items:center}
 </style>

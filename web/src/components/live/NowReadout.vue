@@ -1,20 +1,18 @@
 <!-- prototype: readoutH -->
 <script setup lang="ts">
 import { computed } from 'vue';
-import BaseChip from '../base/BaseChip.vue';
 import BasePill from '../base/BasePill.vue';
 import StatusDot from '../base/StatusDot.vue';
-import { useNow } from '../../composables/useNow';
-import { clock, kindTitle } from '../../model/format';
-import type { Run } from '../../types';
-import StepCommand from './StepCommand.vue';
+import type { Activity, Run } from '../../types';
+import StepArea from './StepArea.vue';
+import StepNow from './StepNow.vue';
 
-const props = defineProps<{ run: Run }>();
-const now = useNow();
+// `picked`: the step the reader chose in the activity list or the step area, null while the area follows the run.
+const props = withDefaults(defineProps<{ run: Run; picked?: Activity | null }>(), { picked: null });
+const emit = defineEmits<{ 'update:picked': [step: Activity | null] }>();
 
 /** The step that runs now: the run's last one, while it runs. */
 const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
-const time = computed(() => clock((now.value - (props.run.lastStepAt ?? step.value?.at ?? now.value)) / 1000));
 const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run.session ?? step.value.name}` : 'factory step'));
 </script>
 
@@ -24,7 +22,9 @@ const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run
     class="readout"
   >
     <div class="row">
-      <span class="lbl">Now</span><span class="grow" />
+      <span class="lbl">Now</span>
+      <span class="faint ro-foot">{{ foot }}</span>
+      <span class="grow" />
       <BasePill
         tone="run"
         title="The run is going"
@@ -32,35 +32,18 @@ const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run
         <StatusDot tone="run" />running
       </BasePill>
     </div>
-    <div class="row name">
-      <span class="ro-step">{{ step.name }}</span>
-      <BaseChip
-        :kind="step.kind === 'factory' ? 'factory' : 'default'"
-        :title="kindTitle(step.kind)"
-      >
-        {{ step.kind }}
-      </BaseChip>
-    </div>
-    <StepCommand
-      v-if="run.step"
-      :text="run.step"
-      :shell="step.kind === 'factory'"
+    <StepNow :run="run" />
+    <StepArea
+      :run="run"
+      :picked="picked"
+      @update:picked="emit('update:picked', $event)"
     />
-    <div class="ro-time mono">
-      {{ time }}
-    </div>
-    <div class="faint ro-foot">
-      {{ foot }}
-    </div>
   </div>
 </template>
 
 <style scoped>
-.readout{width:17.5rem;flex:none;border-left:1px solid var(--line);padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.55rem}
-.row{display:flex;align-items:center;gap:.5rem}
-.row.name{align-items:baseline;flex-wrap:wrap}
+.readout{--step-area:280px;border-top:1px solid var(--line);padding:.85rem 1.25rem 1rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
+.row{display:flex;align-items:center;gap:.6rem}
 .grow{flex:1}
-.ro-step{font-size:var(--t-xl);font-weight:600;line-height:1.1}
-.ro-time{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;letter-spacing:-.02em}
-.ro-foot{font-size:var(--t-xs);margin-top:auto}
+.ro-foot{font-size:var(--t-xs)}
 </style>

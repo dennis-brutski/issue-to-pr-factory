@@ -66,18 +66,31 @@ test('a 120-character title has the ellipsis class, a 120-character step shows i
   ]);
   expect(desk.find('h1').text()).toBe(long);
   expect(desk.find('h1').classes()).toContain('ell');
-  expect(desk.find('.readout .cmd').text()).toBe(`$ ${long}`);
-  expect(desk.find('.readout .cmd').classes()).not.toContain('ell');
+  expect(desk.find('.readout .sa .code li').text()).toBe(`$ ${long}`);
 });
 
-test('a command opened on one run does not stay when another run is shown', async () => {
-  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW, failed: false }];
-  const { desk, router } = await mountDesk([makeRun({ issue: 12, steps, step: '⚙ npm test' }), makeRun({ issue: 13, steps, step: '⚙ a <<E\nb\nE' })], '/live?run=13');
-  await desk.find('.readout button').trigger('click');
-  expect(desk.find('.readout .code').exists()).toBe(true);
+test('a step picked on one run does not stay when another run is shown', async () => {
+  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW - 9000, failed: false }];
+  const activity = [{ session: 'implement', text: '📖 old.ts', at: NOW - 9000 }, { session: 'implement', text: '⚙ a <<E\nb\nE', at: NOW - 1000 }];
+  const { desk, router } = await mountDesk([
+    makeRun({ issue: 12, steps, step: '⚙ npm test' }), makeRun({ issue: 13, steps, session: 'implement', step: activity[1].text, activity }),
+  ], '/live?run=13');
+  await desk.findAll('.bottom .fr')[0].trigger('click');
+  expect(desk.find('.readout .sa .code li').text()).toBe('old.ts');
   await router.push('/live?run=12');
-  expect(desk.find('.readout .code').exists()).toBe(false);
-  expect(desk.find('.readout .cmd').text()).toBe('npm test');
+  expect(desk.findAll('.readout .sa .code li').map((l) => l.text())).toEqual(['npm test']);
+  expect(desk.find('.readout [data-follow]').exists()).toBe(true);
+});
+
+test('a click on a row of the activity list shows that step in the readout', async () => {
+  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW - 9000, failed: false }];
+  const activity = [{ session: 'implement', text: '⚙ # Run it\nnpm test\nnpm run lint', at: NOW - 9000 }, { session: 'implement', text: '📖 a.ts', at: NOW - 1000 }];
+  const { desk } = await mountDesk([makeRun({ steps, session: 'implement', step: '📖 a.ts', activity })]);
+  expect(desk.findAll('.readout .sa .code li').map((l) => l.text())).toEqual(['a.ts']);
+  await desk.findAll('.bottom .fr')[0].trigger('click');
+  expect(desk.findAll('.readout .sa .code li').map((l) => l.text())).toEqual(['npm test', 'npm run lint']);
+  expect(desk.find('.readout [data-newer]').text()).toBe('1 newer step');
+  expect(desk.findAll('.bottom .fr')[0].attributes('aria-pressed')).toBe('true');
 });
 
 test('the header shows the stage, the branch and the link to the issue', async () => {

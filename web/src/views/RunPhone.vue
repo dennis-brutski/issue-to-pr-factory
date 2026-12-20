@@ -11,7 +11,8 @@ import ActivityFeed from '../components/live/ActivityFeed.vue';
 import LiveConnecting from '../components/live/LiveConnecting.vue';
 import LiveRefusals from '../components/live/LiveRefusals.vue';
 import NotRunning from '../components/live/NotRunning.vue';
-import StepCommand from '../components/live/StepCommand.vue';
+import StepArea from '../components/live/StepArea.vue';
+import StepNow from '../components/live/StepNow.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
@@ -21,6 +22,7 @@ import { clock, duration } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
 import { usageOf } from '../model/usage';
 import { runKey, useCockpitStore } from '../stores/cockpit';
+import type { Activity } from '../types';
 
 const store = useCockpitStore();
 const route = useRoute();
@@ -31,13 +33,15 @@ const link = useRepoLink();
 const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 
 const listed = ref(false);
+/** The step the reader chose in the step area, null while it follows the running step. */
+const picked = ref<Activity | null>(null);
 
 const asked = computed(() => askedRun(route));
 const running = computed(() => run.value?.status === 'running');
 const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
 const old = computed(() => all.value.slice(0, -1));
-/** The step in the Now box: the run's last one, failed or not, so an opened command stays open. */
+/** The step in the Now bar: the run's last one, while the run runs. */
 const current = computed(() => (running.value ? run.value?.steps.at(-1) : undefined));
 const used = computed(() => (run.value ? usageOf(run.value) : null));
 
@@ -147,19 +151,33 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         v-if="last"
         :steps="last.steps"
         :parked="store.halted"
-      >
-        <div
-          v-if="current"
-          :class="['vnow', store.halted && 'parked']"
-        >
-          <StepCommand
-            :key="runKey(run)"
-            :text="run.step || current.name"
-            :shell="current.kind === 'factory'"
-          />
-        </div>
-      </VerticalSteps>
+      />
     </div>
+    <template v-if="current">
+      <StepNow :run="run" />
+      <StepArea
+        :key="runKey(run)"
+        v-model:picked="picked"
+        :run="run"
+        phone
+      />
+    </template>
+    <BaseCard
+      as="details"
+      class="act"
+      open
+    >
+      <summary>
+        <AppIcon name="chevR" />Activity<span class="faint act-n">{{ run.activity.length }} steps</span>
+      </summary>
+      <ActivityFeed
+        :activity="run.activity"
+        :limit="12"
+        :running="running"
+        :picked="picked"
+        @pick="picked = $event"
+      />
+    </BaseCard>
     <BaseCard
       class="usage"
       aria-label="Usage"
@@ -217,19 +235,6 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         <LiveRefusals :run="run" />
       </div>
     </BaseCard>
-    <BaseCard
-      as="details"
-      class="act"
-    >
-      <summary>
-        <AppIcon name="chevR" />Activity<span class="faint act-n">{{ run.activity.length }} steps</span>
-      </summary>
-      <ActivityFeed
-        :activity="run.activity"
-        :limit="12"
-        :running="running"
-      />
-    </BaseCard>
   </template>
 </template>
 
@@ -250,8 +255,6 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 .mini .a{border-radius:50%}.mini .f{border-radius:.15rem}.mini .x{border-color:var(--fail);background:var(--fail)}.mini .r{border-color:var(--run);background:var(--run)}.mini .n{border-color:var(--line-2);border-style:dashed}
 .loop{display:flex;align-items:center;gap:.4rem;margin:.5rem 0 .35rem;font-size:var(--t-xs)}
 .loop-i{color:var(--fail)}.loop-n{color:var(--text)}
-.vnow{margin:.1rem 0 .4rem 2.75rem;padding:.8rem .9rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
-.vnow.parked{background:var(--wait-bg);border-color:var(--wait)}
 .usage{padding:.9rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem}
 .u-l{font-size:var(--t-xs)}.u-v{font-size:var(--t-lg)}
 .denied{grid-column:span 3;color:var(--wait);font-size:var(--t-sm);font-weight:600;display:flex;gap:.4rem;align-items:center;min-height:2.95rem;padding:0;border:0;background:none;text-align:left;cursor:pointer}
@@ -262,4 +265,6 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 summary{display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none}
 .act-n{font-weight:400;font-size:var(--t-sm)}
 .act :deep(.feed){max-height:20rem}
+.act :deep(.fr){min-height:2.75rem;align-items:center}
+.act :deep(.fr.empty){display:flex}
 </style>

@@ -1,6 +1,6 @@
 <!-- prototype: liveDeskH, emptyLiveH, liveConnectingH -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -22,6 +22,7 @@ import { askedRun, useShownRun } from '../composables/useShownRun';
 import { clock } from '../model/format';
 import { runKey, useCockpitStore } from '../stores/cockpit';
 import { useSettingsStore } from '../stores/settings';
+import type { Activity } from '../types';
 
 const store = useCockpitStore();
 const now = useNow();
@@ -32,6 +33,9 @@ const asked = computed(() => askedRun(route));
 // An ended run's clocks stop at its end.
 const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 const live = computed(() => store.connection === 'live');
+/** The step the reader chose in the activity list or the readout, null while the readout follows the run. A new run starts following. */
+const picked = ref<Activity | null>(null);
+watch(() => run.value && runKey(run.value), () => { picked.value = null; });
 
 // The idle limit under "Since last step" comes from the settings.
 const settings = useSettingsStore();
@@ -111,11 +115,12 @@ if (!settings.settings) void settings.load();
       </div>
       <div class="hero-b">
         <RunPipeline :run="run" />
-        <NowReadout
-          :key="runKey(run)"
-          :run="run"
-        />
       </div>
+      <NowReadout
+        :key="runKey(run)"
+        v-model:picked="picked"
+        :run="run"
+      />
     </BaseCard>
     <div class="bottom">
       <BaseCard
@@ -138,6 +143,8 @@ if (!settings.settings) void settings.load();
         <ActivityFeed
           :activity="run.activity"
           :running="run.status === 'running'"
+          :picked="picked"
+          @pick="picked = $event"
         />
       </BaseCard>
       <UsageCard :run="run" />

@@ -46,39 +46,44 @@ test('a two-round run shows one fold line and the second round as rows, the runn
   expect(rows[0].find('[data-time]').text()).toBe('1:00');
 });
 
-test('the Now box sits under the running step', async () => {
+test('the steps list keeps its rows apart at the running step; the Now bar and the step area sit above the activity', async () => {
   const run = await mountRun([twoRounds], '/run/13');
   const lists = run.findAll('ol.vl');
   expect(lists[0].findAll('.vr')).toHaveLength(1);
-  expect(run.find('.vnow').text()).toBe('reading the tests');
   expect(lists[1].findAll('.vr')).toHaveLength(5);
+  expect(run.find('.now [data-now-title]').text()).toBe('reading the tests');
+  expect(run.find('.now + .sa').exists()).toBe(true);
+  expect(run.find('.sa + details').exists()).toBe(true);
+  expect(run.find('.sa').classes()).toContain('following');
 });
 
-test('the Now box shows the description of a command, and opens its lines', async () => {
+test('the Now bar shows the description of a command; the step area all its lines', async () => {
   const run = await mountRun([{ ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' }], '/run/13');
-  expect(run.find('.vnow [data-title]').text()).toBe('Write it');
-  await run.find('.vnow button').trigger('click');
-  expect(run.findAll('.vnow .code li')).toHaveLength(3);
+  expect(run.find('.now [data-now-title]').text()).toBe('Write it');
+  expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
 });
 
-test('an opened command stays when the checks fail and a fix step starts', async () => {
-  const shown = { ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' };
+test('the phone run page picks a step from the activity list, and keeps it when the checks fail and a fix step starts', async () => {
+  const script = { session: 'implement', text: '⚙ # Write it\ncat > a <<E\nx\nE', at: NOW - 50_000 };
+  const shown = { ...twoRounds, step: '📖 a.ts', activity: [script, { session: 'implement', text: '📖 a.ts', at: NOW - 40_000 }] };
   const run = await mountRun([shown], '/run/13');
-  await run.find('.vnow button').trigger('click');
+  expect(run.find('details').attributes('open')).toBeDefined();
+  await run.findAll('details .fr')[0].trigger('click');
   const moveOn = async (change: Partial<Run>) => {
     useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, ...change }] });
     await run.vm.$nextTick();
-    expect(run.findAll('.vnow .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
+    expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
   };
+  await moveOn({});
+  expect(run.find('.sa [data-meta]').text()).toBe('Bash · 3 lines · 10s · step 1 · 1 newer');
   await moveOn({ step: 'checks', steps: [...twoRounds.steps, step('checks', 'factory', 30_000)] });
   const failed = [...twoRounds.steps, step('checks', 'factory', 30_000, true)];
   await moveOn({ step: 'checks failed, starting a fix session', steps: failed });
-  // The box stays under the failed step, above the steps still to come.
   const lists = run.findAll('ol.vl');
   expect(lists.map((l) => l.findAll('[data-name]').map((n) => n.text()))).toEqual([['implement', 'checks'], ['push', 'pull request']]);
   await moveOn({ step: '⚙ npm test', steps: [...failed, step('fix', 'agent', 10_000)] });
-  await run.find('.vnow button').trigger('click');
-  expect(run.find('.vnow').text()).toBe('npm test');
+  await run.find('.sa button').trigger('click');
+  expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['npm test']);
 });
 
 test('the header has the back link, the tag, the stage, the title and the Stop button', async () => {
