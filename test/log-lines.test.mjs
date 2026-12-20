@@ -277,3 +277,10 @@ describe('a target in front of the line (one factory, several targets)', () => {
     }
   });
 });
+
+test('a GitHub outage is a warning that says when the next try is and why, on one line', () => {
+  const line = lines.githubDown('10 min', 'gh api graphql failed: gh: Service Unavailable (HTTP 503)\nmore');
+  assert.equal(line, 'warning: GitHub is unavailable; next try in 10 min: gh api graphql failed: gh: Service Unavailable (HTTP 503)');
+  assert.equal(readWarning(line), 'GitHub is unavailable; next try in 10 min: gh api graphql failed: gh: Service Unavailable (HTTP 503)');
+  assert.equal(lines.githubBack(), 'GitHub answers again');
+});

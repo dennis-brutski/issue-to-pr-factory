@@ -144,6 +144,51 @@ test('a gh failure that is not an Error answers 502 with what it threw', async (
   assert.deepEqual(r, { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
 });
 
+/** The inbox route over the poll's last read of GitHub, with a fake gh that counts its reads and can approve, and a clock the test moves. */
+function readInboxSetup() {
+  const calls = { candidates: 0, open: 0 };
+  let time = 1_000_000;
+  const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web' };
+  const item = (title) => ({ number: 7, kind: 'issue', title, body: 'Body 7', labels: [cfg.states.needsHuman], headRef: null, assignees: [cfg.owner],
+    comments: [{ author: cfg.owner, body: stopped('implement', 'It broke.', cfg.states.needsHuman), at: '2026-11-01T01:00:00Z' }] });
+  const openIssues = [{ number: 9, title: 'Issue 9', url: 'https://github.com/me/web/issues/9', body: 'Do it.', labels: [], blockedBy: [],
+    subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null, assignees: [cfg.owner] }];
+  const gh = {
+    listCandidates: async () => { calls.candidates++; return [item('asked')]; },
+    listOpenIssues: async () => { calls.open++; return openIssues; },
+    addLabel: async () => {},
+  };
+  /** @type {{ at: number, snapshot: { items: any[], pulls: any[], openIssues: number[] } } | null} */
+  let read = { at: time - 5_000, snapshot: { items: [item('from the poll')], pulls: [], openIssues: [7, 9] } };
+  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, snapshot: () => read }));
+  const get = async () => /** @type {any} */ (await routes['GET /api/inbox']({ params: {}, body: {}, query: new URLSearchParams() }));
+  const approve = () => routes['POST /api/issues/:n/approve']({ params: { n: 9 }, body: { stage: 'implement' }, query: new URLSearchParams() });
+  const poll = () => { read = { at: time, snapshot: { items: [item('from the poll')], pulls: [], openIssues: [7, 9] } }; };
+  return { calls, get, approve, poll, later: (ms) => { time += ms; } };
+}
+
+test("the inbox takes the labelled items from the poll's read and asks gh only for the open issues", async () => {
+  const { calls, get } = readInboxSetup();
+  const r = await get();
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.stopped.map((s) => [s.number, s.title]), [[7, 'from the poll']]);
+  assert.deepEqual(calls, { candidates: 0, open: 1 });
+});
+
+test('after a write from the cockpit, the inbox asks gh for the items itself until a poll reads GitHub again', async () => {
+  const { calls, get, approve, poll, later } = readInboxSetup();
+  later(1_000);
+  assert.equal((await approve()).status, 200);
+  later(1_000);
+  assert.deepEqual((await get()).body.stopped.map((s) => s.title), ['asked']);
+  assert.equal(calls.candidates, 1);
+  later(1_000);
+  poll();
+  later(15_000);
+  assert.deepEqual((await get()).body.stopped.map((s) => s.title), ['from the poll']);
+  assert.equal(calls.candidates, 1);
+});
+
 /** The retry and approve routes with a fake `gh` that keeps labels and comments and records each write in order. */
 function actionSetup({ failRemove = null, labels = null, stop = stopped('implement', 'It broke.', config.states.needsHuman) } = {}) {
   const cfg = { ...config, repo: 'me/web', runDir: '/f/runs/web' };
