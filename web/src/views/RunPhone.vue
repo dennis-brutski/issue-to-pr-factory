@@ -37,7 +37,8 @@ const running = computed(() => run.value?.status === 'running');
 const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
 const old = computed(() => all.value.slice(0, -1));
-const current = computed(() => last.value?.steps.find((s) => s.status === 'running'));
+/** The step in the Now box: the run's last one, failed or not, so an opened command stays open. */
+const current = computed(() => (running.value ? run.value?.steps.at(-1) : undefined));
 const used = computed(() => (run.value ? usageOf(run.value) : null));
 
 const failedStep = (steps: ShownStep[]) => steps.find((s) => s.status === 'failed');
