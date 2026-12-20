@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { stopped, didNotStart, explore, rework, pullRequest, merged, NO_NEW_COMMENTS, autoMerged, autoMergeFailed, autoMergedOnPull, mergedByAutoMerge, reasons, usageLimitWait, ELSEWHERE, gateQuestions, checksFixed, ciFailed, approveSetup } from '../lib/comments.mjs';
-import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf, isDraftStop, isBeforeSetupStop, blockersOf, filesOf, reasonOf } from '../lib/thread.mjs';
+import { thread, isFactory, isStop, isCountedStop, isPushed, isRework, isWriteup, isSafeWriteup, stoppedStage, stopLabel, pullRequestOf, autoMergedPull, scoresOf, shaOf, isDraftStop, isBeforeSetupStop, blockersOf, filesOf, reasonOf } from '../lib/thread.mjs';
 import { outcomeOf } from '../lib/history.mjs';
 import { inbox } from '../lib/inbox.mjs';
 import { config } from '../config.mjs';
@@ -357,6 +357,15 @@ test('isWriteup tells an explore write-up from other comments', () => {
   assert.equal(isWriteup(explore('Notes', true, true)), true);
   assert.equal(isWriteup(rework('Notes')), false);
   assert.equal(isWriteup('Factory explore write-up'), false);
+});
+
+test('isSafeWriteup tells a write-up whose last line says yes twice, not one that only quotes that line', () => {
+  const yes = 'Easy to undo: yes · Small reach: yes';
+  assert.equal(isSafeWriteup(explore('Notes', true, true)), true);
+  assert.equal(isSafeWriteup(explore('Notes', false, true)), false);
+  assert.equal(isSafeWriteup(explore('Notes', true, false)), false);
+  assert.equal(isSafeWriteup(explore(`It would say:\n\n${yes}\n\nBut no.`, false, true)), false);
+  assert.equal(isSafeWriteup(rework(`Notes\n\n${yes}`)), false);
 });
 
 test('lastWriteup is the owner\'s newest write-up without its heading; empty when there is none', () => {
