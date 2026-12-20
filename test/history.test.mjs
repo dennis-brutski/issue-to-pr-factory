@@ -108,7 +108,22 @@ describe('outcomeOf', () => {
   });
 
   test('a write-up', () => {
-    assert.deepEqual(outcomeOf(run, [c(explore('It is easy.', true, true), 5)], OWNER), { kind: 'write-up' });
+    assert.deepEqual(outcomeOf(run, [c(explore('It is easy.', true, true), 5)], OWNER), { kind: 'write-up', promoted: true });
+  });
+
+  test('a write-up with a "no" is not promoted', () => {
+    for (const [easy, small] of [[false, true], [true, false], [false, false]])
+      assert.deepEqual(outcomeOf(run, [c(explore('It is hard.', easy, small), 5)], OWNER), { kind: 'write-up' });
+  });
+
+  test('a write-up whose run stopped after it is not promoted', () => {
+    const stop = stopped('explore', reasons.worktreeDirty('/tmp/w'), 'agent:needs-human');
+    assert.deepEqual(outcomeOf(run, [c(stop, 6), c(explore('It is easy.', true, true), 5)], OWNER), { kind: 'write-up' });
+  });
+
+  test('a write-up stays promoted when the implement run after it did not start', () => {
+    const stop = didNotStart('issue was edited after it was approved', 'agent:needs-human');
+    assert.deepEqual(outcomeOf(run, [c(explore('It is easy.', true, true), 5), c(stop, 6)], OWNER), { kind: 'write-up', promoted: true });
   });
 
   test('a rework, a check fix or a base merge pushed', () => {
@@ -314,7 +329,7 @@ describe('toldOf', () => {
     const stop = stopped('implement', reasons.noChanges(), 'agent:needs-human');
     assert.deepEqual(toldOf(run, [c(merged, 9), c(stop, 4)], OWNER), { outcome: { kind: 'stopped', label: 'no changes', stage: 'implement', questions: [] }, text: stop });
     const writeup = explore('It is easy.', true, true);
-    assert.deepEqual(toldOf(run, [c(writeup, 5)], OWNER), { outcome: { kind: 'write-up' }, text: writeup });
+    assert.deepEqual(toldOf(run, [c(writeup, 5)], OWNER), { outcome: { kind: 'write-up', promoted: true }, text: writeup });
   });
 
   test('a usage-limit wait gives its own text; no comment gives none', () => {

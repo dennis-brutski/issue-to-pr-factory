@@ -40,7 +40,7 @@ Everything that waits for you, newest first, with filters at the top:
 
 ## History
 
-Every past run: its stage, outcome, sessions, duration, cost, and denied tool calls. Search by number or title, or filter by stage and outcome.
+Every past run: its stage, outcome, sessions, duration, cost, and denied tool calls. A write-up that explore queued for implement says "promoted", with the note "queued for implement". Search by number or title, or filter by stage and outcome.
 
 ![History: a table of past runs of two repos, each with its repo tag, stage, outcome, sessions, duration, cost, denied and when](img/cockpit-history.png)
 
