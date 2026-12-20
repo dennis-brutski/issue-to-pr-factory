@@ -281,7 +281,7 @@ test('stepOf maps the stream to steps, paths relative to the worktree', () => {
   const w = '/r/worktrees/issue-7';
   assert.equal(stepOf(init, w), '🧠 thinking');
   assert.equal(stepOf(toolResult, w), '🧠 thinking');
-  assert.equal(stepOf(toolUse('Bash', { command: 'npm test\nnpm run lint', description: 'x' }), w), '⚙ npm test');
+  assert.equal(stepOf(toolUse('Bash', { command: 'npm test\nnpm run lint', description: 'x' }), w), '⚙ npm test npm run lint');
   assert.equal(stepOf(toolUse('Read', { file_path: `${w}/lib/a.mjs` }), w), '📖 lib/a.mjs');
   assert.equal(stepOf(toolUse('Read', { file_path: '/etc/hosts' }), w), '📖 /etc/hosts');
   assert.equal(stepOf(toolUse('Grep', { pattern: 'runAgent', path: w }), w), '📖 runAgent');
@@ -308,10 +308,23 @@ test('stepOf strips escape codes and control characters, and cuts long text', ()
   const s = stepOf(toolUse('Bash', { command: evil }), '/w');
   assert.equal(s, '⚙ echo hi31mdone');
   assert.doesNotMatch(s, /[\x00-\x1f\x7f-\x9f]/);
-  const long = stepOf(toolUse('Bash', { command: 'x'.repeat(500) }), '/w');
-  assert.equal([...long].length, 2 + 100);
+  const full = 'x'.repeat(1000);
+  assert.equal(stepOf(toolUse('Bash', { command: full }), '/w'), `⚙ ${full}`);
+  const long = stepOf(toolUse('Bash', { command: 'x'.repeat(1001) }), '/w');
+  assert.equal([...long].length, 2 + 1000);
   assert.ok(long.endsWith('…'));
   assert.equal(stepOf(toolUse('\x1b[31mEvil', {}), '/w'), '🔧 Evil');
+});
+
+test('stepOf turns line breaks into spaces, and an open escape sequence hides only its own line', () => {
+  const of = (command) => stepOf(toolUse('Bash', { command }), '/w');
+  assert.equal(of("node - <<'EOF'\r\nrun()\n\nEOF\n"), "⚙ node - <<'EOF' run() EOF");
+  assert.equal(of('echo a\x1b]0;title\nnpm test'), '⚙ echo a npm test');
+});
+
+test('interpret: an idle stop names a long last step in at most 100 characters', () => {
+  const { reason } = interpret({ code: null, timedOut: false, idle: true, stderr: '', stdout: '' }, 120, { idleMin: 25, lastStep: `⚙ ${'x'.repeat(500)}` });
+  assert.equal(reason, `no new step for 25 min (last: ⚙ ${'x'.repeat(99)}…)`);
 });
 
 test('runAgent hands each step to onStep and writes the whole stream to the log', async () => {

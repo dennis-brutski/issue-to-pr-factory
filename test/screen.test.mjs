@@ -949,6 +949,13 @@ describe('live steps', () => {
     assert.ok(cells(show.footer(120)[0]) > 100);
   }));
 
+  test('on a wide terminal the footer shows at most 100 characters of a step', () => noColour(() => {
+    const { show } = setup({ columns: 400 });
+    show(T, '#9 gate session started');
+    show(T, `#9 gate step: ⚙ ${'x'.repeat(500)}`);
+    assert.match(show.footer()[0], /⚙ x{99}… /);
+  }));
+
   test('off a terminal there is no footer', () => noColour(() => {
     const { show } = setup();
     show(T, '#9 gate session started');
