@@ -63,7 +63,7 @@ const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run
 .row.name{align-items:baseline;flex-wrap:wrap}
 .grow{flex:1}
 .ro-step{font-size:var(--t-xl);font-weight:600;line-height:1.1}
-.ro-cmd{font-size:var(--t-sm);background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:.4rem .6rem;min-width:0;overflow-wrap:anywhere}
+.ro-cmd{font-size:var(--t-sm);background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:.4rem .6rem;min-width:0;overflow-wrap:anywhere;flex:none;max-height:10rem;overflow-y:auto}
 .ro-time{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;letter-spacing:-.02em}
 .ro-foot{font-size:var(--t-xs);margin-top:auto}
 </style>

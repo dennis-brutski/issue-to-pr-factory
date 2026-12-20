@@ -190,6 +190,28 @@ for (const [width, hash, command] of [[1440, '#/live', '.ro-cmd'], [2560, '#/liv
   });
 }
 
+// The longest command the factory sends is 1,000 characters.
+for (const [width, command] of [[1440, '.ro-cmd'], [2560, '.rc .cmd'], [390, '.pcard .cmd']] as const) {
+  test(`a 1,000-character command scrolls inside its box on Live at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open('#/live');
+    await page.locator(command).first().waitFor(WAIT);
+    const box = await page.locator(command).first().evaluate((el) => {
+      el.textContent = 'node --test a.mjs '.repeat(60).slice(0, 1000);
+      el.scrollTop = el.scrollHeight;
+      const parent = el.parentElement as HTMLElement;
+      const style = getComputedStyle(parent);
+      return {
+        height: el.getBoundingClientRect().height, max: 10 * parseFloat(getComputedStyle(document.documentElement).fontSize), scrolled: el.scrollTop, hidden: el.scrollHeight - el.clientHeight,
+        width: el.getBoundingClientRect().width, row: parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+    assert.ok(box.height <= box.max + 1, `${command} should stay at most 10rem tall: ${JSON.stringify(box)}`);
+    assert.ok(box.hidden > 0 && Math.abs(box.scrolled - box.hidden) <= 1, `${command} should scroll to its end: ${JSON.stringify(box)}`);
+    if (width === 390) assert.ok(Math.abs(box.width - box.row) < 1, `${command} should fill the card's width: ${JSON.stringify(box)}`);
+  });
+}
+
 /** The running pipeline node's ring and its pulsing dot on Live, in the normal or the compact size. */
 const runningNode = (compact: boolean) => page.locator(`.nd.st-running${compact ? '.compact' : ':not(.compact)'}`).first();
 
