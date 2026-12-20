@@ -158,3 +158,10 @@ test('a tap on "1 denied" opens the list of refused calls', async () => {
   for (const part of ['Write', '/tmp/x/edit.py', 'implement session', 'Not allowed.']) expect(list).toContain(part);
   vi.unstubAllGlobals();
 });
+
+test('while the first session runs, the usage card has dashes and says when they are counted', async () => {
+  const run = await mountRun([{ ...twoRounds, session: 'implement', sessions: 1 }], '/run/13');
+  const usage = run.find('[aria-label="Usage"]');
+  expect(usage.findAll('.u-v').map((v) => v.text())).toEqual(['–', '– · –', '–']);
+  expect(usage.find('[data-counted]').text()).toBe('counted when a session ends');
+});

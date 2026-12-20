@@ -16,8 +16,9 @@ import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useNow } from '../composables/useNow';
 import { useRepoLink } from '../composables/useRepoLink';
 import { askedRun, useShownRun } from '../composables/useShownRun';
-import { cachedPercent, clock, duration, money, tokens } from '../model/format';
+import { clock, duration } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
+import { usageOf } from '../model/usage';
 import { useCockpitStore } from '../stores/cockpit';
 
 const store = useCockpitStore();
@@ -36,7 +37,7 @@ const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
 const old = computed(() => all.value.slice(0, -1));
 const current = computed(() => last.value?.steps.find((s) => s.status === 'running'));
-const cached = computed(() => (run.value ? cachedPercent(run.value) : 0));
+const used = computed(() => (run.value ? usageOf(run.value) : null));
 
 const failedStep = (steps: ShownStep[]) => steps.find((s) => s.status === 'failed');
 const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', running: 'r', next: 'n', done: '' }[s.status]];
@@ -165,7 +166,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
           cost
         </div>
         <div class="mono u-v">
-          {{ money(run.costUsd) }}
+          {{ used?.cost }}
         </div>
       </div>
       <div>
@@ -173,7 +174,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
           in · cached
         </div>
         <div class="mono u-v">
-          {{ tokens(run.tokensIn) }} · {{ cached }}%
+          {{ used?.tin }} · {{ used?.cached }}
         </div>
       </div>
       <div>
@@ -181,8 +182,15 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
           out
         </div>
         <div class="mono u-v">
-          {{ tokens(run.tokensOut) }}
+          {{ used?.tout }}
         </div>
+      </div>
+      <div
+        v-if="used?.note"
+        class="faint counted"
+        data-counted
+      >
+        {{ used.note }}
       </div>
       <button
         v-if="run.denials"
@@ -243,6 +251,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 .denied{grid-column:span 3;color:var(--wait);font-size:var(--t-sm);font-weight:600;display:flex;gap:.4rem;align-items:center;min-height:2.95rem;padding:0;border:0;background:none;text-align:left;cursor:pointer}
 .chev{margin-left:auto}.denied[aria-expanded=true] .chev{transform:rotate(90deg)}
 .listed{grid-column:span 3}
+.counted{grid-column:span 3;font-size:var(--t-xs)}
 .denied-n{font-weight:400;font-size:var(--t-xs)}
 summary{display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none}
 .act-n{font-weight:400;font-size:var(--t-sm)}

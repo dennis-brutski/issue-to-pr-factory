@@ -3,16 +3,18 @@
 import { computed, reactive, ref, watch } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
-import { cachedPercent, money, tokens } from '../../model/format';
+import { cachedPercent } from '../../model/format';
+import { usageOf } from '../../model/usage';
 import type { Run } from '../../types';
 import LiveRefusals from './LiveRefusals.vue';
 
 const props = defineProps<{ run: Run }>();
 
+const used = computed(() => usageOf(props.run));
 const shown = computed(() => ({
-  cost: money(props.run.costUsd),
-  tin: tokens(props.run.tokensIn),
-  tout: tokens(props.run.tokensOut),
+  cost: used.value.cost,
+  tin: used.value.tin,
+  tout: used.value.tout,
   denied: String(props.run.denials),
 }));
 const cached = computed(() => cachedPercent(props.run));
@@ -50,6 +52,13 @@ watch(
     >
       {{ shown.cost }}
     </div>
+    <div
+      v-if="used.note"
+      class="faint counted"
+      data-counted
+    >
+      {{ used.note }}
+    </div>
     <dl class="u-grid">
       <div title="Input tokens">
         <dt>tokens in</dt>
@@ -63,7 +72,7 @@ watch(
       </div>
       <div title="Share of input tokens read from the cache">
         <dt>cached</dt>
-        <dd>{{ cached }}%</dd>
+        <dd>{{ used.cached }}</dd>
         <div
           class="meter"
           aria-hidden="true"
@@ -133,6 +142,7 @@ watch(
 .h2{margin:0;font-size:var(--t-sm);font-weight:600}
 .note{font-size:var(--t-xs)}
 .u-cost{font-size:var(--t-2xl);font-weight:500;padding:.85rem 1rem .2rem;letter-spacing:-.02em}
+.counted{font-size:var(--t-xs);padding:0 1rem .2rem}
 .u-grid{display:grid;grid-template-columns:1fr 1fr;gap:.7rem 1rem;padding:.5rem 1rem .9rem;margin:0}
 .u-grid dt{font-size:var(--t-xs);color:var(--text-3)}.u-grid dd{margin:0;font-family:var(--f-mono);font-size:var(--t-lg)}
 .meter{width:100%;margin-top:.3rem;height:.3rem;border-radius:9px;background:var(--line-2);overflow:hidden;display:block}

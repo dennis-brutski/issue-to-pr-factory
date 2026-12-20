@@ -101,3 +101,11 @@ test('a list that could not be read says why', async () => {
   await flushPromises();
   expect(card.find('[role=alert]').text()).toBe('Could not load the list: #7 has no run logs');
 });
+
+test('while the first session runs, the figures are dashes that say when they are counted', () => {
+  const card = mount(UsageCard, { props: { run: makeRun({ session: 'implement', sessions: 1 }) } });
+  expect(value(card, 'sessions')).toBe('1');
+  expect(card.find('.u-cost').text()).toBe('–');
+  for (const term of ['tokens in', 'cached', 'out']) expect(value(card, term)).toBe('–');
+  expect(card.find('[data-counted]').text()).toBe('counted when a session ends');
+});

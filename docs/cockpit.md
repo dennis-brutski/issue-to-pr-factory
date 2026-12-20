@@ -23,7 +23,7 @@ One factory can serve several targets. Then:
 
 ## Live
 
-One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far, and its latest activity. When tool calls of the agents were refused, **N denied** opens the list: the tool, its path or command, how often, in which session, and why. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
+One card per running issue: the steps of its stage in rounds, the step it is on now, how long it has been quiet against the idle limit, what it has cost so far (counted when a session ends), and its latest activity. When tool calls of the agents were refused, **N denied** opens the list: the tool, its path or command, how often, in which session, and why. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
 
 ![Live with all repos: the picker, a halted target and a warning in the header; two running issues of two repos side by side, each with its repo tag, steps in rounds, the current step, cost and activity; and under them three stopped issues that wait for you](img/cockpit-live.png)
 
