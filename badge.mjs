@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Draws the branch coverage badge for the README, in the look of GitHub's own CI badge,
-// so the two sit side by side. CI runs it: node badge.mjs 98.76 > coverage.svg
+// so the two sit side by side. The green is darker than the CI badge's (#34D058 to #28A745),
+// because white text on those fails the WCAG 2.1 AA / BITV contrast of 4.5:1.
+// CI runs it: node badge.mjs 98.76 > coverage.svg
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +31,7 @@ export function coverageBadge(branches) {
   const left = LABEL_WIDTH + 2 * PAD, right = valueWidth + 2 * PAD, width = left + right;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="20" role="img" aria-label="${LABEL}: ${value}">` +
     `<title>${LABEL}: ${value}</title>` +
-    `<defs>${gradient('label-fill', '#444D56', '#24292E')}${gradient('value-fill', '#34D058', '#28A745')}` +
+    `<defs>${gradient('label-fill', '#444D56', '#24292E')}${gradient('value-fill', '#1A7F37', '#116329')}` +
     `<clipPath id="round"><rect width="${width}" height="20" rx="3"/></clipPath></defs>` +
     `<g clip-path="url(#round)"><rect width="${left}" height="20" fill="url(#label-fill)"/>` +
     `<rect x="${left}" width="${right}" height="20" fill="url(#value-fill)"/></g>` +
