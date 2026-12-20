@@ -235,3 +235,34 @@ test('without repos the state names no targets', async () => {
   expect(state.targets).toBeUndefined();
   expect((await call('GET', '/api/targets')).body.targets.map((t: { target: string }) => t.target)).toEqual(['score-pad']);
 });
+
+test('a step added to a run goes to the open live stream as a new state, with the step last in its activity', async () => {
+  const ac = new AbortController();
+  const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+  const reader = res.body!.getReader();
+  let text = '';
+  while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+  api.addStep(214, '⚙ npm test');
+  while (text.split('\n\n').length < 3) text += new TextDecoder().decode((await reader.read()).value);
+  ac.abort();
+  const state = JSON.parse(text.split('\n\n')[1].split('data: ')[1]);
+  const run = state.runs.find((r: { issue: number }) => r.issue === 214);
+  expect(run.step).toBe('⚙ npm test');
+  expect(run.activity.at(-1).text).toBe('⚙ npm test');
+  expect(run.activity.at(-2).text).toMatch(/Write the score storage/);
+});
+
+test('the live state keeps its times from one state to the next', async () => {
+  const read = async () => {
+    const ac = new AbortController();
+    const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+    const reader = res.body!.getReader();
+    let text = '';
+    while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+    ac.abort();
+    return JSON.parse(text.split('data: ')[1]).runs[0].activity;
+  };
+  const first = await read();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(await read()).toEqual(first);
+});

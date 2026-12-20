@@ -17,7 +17,7 @@ import { fence, list } from '../../lib/text.mjs';
 import { WRITES } from '../../lib/web-auth.mjs';
 import { match, readJson } from '../../lib/web-routes.mjs';
 import { paths } from '../../lib/workspace.mjs';
-import type { CockpitState, Run } from '../src/types';
+import type { Activity, CockpitState, Run } from '../src/types';
 
 // Two running runs (one in its second round after failed checks), one ended run and a warning, timed back from now.
 // With `repos` the state names the served targets, #219 is job-search's, and the warning is score-pad's, as in the prototype.
@@ -377,14 +377,15 @@ const FAILED = 'the cockpit hit an error; see the terminal';
 export type Got = { method: string; path: string; query: string; contentType: string | null; body: unknown };
 
 /** A running fake API: its address, every request it got so far (oldest first), and how to stop it. */
-export type FakeApi = { base: string; requests: Got[]; close(): Promise<void> };
+export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, text: string): void; close(): Promise<void> };
 
 /**
  * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
  *   `history: 'throw'` makes its route throw, as a broken route would; `repos` serves three targets, one of them halted,
  *   and knows a paused one
- * @returns the running server; each one starts from the same data. `close` stops it and deletes its temp folder.
+ * @returns the running server; each one starts from the same data. `addStep` makes a step the running step of a run, last in
+ *   its activity, and sends the new state to each open live stream. `close` stops it and deletes its temp folder.
  */
 export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean }): Promise<FakeApi> {
   const { dist } = options;
@@ -398,7 +399,19 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: TARGET_NAME, runDir } as unknown as Config;
   const cfg = { ...file };
   const repos = options.repos ?? false;
-  const state = () => stateAt(Date.now(), repos);
+  // Steps added to a run since the start, by issue, and the open live streams that hear of them.
+  const added = new Map<number, Activity[]>();
+  const streams = new Set<ServerResponse>();
+  // Timed from the start, as the factory's own state keeps its times: a step the page picked is the same step in the next state.
+  const state = () => {
+    const at = stateAt(now, repos);
+    for (const [issue, steps] of added) {
+      const run = at.runs.find((r) => r.issue === issue);
+      const last = steps.at(-1);
+      if (run && last) Object.assign(run, { activity: [...run.activity, ...steps].slice(-50), step: last.text, lastStepAt: last.at });
+    }
+    return at;
+  };
   // One target's routes, over its fake GitHub; its board stops the runs of the state that are its own and running.
   const served = (its: Config, hub: GitHub, runs: string, settings: { file: Config; layers: typeof layers }) => targetCockpit({
     cfg: its, gh: fakeGh(hub, its), log: () => {}, settings: { dir, ...settings },
@@ -477,6 +490,8 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
       requests.push({ method: req.method ?? 'GET', path: url.pathname, query: url.search, contentType: null, body: null });
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+      streams.add(res);
+      res.on('close', () => streams.delete(res));
       return; // kept open, as the factory does
     }
     if (url.pathname.startsWith('/api/')) {
@@ -493,6 +508,11 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   return {
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
+    addStep: (issue, text) => {
+      const run = state().runs.find((r) => r.issue === issue);
+      added.set(issue, [...(added.get(issue) ?? []), { session: run?.session ?? 'implement', text, at: Date.now() }]);
+      for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+    },
     close: () => new Promise<void>((done) => {
       server.close(() => {
         rmSync(dir, { recursive: true, force: true });
