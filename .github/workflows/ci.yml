@@ -44,11 +44,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-  # Publishes the branch coverage badge, drawn by badge.mjs, as the only commit of the badges branch.
-  # The README loads it from there.
+  # Publishes the CI badge and the branch coverage badge, drawn by badge.mjs, as the only commit
+  # of the badges branch. The README loads them from there. It runs after a failed check too, so the
+  # CI badge can say failing; without a coverage number it keeps the coverage badge it had.
   badge:
-    needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, web]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -59,10 +60,20 @@ jobs:
       - shell: bash
         env:
           BRANCHES: ${{ needs.check.outputs.branches }}
+          CI_STATE: ${{ needs.check.result == 'success' && needs.web.result == 'success' && 'passing' || 'failing' }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git init -q -b badges badges && cd badges
           git config user.name CI && git config user.email ci@example.invalid
-          node ../badge.mjs "$BRANCHES" > coverage.svg # refuses anything but a number
-          git add coverage.svg && git commit -q -m "Branch coverage $BRANCHES%"
-          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
+          node ../badge.mjs ci "$CI_STATE" > ci.svg # refuses anything but passing or failing
+          if [ -n "$BRANCHES" ]; then
+            node ../badge.mjs "$BRANCHES" > coverage.svg # refuses anything but a number
+            message="CI $CI_STATE, branch coverage $BRANCHES%"
+          else
+            # no coverage number: keep the coverage badge the badges branch has now
+            if git fetch -q --depth 1 "$remote" badges; then git checkout -q FETCH_HEAD -- coverage.svg || true; fi
+            message="CI $CI_STATE"
+          fi
+          git add ci.svg $(test -f coverage.svg && echo coverage.svg) && git commit -q -m "$message"
+          git push --force "$remote" badges
