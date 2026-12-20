@@ -177,3 +177,14 @@ test('notFound is true only for a gh failure with HTTP 404 or 410', () => {
   assert.equal(notFound(new Error('gh: no network')), false);
   assert.equal(notFound(null), false);
 });
+
+test('unavailable is true for a gh failure with HTTP 5xx or a rate limit, and nothing else', async () => {
+  const { unavailable } = await import('../lib/github.mjs');
+  assert.equal(unavailable(new Error('gh api graphql failed: gh: Service Unavailable (HTTP 503)')), true);
+  assert.equal(unavailable(new Error('gh api graphql failed: gh: Server Error (HTTP 500)')), true);
+  assert.equal(unavailable(new Error('gh api graphql failed: GraphQL: API rate limit exceeded for user ID 1.')), true);
+  assert.equal(unavailable(new Error('gh api repos/me/web/issues failed: gh: You have exceeded a secondary rate limit (HTTP 403)')), true);
+  assert.equal(unavailable(new Error('gh api repos/me/web/issues/9 failed: gh: Not Found (HTTP 404)')), false);
+  assert.equal(unavailable(new Error('gh: no network')), false);
+  assert.equal(unavailable(null), false);
+});

@@ -663,3 +663,52 @@ describe('gh as the bot', () => {
     assert.equal(await gh.asBot(null).authenticatedLogin(), 'dennis-brutski');
   });
 });
+
+// The poll's one read of the repo: labelled items, every open pull request and the open issue numbers in one GraphQL call.
+describe('one read per poll', () => {
+  const it = (number, kind, o = {}) => ({ number, kind, title: `#${number}`, body: '', author: 'dennis-brutski', state: 'OPEN', labels: [], labelEvents: [],
+    comments: [], ...(kind === 'pr' ? { headRefName: `factory/issue-${number}`, headRepo: 'dennis-brutski/demo' } : {}), ...o });
+  const setUp = (items) => {
+    const stateFile = join(tempDir('fake-gh-'), 'state.json');
+    writeFileSync(stateFile, JSON.stringify({ login: 'dennis-brutski', nextNumber: 1000, calls: [], items }));
+    process.env.FAKE_GH_STATE = stateFile;
+    if (!process.env.PATH.startsWith(BIN)) process.env.PATH = `${BIN}:${process.env.PATH}`;
+  };
+  const calls = () => JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8')).calls;
+  beforeEach(() => { if (!existsSync(join(BIN, 'gh'))) throw new Error(`fake gh missing at ${BIN}/gh`); });
+
+  test('readRepo gives the labelled items, every open pull request and the open issue numbers, in one call', async () => {
+    setUp([it(1, 'issue', { labels: ['agent:implement'], blockedBy: [2] }), it(2, 'issue'), it(3, 'issue', { state: 'CLOSED', labels: ['agent:implement'] }),
+      it(4, 'pr', { labels: ['agent:review'], autoMerge: 'squash', ci: { state: 'FAILURE', failedUrl: 'https://ci/7' } }), it(5, 'pr', { mergeable: 'CONFLICTING' }),
+      it(6, 'pr', { state: 'MERGED', labels: ['agent:review'] })]);
+    const snap = await gh.readRepo(cfg);
+    assert.equal(calls().length, 1);
+    assert.deepEqual(snap.items.map((i) => [i.number, i.kind]), [[1, 'issue'], [4, 'pr']]);
+    assert.deepEqual(snap.items[0].blockedBy, [{ number: 2, repo: 'dennis-brutski/demo', open: true }]);
+    assert.deepEqual(snap.pulls.map((p) => [p.number, p.mergeable, p.autoMerge, p.ci, p.url]), [
+      [4, 'MERGEABLE', true, { state: 'FAILURE', failedUrl: 'https://ci/7' }, 'https://github.com/dennis-brutski/demo/pull/4'],
+      [5, 'CONFLICTING', false, null, 'https://github.com/dennis-brutski/demo/pull/5']]);
+    assert.deepEqual(snap.openIssues, [1, 2]);
+  });
+
+  test('readRepo pages each list on its own and misses nothing', async () => {
+    const items = [];
+    for (let n = 1; n <= 120; n++) items.push(it(n, 'issue', n % 2 ? { labels: ['agent:implement'] } : {}));
+    for (let n = 121; n <= 175; n++) items.push(it(n, 'pr', n % 5 ? {} : { labels: ['agent:review'] }));
+    setUp(items);
+    const snap = await gh.readRepo(cfg);
+    assert.deepEqual(snap.items.map((i) => i.number), [...items.filter((i) => i.labels.length).map((i) => i.number)]);
+    assert.equal(snap.pulls.length, 55);
+    assert.deepEqual(snap.openIssues, Array.from({ length: 120 }, (_, k) => k + 1));
+    assert.equal(calls().length, 6, 'as many calls as the longest list has pages: 55 pull requests, 10 a page');
+  });
+
+  test('readRepo throws gh\'s message when GitHub is unavailable, and unavailable() tells so', async () => {
+    setUp([it(1, 'issue')]);
+    const s = JSON.parse(readFileSync(process.env.FAKE_GH_STATE, 'utf8'));
+    writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify({ ...s, outage: 'gh: Service Unavailable (HTTP 503)' }));
+    const e = await gh.readRepo(cfg).catch((x) => x);
+    assert.match(e.message, /HTTP 503/);
+    assert.equal(gh.unavailable(e), true);
+  });
+});

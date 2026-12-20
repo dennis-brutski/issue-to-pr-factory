@@ -40,6 +40,7 @@ let out = '', code = 0, delay = 0;
 try {
   const s = JSON.parse(readFileSync(file, 'utf8'));
   s.calls.push(argv);
+  if (s.outage) die(s.outage); // GitHub down: every call fails with this message, as gh says it
   // Several targets in one world: a repo named in s.repos has its own items, numbers and labels, in place of the top ones for this call.
   const repo = opt.repo ?? (/^repos\/([^/]+\/[^/]+)/.exec(pos[1] ?? '')?.[1] || `${field('owner')[0]}/${field('name')[0]}`);
   const own = s.repos?.[repo], top = Object.fromEntries(['items', 'nextNumber', 'repoLabels', 'labelStyles'].map((k) => [k, s[k]]));
@@ -96,6 +97,21 @@ try {
       return { pageInfo: { hasNextPage: start + nodes.length < all.length, endCursor: String(start + nodes.length) }, nodes };
     };
     out = JSON.stringify({ data: { repository: { issues: connection('issues', 'issue'), pullRequests: connection('pullRequests', 'pr') } } });
+    // The poll's one read (readRepo): each list only when its -F flag is true, each paged from its own cursor, as first: asks.
+    if (/\bopenIssues: issues\(/.test(query)) {
+      const on = (flag) => field(flag)[0] === 'true';
+      const firstOf = (re) => Number(re.exec(query)?.[1] ?? 100);
+      const page = (all, first, cursor) => {
+        const start = Number(field(cursor)[0] ?? 0), nodes = all.slice(start, start + first);
+        return { pageInfo: { hasNextPage: start + nodes.length < all.length, endCursor: String(start + nodes.length) }, nodes };
+      };
+      const open = (kind) => s.items.filter((i) => i.kind === kind && i.state === 'OPEN');
+      out = JSON.stringify({ data: { repository: {
+        ...(on('issues') ? { issues: page(open('issue').filter((i) => i.labels.some((l) => wanted.includes(l))).map(node), firstOf(/[^:] issues\([^)]*first:\s*(\d+)/), 'issuesAfter') } : {}),
+        ...(on('open') ? { openIssues: page(open('issue').map((i) => ({ number: i.number })), firstOf(/openIssues: issues\([^)]*first:\s*(\d+)/), 'openAfter') } : {}),
+        ...(on('pulls') ? { pullRequests: page(open('pr').map(node), firstOf(/pullRequests\([^)]*first:\s*(\d+)/), 'pullsAfter') } : {}),
+      } } });
+    }
   } else if (pos[0] === 'api' && pos[1] === 'user') {
     out = s.login;
   } else if (pos[0] === 'api' && apiPath(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/labels(?:\/(.+))?$/)) {
