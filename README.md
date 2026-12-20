@@ -34,9 +34,9 @@ Blue is you, grey is the factory, orange is a stop.
 
 This is what a run looks like in the terminal. The log scrolls; under it, the **live activity footer** has one row per running issue with its stage, how long it has run and the step it is on. Press `k` there to stop one session (see [*How a run works*](docs/how-a-run-works.md)).
 
-![The factory's terminal while issues run: the scrolling log with one line per agent session, and at the bottom the live activity footer, one row per running issue with its stage, time and current step](docs/img/terminal-run.png)
+![The factory's terminal while issues of several repos run: the scrolling log, each line with its repo and issue, and at the bottom the live activity footer, one row per running issue with its repo, stage, time and current step](docs/img/terminal-run.png)
 
-*The factory's terminal: the log of each run above, the live activity footer with one row per running issue at the bottom.*
+*The factory's terminal, serving four repos: the log of each run above, the live activity footer with one row per running issue at the bottom.*
 
 ## Trust model
 - **Trusted:** the base commit GitHub reports, your review, and the confinement.
