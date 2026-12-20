@@ -1128,6 +1128,29 @@ describe('a target in front of the issue (one factory, several targets)', () => 
     assert.match(show(T, 'web #1 implement done'), /done in 45s$/);
     assert.match(show(T, 'api #1 implement done'), /done in 45s · 1 session · ≈ \$0\.10$/);
   }));
+  test('the target is padded to the longest served target, so the bars line up', () => noColour(() => {
+    const { show } = setup({ targets: ['job-search', 'issue-to-pr-factory'] });
+    const a = show(T, 'job-search #7 implement started');
+    const b = show(T, 'issue-to-pr-factory #68 implement started');
+    assert.equal(a, `${T}  job-search          #7  │ ▶ implement started`);
+    assert.equal(a.indexOf('│'), b.indexOf('│'));
+    assert.equal(a.indexOf('#'), b.indexOf('#'));
+  }));
+  test('footer rows of served targets of different lengths line up', () => noColour(() => {
+    const { show } = setup({ columns: 120, targets: ['job-search', 'issue-to-pr-factory'] });
+    show(T, 'job-search #7 implement started');
+    show(T, 'issue-to-pr-factory #686 implement started');
+    const rows = show.footer();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].indexOf('implement'), rows[1].indexOf('implement'));
+    assert.equal(rows[0].indexOf('│'), rows[1].indexOf('│'));
+  }));
+  test('without served targets, a longer target seen later widens the tags after it', () => noColour(() => {
+    const { show } = setup();
+    show(T, 'web #1 implement started');
+    show(T, 'issue-to-pr-factory #2 implement started');
+    assert.equal(show(T, 'web #1 implement done'), `${T}  web                 #1  │ ✔ implement done in 0s`);
+  }));
   test('a link to an issue goes to its target\'s repo', () => noColour(() => {
     const show = screen({ repo: (target) => `me/${target}`, columns: undefined, stream: new PassThrough() });
     assert.match(show(T, 'api #1 explore promoted: queued'), /https:\/\/github\.com\/me\/api\/issues\/1$/);

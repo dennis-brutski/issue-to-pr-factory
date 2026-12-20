@@ -71,7 +71,7 @@ const botGh = gh.asBot(cfg.botGhDir);
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
-const show = screen({ repo: (target) => repos[target ?? ''] ?? cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: () => cfg.pollSec }); // read each poll: the cockpit may change it
+const show = screen({ repo: (target) => repos[target ?? ''] ?? cfg.repo, columns: process.stdout.columns, stream: process.stdout, now: Date.now, pollSec: () => cfg.pollSec, targets: Object.keys(repos) }); // read each poll: the cockpit may change it
 // On a terminal the footer goes under the log, and Ctrl-C arrives as a key: it does what SIGINT does.
 const out = terminalLog({ show, out: process.stdout, input: process.stdin, env: process.env, targets: Object.keys(repos),
   stop: (issue, target) => stopRun(bundles, issue, target), onInterrupt: process.emit.bind(process, 'SIGINT') });
