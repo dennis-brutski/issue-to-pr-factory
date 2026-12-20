@@ -63,3 +63,10 @@ test('the session chip says who logged the row on hover', () => {
     'Logged by the implement agent session', 'Logged by the factory itself',
   ]);
 });
+
+test('a thinking row says thinking once', () => {
+  const row = mount(ActivityFeed, { props: { activity: [line('🧠 thinking', NOW - 5000), line('📖 a', NOW - 2000)] } }).find('.fr');
+  expect(row.find('.fr-name').text()).toBe('thinking');
+  expect(row.find('.fr-arg').text()).toBe('');
+  expect(row.find('.fr-arg').attributes('title')).toBeUndefined();
+});
