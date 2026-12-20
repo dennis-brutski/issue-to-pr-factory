@@ -1,5 +1,5 @@
 # issue-to-pr-factory
-[![CI](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain) [![Branch coverage](https://raw.githubusercontent.com/dennis-brutski/issue-to-pr-factory/badges/coverage.svg)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://raw.githubusercontent.com/dennis-brutski/issue-to-pr-factory/badges/ci.svg)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain) [![Branch coverage](https://raw.githubusercontent.com/dennis-brutski/issue-to-pr-factory/badges/coverage.svg)](https://github.com/dennis-brutski/issue-to-pr-factory/actions/workflows/ci.yml?query=branch%3Amain)
 
 A software factory for maintainers: each person runs their own factory, with their own bot and Claude plan, on one repo or many. It turns labelled GitHub issues into checked pull requests, with Claude Code agents confined in a sandbox.
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { coverageBadge } from '../badge.mjs';
+import { ciBadge, coverageBadge } from '../badge.mjs';
 
 const script = fileURLToPath(new URL('../badge.mjs', import.meta.url));
 const width = (svg) => Number(/<svg[^>]* width="([\d.]+)"/.exec(svg)[1]);
@@ -59,5 +59,48 @@ test('run as a script with a bad number, it fails and says why', () => {
   const r = spawnSync(process.execPath, [script, 'abc'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /badge cannot be made: branch coverage is not a number: 'abc'/);
+  assert.equal(r.stdout, '');
+});
+
+test('the CI badge says CI and passing or failing', () => {
+  for (const state of ['passing', 'failing']) {
+    const svg = ciBadge(state);
+    assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(svg, new RegExp(`<title>CI: ${state}</title>`));
+    assert.match(svg, />CI</);
+    assert.match(svg, new RegExp(`>${state}<`));
+  }
+});
+
+test('white CI badge text has at least 4.5:1 contrast on every background colour, passing and failing (WCAG AA, BITV)', () => {
+  for (const state of ['passing', 'failing']) {
+    const svg = ciBadge(state);
+    assert.match(svg, /<text x="[\d.]+" y="14" fill="#FFFFFF"/);
+    const stops = [...svg.matchAll(/stop-color="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1]);
+    assert.equal(stops.length, 4);
+    for (const colour of stops) assert.ok(contrast(colour, '#FFFFFF') >= 4.5, `${state} ${colour}: ${contrast(colour, '#FFFFFF').toFixed(2)}:1`);
+  }
+});
+
+test('the passing CI badge has the coverage badge green, the failing one another colour', () => {
+  const green = /stop-color="#1A7F37"/;
+  assert.match(ciBadge('passing'), green);
+  assert.doesNotMatch(ciBadge('failing'), green);
+});
+
+test('the CI badge refuses any state but passing and failing', () => {
+  for (const bad of ['', 'success', 'Passing', 'failure', 'passing<script>', undefined]) {
+    assert.throws(() => ciBadge(/** @type {string} */ (bad)), /not passing or failing/, String(bad));
+  }
+});
+
+test('run as a script with ci and a state, it prints the CI badge', () => {
+  assert.equal(execFileSync(process.execPath, [script, 'ci', 'failing'], { encoding: 'utf8' }), ciBadge('failing'));
+});
+
+test('run as a script with ci and a bad state, it fails and says why', () => {
+  const r = spawnSync(process.execPath, [script, 'ci', 'success'], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /badge cannot be made: CI state is not passing or failing: 'success'/);
   assert.equal(r.stdout, '');
 });
