@@ -62,7 +62,7 @@ const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'runni
       <template v-if="current">
         <span :class="['cur', parked && 'parked']">{{ parked ? '⏸' : '▶' }} {{ current.name }}</span>
         <span
-          class="mono dim ell"
+          class="mono dim cmd"
           data-step
         >{{ run.step ?? '' }}</span>
       </template>
@@ -78,6 +78,7 @@ const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'runni
 .row{display:flex;gap:.5rem;align-items:center;min-width:0}
 .title{font-weight:600;flex:1}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cmd{min-width:0;overflow-wrap:anywhere}
 .chev{color:var(--text-3);flex:none}
 .sub{font-size:var(--t-sm)}
 .cur{color:var(--run);font-weight:600;white-space:nowrap}.cur.parked{color:var(--wait)}
