@@ -84,6 +84,13 @@ describe('each line kind reads back what its writer made', () => {
     assert.equal(shortStep(`📖 ${'x'.repeat(101)}`), `📖 ${'x'.repeat(99)}…`);
   });
 
+  test('shortStep gives one line: the command without its description', () => {
+    assert.equal(shortStep('⚙ # Run the tests\ncd web\n\n  npm test'), '⚙ cd web npm test');
+    assert.equal(shortStep('⚙ # Run the tests\n# a comment\nnpm test'), '⚙ # a comment npm test');
+    assert.equal(shortStep('⚙ # only a comment'), '⚙ # only a comment');
+    assert.equal(shortStep(`⚙ # Run\n${'x'.repeat(60)}\n${'y'.repeat(60)}`), `⚙ ${'x'.repeat(60)} ${'y'.repeat(38)}…`);
+  });
+
   test('a step that runs long', () => {
     assert.equal(samples.longStep, '#12 implement · ⏳ 2m on: npm test');
     assert.deepEqual(readLongStep(samples.longStep), { issue: 12, name: 'implement', waited: '2m', step: 'npm test', text: '⏳ 2m on: npm test' });

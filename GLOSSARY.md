@@ -9,7 +9,7 @@ It reads back only the issue number and that list, from its own part between `Cl
 
 **setupHosts**: the hosts a target's setup may reach, on port 443, through the factory's proxy (`lib/proxy.mjs`); setup has no other network. `null`, the default, means the full network, with a warning at startup.
 
-**step**: what an agent session does right now, read from claude's event stream (`stepOf` in `lib/agent.mjs`): a command, a read, an edit, another tool, or the model's turn. Logged as `#n <session> step: …`; the screen never prints those lines, it shows the newest one per session in the live footer (`lib/live.mjs`).
+**step**: what an agent session does right now, read from claude's event stream (`stepOf` in `lib/agent.mjs`): a command, a read, an edit, another tool, or the model's turn. A command keeps its line breaks, with its description first as `# …`. Logged as `#n <session> step: …`; the screen never prints those lines, it shows the newest one per session in the live footer (`lib/live.mjs`).
 
 **idle limit**: `sessionIdleMin`. A session that starts no new step for that long is stopped as stuck (`no new step for … min`). It stays above `commandMaxMin`, the longest one command may run, because a running command shows no new step.
 

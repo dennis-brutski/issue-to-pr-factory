@@ -281,7 +281,7 @@ test('stepOf maps the stream to steps, paths relative to the worktree', () => {
   const w = '/r/worktrees/issue-7';
   assert.equal(stepOf(init, w), '🧠 thinking');
   assert.equal(stepOf(toolResult, w), '🧠 thinking');
-  assert.equal(stepOf(toolUse('Bash', { command: 'npm test\nnpm run lint', description: 'x' }), w), '⚙ npm test npm run lint');
+  assert.equal(stepOf(toolUse('Bash', { command: 'npm test\nnpm run lint', description: 'x' }), w), '⚙ # x\nnpm test\nnpm run lint');
   assert.equal(stepOf(toolUse('Read', { file_path: `${w}/lib/a.mjs` }), w), '📖 lib/a.mjs');
   assert.equal(stepOf(toolUse('Read', { file_path: '/etc/hosts' }), w), '📖 /etc/hosts');
   assert.equal(stepOf(toolUse('Grep', { pattern: 'runAgent', path: w }), w), '📖 runAgent');
@@ -316,15 +316,30 @@ test('stepOf strips escape codes and control characters, and cuts long text', ()
   assert.equal(stepOf(toolUse('\x1b[31mEvil', {}), '/w'), '🔧 Evil');
 });
 
-test('stepOf turns line breaks into spaces, and an open escape sequence hides only its own line', () => {
+test('stepOf keeps the line breaks of a command, and an open escape sequence hides only its own line', () => {
   const of = (command) => stepOf(toolUse('Bash', { command }), '/w');
-  assert.equal(of("node - <<'EOF'\r\nrun()\n\nEOF\n"), "⚙ node - <<'EOF' run() EOF");
-  assert.equal(of('echo a\x1b]0;title\nnpm test'), '⚙ echo a npm test');
+  assert.equal(of("node - <<'EOF'\r\nrun()\n\n  x\nEOF\n"), "⚙ node - <<'EOF'\nrun()\n\n  x\nEOF");
+  assert.equal(of('echo a\x1b]0;title\nnpm test'), '⚙ echo a\nnpm test');
+});
+
+test('stepOf puts the description of a command first, as one clean line of at most 100 characters', () => {
+  const of = (description, command = 'npm test') => stepOf(toolUse('Bash', { command, description }), '/w');
+  assert.equal(of('Run\nthe \x1b[31mtests\x07'), '⚙ # Run the tests\nnpm test');
+  assert.equal(of('d'.repeat(100)), `⚙ # ${'d'.repeat(100)}\nnpm test`);
+  assert.equal(of('d'.repeat(101)), `⚙ # ${'d'.repeat(99)}…\nnpm test`);
+  assert.equal(of(' \n '), '⚙ npm test');
+  assert.equal(of('Run', 'x'.repeat(1000)), `⚙ # Run\n${'x'.repeat(1000)}`);
+  assert.equal(of('Run', 'x'.repeat(1001)), `⚙ # Run\n${'x'.repeat(999)}…`);
 });
 
 test('interpret: an idle stop names a long last step in at most 100 characters', () => {
   const { reason } = interpret({ code: null, timedOut: false, idle: true, stderr: '', stdout: '' }, 120, { idleMin: 25, lastStep: `⚙ ${'x'.repeat(500)}` });
   assert.equal(reason, `no new step for 25 min (last: ⚙ ${'x'.repeat(99)}…)`);
+});
+
+test('interpret: an idle stop names the command of a script on one line, without its description', () => {
+  const { reason } = interpret({ code: null, timedOut: false, idle: true, stderr: '', stdout: '' }, 120, { idleMin: 25, lastStep: '⚙ # Run the tests\ncd web\nnpm test' });
+  assert.equal(reason, 'no new step for 25 min (last: ⚙ cd web npm test)');
 });
 
 test('runAgent hands each step to onStep and writes the whole stream to the log', async () => {
