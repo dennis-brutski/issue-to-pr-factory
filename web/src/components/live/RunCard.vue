@@ -106,7 +106,7 @@ const listed = ref(false);
         {{ since(run.lastStepAt ?? step.at) }}
       </div>
       <div
-        class="mono dim cmd ell"
+        class="mono dim cmd"
         :title="run.step ?? ''"
       >
         {{ run.step }}
@@ -155,13 +155,12 @@ const listed = ref(false);
 .pause{color:var(--wait)}
 .now-h{display:flex;align-items:center;gap:.5rem;min-width:0}
 .now-t{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;grid-row:span 2}.now-t.parked{color:var(--wait)}
-.cmd{font-size:var(--t-sm)}
-.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cmd{font-size:var(--t-sm);min-width:0;overflow-wrap:anywhere;max-height:10rem;overflow-y:auto}
 .uline{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
 .uline b{font-family:var(--f-mono);font-weight:500;color:var(--text);font-size:var(--t-sm);margin-left:.25rem}
 .uline .denied{color:var(--wait);font-weight:600}.uline .denied b{color:inherit}
 .uline button{padding:0;border:0;background:none;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:.2em}
 .listed{padding:0 1.1rem .8rem}
 .rc .feed{border-top:1px solid var(--line);max-height:10rem;flex:none}
-.rc :deep(.fr){grid-template-columns:1rem 4.4rem 1rem 3rem minmax(0,1fr) auto;padding:.3rem 1.1rem}
+.rc :deep(.fr){grid-template-columns:1rem 4.4rem 1rem 4rem minmax(0,1fr) auto;padding:.3rem 1.1rem}
 </style>

@@ -3380,6 +3380,23 @@ describe('live steps and stopping by hand', () => {
     assert.deepEqual(logs.filter((m) => m.includes(' step: ')), ['#1 factory step: setup', '#1 gate step: 🧠 thinking', '#1 gate step: ⚙ npm test']);
   });
 
+  test('a long command is logged in full as a step, and cut in the long-step line', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const logs = [];
+    const d = fakes({});
+    d.deps.log = (m) => logs.push(m);
+    const h = held();
+    d.deps.runAgent = h.runAgent;
+    const done = runItem(issue, 'implement', d.deps, 4201);
+    const a = await h.started;
+    a.onStep(`⚙ ${'x'.repeat(500)}`);
+    t.mock.timers.tick(120_000);
+    assert.ok(logs.includes(`#1 gate step: ⚙ ${'x'.repeat(500)}`));
+    assert.equal(logs.at(-1), `#1 gate · ⏳ 2m on: ⚙ ${'x'.repeat(99)}…`);
+    h.finish();
+    await done;
+  });
+
   test('a step that runs long is logged at 2 minutes, then every 5, until the step changes', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const logs = [];

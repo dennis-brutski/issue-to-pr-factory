@@ -52,7 +52,19 @@ test('the step that runs shows with its command', () => {
   }));
   expect(card.text()).toContain('▶ setup');
   expect(card.find('[data-step]').text()).toBe('npm ci');
-  expect(card.find('[data-step]').classes()).toContain('ell');
+  expect(card.find('[data-step]').classes()).not.toContain('ell');
+});
+
+test('a long command shows in full, not cut with an ellipsis', () => {
+  const long = `node --test ${'test/a-long-name.test.mjs '.repeat(5)}`.trim();
+  const card = mountCard(makeRun({
+    stage: 'explore', step: long,
+    steps: [{ name: 'setup', kind: 'factory', at: NOW - 60_000, failed: false }],
+  }));
+  const step = card.find('[data-step]');
+  expect(step.text()).toBe(long);
+  expect(step.classes()).toContain('cmd');
+  expect(step.classes()).not.toContain('ell');
 });
 
 test('the stage chip explains itself on hover', () => {

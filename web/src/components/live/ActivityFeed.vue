@@ -88,13 +88,14 @@ onMounted(toBottom);
 
 <style scoped>
 .feed{list-style:none;margin:0;padding:.3rem 0;overflow:auto;flex:1;min-height:0}
-.fr{display:grid;grid-template-columns:1rem 5rem 1rem 3.25rem minmax(0,1fr) auto;align-items:center;gap:.6rem;padding:.34rem 1rem;font-size:var(--t-sm)}
+.fr{display:grid;grid-template-columns:1rem 5rem 1rem 4rem minmax(0,1fr) auto;align-items:baseline;gap:.6rem;padding:.34rem 1rem;font-size:var(--t-sm)}
 .fr:hover{background:var(--surface-2)}
 .fr.empty{display:block}
+.fr-st,.fr-tool{height:1lh;align-self:start}
 .fr-st{display:grid;place-items:center;color:var(--done)}
 .fr-tool{color:var(--text-2);display:grid;place-items:center}
-.fr-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fr-arg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-name{font-weight:500}
+.fr-arg{color:var(--text-2);min-width:0;overflow-wrap:anywhere}
 .fr-dur{color:var(--text-3);font-size:var(--t-xs);text-align:right}
 .fr-run{background:var(--run-bg)}.fr-run .fr-dur,.fr-run .fr-st{color:var(--run)}
 .live{width:.6rem;height:.6rem;border-radius:50%;background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite;display:inline-block;flex:none}

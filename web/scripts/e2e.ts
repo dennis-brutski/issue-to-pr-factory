@@ -167,6 +167,51 @@ test('a History run opens from the list, and the page switches between its runs'
   assert.deepEqual(writes(), []);
 });
 
+// One run on a desk, the run cards, and a phone's run page. `command` is the box with the running command; the phone's always wrapped.
+for (const [width, hash, command] of [[1440, '#/live', '.ro-cmd'], [2560, '#/live', '.rc .cmd'], [390, '#/run/214', null]] as const) {
+  test(`a long command wraps and nothing in the activity is cut at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(hash);
+    if (width === 390) await page.locator('summary', { hasText: 'Activity' }).click();
+    await page.locator('.fr-arg').first().waitFor(WAIT);
+    const long = `cd ..; bash tool/check.sh test app/test/${'a_long_name_'.repeat(12)}test.dart`;
+    for (const selector of ['.fr-arg', ...(command ? [command] : [])]) {
+      const box = await page.locator(selector).first().evaluate((el, text) => {
+        const before = el.getBoundingClientRect().height;
+        el.textContent = text;
+        return { before, after: el.getBoundingClientRect().height, scroll: el.scrollWidth, client: el.clientWidth };
+      }, long);
+      assert.ok(box.after > box.before, `${selector} should grow with a long command: ${JSON.stringify(box)}`);
+      assert.ok(box.scroll <= box.client, `${selector} should not be cut: ${JSON.stringify(box)}`);
+    }
+    const names = await page.locator('.fr-name').evaluateAll((els) => els.map((el) => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth })));
+    assert.ok(names.some((n) => n.text === 'thinking'), 'a thinking step should show');
+    for (const n of names) assert.ok(n.scroll <= n.client, `the name should not be cut: ${JSON.stringify(n)}`);
+  });
+}
+
+// The longest command the factory sends is 1,000 characters.
+for (const [width, command] of [[1440, '.ro-cmd'], [2560, '.rc .cmd'], [390, '.pcard .cmd']] as const) {
+  test(`a 1,000-character command scrolls inside its box on Live at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open('#/live');
+    await page.locator(command).first().waitFor(WAIT);
+    const box = await page.locator(command).first().evaluate((el) => {
+      el.textContent = 'node --test a.mjs '.repeat(60).slice(0, 1000);
+      el.scrollTop = el.scrollHeight;
+      const parent = el.parentElement as HTMLElement;
+      const style = getComputedStyle(parent);
+      return {
+        height: el.getBoundingClientRect().height, max: 10 * parseFloat(getComputedStyle(document.documentElement).fontSize), scrolled: el.scrollTop, hidden: el.scrollHeight - el.clientHeight,
+        width: el.getBoundingClientRect().width, row: parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+    assert.ok(box.height <= box.max + 1, `${command} should stay at most 10rem tall: ${JSON.stringify(box)}`);
+    assert.ok(box.hidden > 0 && Math.abs(box.scrolled - box.hidden) <= 1, `${command} should scroll to its end: ${JSON.stringify(box)}`);
+    if (width === 390) assert.ok(Math.abs(box.width - box.row) < 1, `${command} should fill the card's width: ${JSON.stringify(box)}`);
+  });
+}
+
 /** The running pipeline node's ring and its pulsing dot on Live, in the normal or the compact size. */
 const runningNode = (compact: boolean) => page.locator(`.nd.st-running${compact ? '.compact' : ':not(.compact)'}`).first();
 

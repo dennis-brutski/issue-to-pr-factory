@@ -32,6 +32,14 @@ test('an agent step names its session; with no lastStepAt it counts from the ste
   expect(r.find('.ro-foot').text()).toBe('session implement');
 });
 
+test('a long command shows in full, not cut with an ellipsis', () => {
+  const long = `node --test ${'test/a-long-name.test.mjs '.repeat(5)}`.trim();
+  const run = makeRun({ steps: [{ name: 'implement', kind: 'agent', at: NOW, failed: false }], session: 'implement', step: long });
+  const cmd = mount(NowReadout, { props: { run } }).find('.ro-cmd');
+  expect(cmd.text()).toBe(long);
+  expect(cmd.classes()).not.toContain('ell');
+});
+
 test('a run with no steps shows nothing', () => {
   expect(mount(NowReadout, { props: { run: makeRun() } }).find('.readout').exists()).toBe(false);
 });

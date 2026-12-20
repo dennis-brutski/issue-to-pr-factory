@@ -4,7 +4,7 @@ import * as lines from '../lib/log-lines.mjs';
 
 const {
   factoryStarted, stopping, finishing, stopped, readPhase, warning, readWarning, check, readCheck, runStarted, readRunStarted,
-  sessionStarted, sessionEnded, readSession, step, readStep, longStep, readLongStep, checksFailed, readChecksFailed,
+  sessionStarted, sessionEnded, readSession, step, readStep, shortStep, longStep, readLongStep, checksFailed, readChecksFailed,
   runEnded, readRunEnd, RUN_ENDS, indented, unindented, requeued, readRequeued, worktreeRemoved, readWorktreeRemoved,
   usageLine, readUsage, waitStarted, readWait,
 } = lines;
@@ -77,6 +77,11 @@ describe('each line kind reads back what its writer made', () => {
     assert.equal(samples.step, '#12 gate step: Read lib/a.mjs');
     assert.deepEqual(readStep(samples.step), { issue: 12, name: 'gate', text: 'Read lib/a.mjs' });
     assert.deepEqual(readStep(step(3, 'factory', 'running checks')), { issue: 3, name: 'factory', text: 'running checks' });
+  });
+
+  test('shortStep cuts a step to its icon and 100 characters', () => {
+    assert.equal(shortStep(`⚙ ${'x'.repeat(100)}`), `⚙ ${'x'.repeat(100)}`);
+    assert.equal(shortStep(`📖 ${'x'.repeat(101)}`), `📖 ${'x'.repeat(99)}…`);
   });
 
   test('a step that runs long', () => {
