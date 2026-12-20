@@ -264,6 +264,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 .denied-n{font-weight:400;font-size:var(--t-xs)}
 summary{display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none}
 .act-n{font-weight:400;font-size:var(--t-sm)}
+.act[open] summary .ico{transform:rotate(90deg)}
 .act :deep(.feed){max-height:20rem}
 .act :deep(.fr){min-height:2.75rem;align-items:center}
 .act :deep(.fr.empty){display:flex}

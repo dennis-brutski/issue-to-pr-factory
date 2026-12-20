@@ -116,9 +116,9 @@ const follow = () => emit('update:picked', null);
 <style scoped>
 .sa{height:var(--step-area,220px);flex:none;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--bg);overflow:hidden}
 .sa.following{border-color:color-mix(in srgb,var(--run) 45%,transparent)}
-.sa-h{display:flex;align-items:center;gap:.65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
+.sa-h{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
 .sa-i{color:var(--text-3);flex:none}
-.sa-t{flex:1;min-width:0}
+.sa-t{flex:1 1 12rem;min-width:0}
 .sa-title{font-size:var(--t-md);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa-meta{font-size:var(--t-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa-follow{display:inline-flex;align-items:center;gap:.4rem;font-size:var(--t-sm);color:var(--run);white-space:nowrap;flex:none}

@@ -115,12 +115,12 @@ if (!settings.settings) void settings.load();
       </div>
       <div class="hero-b">
         <RunPipeline :run="run" />
+        <NowReadout
+          :key="runKey(run)"
+          v-model:picked="picked"
+          :run="run"
+        />
       </div>
-      <NowReadout
-        :key="runKey(run)"
-        v-model:picked="picked"
-        :run="run"
-      />
     </BaseCard>
     <div class="bottom">
       <BaseCard
