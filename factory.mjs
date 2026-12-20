@@ -15,7 +15,7 @@ import { runItem } from './lib/stages.mjs';
 import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tickTargets, housekeeping, noteCalls, freshRead, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
+import { recover, tickTargets, housekeepTargets, noteCalls, freshRead, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -233,8 +233,9 @@ async function startCockpit() {
     const dir = process.env.FACTORY_PAGE_DIR || factoryRoot;
     const others = await readOthers(Object.keys(repos), readOpts);
     const routes = cockpitTargets({ others, targets: bundles.map((b) => ({ cfg: b.cfg, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
-      // The inbox takes the labelled items from the poll's last read of the target, while nothing the factory did since may have changed them.
-      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access, snapshot: () => freshRead(state, b.cfg.target),
+      // The inbox takes the labelled items from the poll's last read of the target, while nothing the factory did since may have changed them
+      // and polls still read the target (freshRead).
+      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access, snapshot: () => freshRead(state, b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }),
         settings: { dir, file: b.settings.file, layers: b.settings.layers, others: bundles.filter((o) => o !== b).map((o) => o.settings) } }) })) });
     const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
     // Another factory, serving other targets, may have the port: this one takes a free port instead.
@@ -271,10 +272,9 @@ try {
     // One read of each target's repo (tickTargets waits for all of them, so one that hangs stops every target from
     // starting runs; see the limit there), then each target's housekeeping from what that read shows changed:
     // worktrees of finished issues removed, the merged comment on auto-merged pull requests, closed stops cleared.
+    // tickTargets itself removes a finished worktree whose issue starts again, before the run.
     const started = await tickTargets(shared, bundles, state);
-    await Promise.all(bundles.filter((b) => !b.halted()).map(async (b) => {
-      try { await housekeeping(b, b.running, state); } catch (e) { haltTarget(b, e); }
-    }));
+    await housekeepTargets(shared, bundles, state);
     if (!goingOn().length) {
       throw new Error(several ? `every target halted: ${bundles.map((b) => `${b.cfg.target}: ${b.board.halted()}`).join('; ')}` : bundles[0].board.halted() ?? '');
     }

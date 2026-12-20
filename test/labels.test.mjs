@@ -154,4 +154,10 @@ describe('clearStop', () => {
     assert.equal(await r.labels.clearStop(7), false);
     assert.deepEqual(r.logs, ['#7 could not remove agent:needs-human: GitHub is down']);
   });
+  test('throws without a line of its own when GitHub is unavailable', async () => {
+    const logs = [];
+    const gh = { removeLabel: async () => { throw new Error('gh: Service Unavailable (HTTP 503)'); } };
+    await assert.rejects(itemLabels({ cfg: config, gh, log: (m) => logs.push(m) }).clearStop(7), /HTTP 503/);
+    assert.deepEqual(logs, []);
+  });
 });

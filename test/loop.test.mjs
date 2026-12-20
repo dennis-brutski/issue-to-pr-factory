@@ -10,7 +10,7 @@ import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
 import { tempDir } from './fakes/tmp.mjs';
-import { reportMerged, clearClosedStops, tickTargets, housekeeping, noteCalls, freshRead } from '../lib/loop.mjs';
+import { reportMerged, clearClosedStops, tickTargets, housekeeping, housekeepTargets, noteCalls, freshRead } from '../lib/loop.mjs';
 import { autoMergedOnPull, pullRequest } from '../lib/comments.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
@@ -1187,10 +1187,10 @@ describe('one read per poll', () => {
       runItem: async () => ({ outcome: 'done' }),
       gh: {
         readRepo: ask('readRepo', () => { if (t.snap instanceof Error) throw t.snap; return { ...t.snap }; }), // a new read each poll, as GitHub's
-        listMergedPullRequests: ask('listMergedPullRequests', () => { if (t.mergedFails) throw new Error('GitHub is down'); return []; }),
-        closedWithLabel: ask('closedWithLabel', () => t.closed ?? []),
-        isFinished: ask('isFinished', (c, n) => (o.finished ?? []).includes(n)),
-        removeLabel: ask('removeLabel', () => {}),
+        listMergedPullRequests: ask('listMergedPullRequests', () => { if (t.restFails) throw t.restFails; if (t.mergedFails) throw new Error('GitHub is down'); return []; }),
+        closedWithLabel: ask('closedWithLabel', () => { if (t.restFails) throw t.restFails; return t.closed ?? []; }),
+        isFinished: ask('isFinished', (c, n) => { if (t.askFails) throw t.askFails; return (o.finished ?? []).includes(n); }),
+        removeLabel: ask('removeLabel', () => { if (t.labelFails) throw t.labelFails; }),
       },
     };
     return t;
@@ -1201,7 +1201,7 @@ describe('one read per poll', () => {
   const poll = async (sh, ts, state) => {
     const started = await tickTargets(sh, ts.map((t) => t.bundle), state);
     await settle(ts);
-    for (const t of ts) await housekeeping(t.bundle, t.bundle.running, state);
+    await housekeepTargets(sh, ts.map((t) => t.bundle), state);
     return started;
   };
   const asked = (t) => { const c = t.calls; t.calls = []; return c; };
@@ -1394,6 +1394,129 @@ describe('one read per poll', () => {
     assert.deepEqual(polls.map((p, i) => (p ? i : null)).filter((i) => i !== null), [0, 5, 10]);
   });
 
+  test('a closed issue\'s worktree is removed though its pull request is still open', async () => {
+    const a = target('a', { worktrees: [4], snap: { items: [], pulls: [{ ...pr(10, 4), headRepo: 'example/a' }], openIssues: [] } });
+    await poll(shared([]), [a], loopState());
+    assert.deepEqual(a.removed, [4]);
+    assert.ok(!a.calls.includes('isFinished'), a.calls.join(', '));
+  });
+
+  test('a failed question about a worktree is asked again on the next poll, and not after it worked', async () => {
+    const a = target('a', { worktrees: [5], snap: { items: [], pulls: [], openIssues: [5] } });
+    const state = loopState();
+    a.askFails = new Error('no network');
+    await poll(shared([]), [a], state);
+    assert.deepEqual(a.logs, ['#5 cleanup failed: no network']);
+    a.askFails = null;
+    asked(a);
+    await poll(shared([]), [a], state);
+    assert.ok(asked(a).includes('isFinished'));
+    await poll(shared([]), [a], state);
+    assert.deepEqual(asked(a), ['readRepo']);
+  });
+
+  // A target whose issue 3 starts while a worktree for it is there; `order` is what happened to them.
+  const leftover = (o = {}) => {
+    const a = target('a', { worktrees: [3], snap: { items: [issue(3)], pulls: [], openIssues: [3] }, ...o });
+    const order = [];
+    a.bundle.ws.removeWorktree = async (n) => { order.push(`removed ${n}`); };
+    a.bundle.runItem = async (item) => { order.push(`run ${item.number}`); return { outcome: 'done' }; };
+    return { a, order };
+  };
+
+  test('a finished worktree is removed before a new run of its issue starts, on any poll', async () => {
+    const { a, order } = leftover({ finished: [3] });
+    const start = a.snap;
+    a.snap = { items: [], pulls: [], openIssues: [3] };
+    const state = loopState();
+    a.askFails = new Error('no network'); // so the first poll leaves it
+    await poll(shared([]), [a], state);
+    a.askFails = null;
+    a.snap = start;
+    await poll(shared([]), [a], state);
+    assert.deepEqual(order.slice(0, 2), ['removed 3', 'run 3']);
+  });
+
+  test('a worktree that is not finished, or has an open pull request, is kept for the run', async () => {
+    const stopped = leftover();
+    await tickTargets(shared([]), [stopped.a.bundle], loopState());
+    await settle([stopped.a]);
+    assert.deepEqual(stopped.order, ['run 3']);
+    const open = leftover({ finished: [3], snap: { items: [issue(3)], pulls: [{ ...pr(10, 3), headRepo: 'example/a' }], openIssues: [3] } });
+    await tickTargets(shared([]), [open.a.bundle], loopState());
+    await settle([open.a]);
+    assert.deepEqual(open.order, ['run 3']);
+    assert.ok(!open.a.calls.includes('isFinished'));
+  });
+
+  test('a run waits for the next poll when nobody can say whether its old worktree is finished', async () => {
+    const { a, order } = leftover({ finished: [3] });
+    const state = loopState();
+    a.askFails = new Error('no network');
+    assert.deepEqual(await tickTargets(shared([]), [a.bundle], state), []);
+    assert.deepEqual(a.logs, ['#3 cleanup failed: no network']);
+    a.askFails = null;
+    assert.deepEqual(await tickTargets(shared([]), [a.bundle], state), [{ target: 'a', item: 3 }]);
+    await settle([a]);
+    assert.deepEqual(order, ['removed 3', 'run 3']);
+  });
+
+  test('GitHub unavailable while asking about an old worktree: nothing starts, one factory line', async () => {
+    const { a, order } = leftover();
+    const b = target('b', { snap: { items: [issue(4)], pulls: [], openIssues: [4] } });
+    a.askFails = down();
+    const lines = [];
+    assert.deepEqual(await poll(shared(lines), [a, b], loopState()), []);
+    assert.deepEqual(order, []);
+    assert.equal(lines.length, 1, lines.join('\n'));
+    assert.deepEqual([...a.logs, ...b.logs], []);
+  });
+
+  test('a stop asked for while a worktree is looked at starts nothing', async () => {
+    const { a, order } = leftover();
+    let stopping = false;
+    a.bundle.gh.isFinished = async () => { stopping = true; return false; };
+    assert.deepEqual(await tickTargets({ ...shared([]), stopping: () => stopping }, [a.bundle], loopState()), []);
+    assert.deepEqual(order, []);
+  });
+
+  test('the read works but the other calls fail with 503: one factory line per try, longer waits, and all is asked again after', async () => {
+    const snap = { items: [], pulls: [], openIssues: [3, 4, 5] };
+    const a = target('a', { worktrees: [3, 4, 5], snap }), b = target('b', { worktrees: [3, 4, 5], snap });
+    const state = loopState(), lines = [], tried = [];
+    for (const t of [a, b]) t.restFails = t.askFails = down();
+    for (let i = 0; i < 4; i++) {
+      await poll(shared(lines), [a, b], state);
+      const calls = asked(a);
+      tried.push(calls.includes('readRepo'));
+      assert.ok(calls.length <= 2, calls.join(', '));
+    }
+    assert.deepEqual(tried, [true, true, false, true]);
+    assert.equal(lines.length, 3, lines.join('\n'));
+    assert.match(lines[0], /^warning: GitHub is unavailable; next try in 5 min: .*HTTP 503/);
+    assert.match(lines[1], /next try in 10 min/);
+    assert.match(lines[2], /next try in 20 min/);
+    assert.deepEqual([...a.logs, ...b.logs], []);
+    for (const t of [a, b]) t.restFails = t.askFails = null;
+    for (let i = 0; i < 4; i++) await poll(shared(lines), [a, b], state);
+    assert.deepEqual(asked(a), ['readRepo', 'listMergedPullRequests', 'closedWithLabel', 'isFinished', 'isFinished', 'isFinished']);
+    assert.deepEqual(lines.slice(3), ['GitHub answers again']);
+  });
+
+  for (const [what, fail] of /** @type {const} */ ([['isFinished', 'askFails'], ['removeLabel', 'labelFails']])) {
+    test(`a rate limit on ${what} alone stops the housekeeping with one factory line`, async () => {
+      const a = target('a', { worktrees: [3, 4, 5], snap: { items: [], pulls: [], openIssues: [3, 4, 5] } });
+      a.closed = fail === 'labelFails' ? [7, 8] : [];
+      a[fail] = new Error('gh api failed: gh: API rate limit exceeded (HTTP 403)');
+      const lines = [];
+      await poll(shared(lines), [a], loopState());
+      assert.equal(a.calls.filter((c) => c === what).length, 1);
+      assert.equal(a.calls.at(-1), what);
+      assert.equal(lines.length, 1, lines.join('\n'));
+      assert.deepEqual(a.logs, []);
+    });
+  }
+
   test('no housekeeping on a poll that read nothing', async () => {
     const a = target('a', { snap: down(), worktrees: [5] });
     await poll(shared([]), [a], loopState());
@@ -1430,6 +1553,17 @@ describe('the read for the cockpit', () => {
     assert.equal(freshRead(state, 'b')?.at, 2000);
     await assert.rejects(noted.comment(b, 1, 'hi'), /down/);
     assert.equal(freshRead(state, 'b'), null, 'a failed call may have changed something too');
+  });
+
+  test('a halted target, an outage and a read older than about one poll give no read', async () => {
+    const state = loopState();
+    state.snapshots = new Map([['a', { at: 1000, snapshot: await gh.readRepo(a) }]]);
+    const opts = { halted: false, pollSec: 300, now: 301_000 };
+    assert.equal(freshRead(state, 'a', opts)?.at, 1000);
+    assert.equal(freshRead(state, 'a', { ...opts, halted: true }), null);
+    assert.equal(freshRead(state, 'a', { ...opts, now: 1000 + 2 * 300_000 }), null);
+    state.outage = { tries: 1, skip: 0 };
+    assert.equal(freshRead(state, 'a', opts), null);
   });
 
   test('no read yet: nothing; a call without a target notes nothing', async () => {
