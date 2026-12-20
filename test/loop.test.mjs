@@ -1291,6 +1291,59 @@ describe('one read per poll', () => {
     assert.ok(asked(a).includes('listMergedPullRequests'));
   });
 
+  test('a run that ended since the last read makes the next poll look, as its pull request may have come and gone between two reads', async () => {
+    const a = target('a', { snap: { items: [issue(3)], pulls: [], openIssues: [3] } });
+    const state = loopState(), clock = { now: NOW };
+    let end = () => {};
+    const ended = new Promise((resolve) => { end = () => resolve({ outcome: 'done' }); });
+    a.bundle.runItem = () => ended;
+    const next = async () => {
+      clock.now += 1000;
+      await tickTargets(shared([], clock), [a.bundle], state);
+      await housekeeping(a.bundle, a.bundle.running, state);
+      return asked(a);
+    };
+    await next();
+    assert.deepEqual(await next(), ['readRepo'], 'the run goes on');
+    clock.now += 500;
+    end();
+    await settle([a]);
+    a.snap = { items: [], pulls: [], openIssues: [] };
+    assert.deepEqual(await next(), ['readRepo', 'listMergedPullRequests', 'closedWithLabel']);
+    assert.deepEqual(await next(), ['readRepo']);
+  });
+
+  test('a run that ends after a poll has read GitHub makes the poll after it look too', async () => {
+    const a = target('a', { snap: { items: [issue(3)], pulls: [], openIssues: [3] } });
+    const state = loopState(), clock = { now: NOW };
+    const next = async () => {
+      clock.now += 1000;
+      await tickTargets(shared([], clock), [a.bundle], state);
+      clock.now += 1;
+      await settle([a]);
+      await housekeeping(a.bundle, a.bundle.running, state);
+      return asked(a);
+    };
+    await next();
+    a.snap = { items: [], pulls: [], openIssues: [] };
+    assert.ok((await next()).includes('listMergedPullRequests'));
+    assert.deepEqual(await next(), ['readRepo']);
+  });
+
+  test('closed stops are looked for when an item or a pull request the read listed before its stop is gone', async () => {
+    const other = { ...issue(7), assignees: ['somebody-else'] };
+    const a = target('a', { snap: { items: [other], pulls: [pr(10, 4)], openIssues: [7] } });
+    const state = loopState();
+    await poll(shared([]), [a], state);
+    asked(a);
+    a.snap = { items: [], pulls: [pr(10, 4)], openIssues: [] };
+    await poll(shared([]), [a], state);
+    assert.ok(asked(a).includes('closedWithLabel'), 'an item');
+    a.snap = { items: [], pulls: [], openIssues: [] };
+    await poll(shared([]), [a], state);
+    assert.ok(asked(a).includes('closedWithLabel'), 'a pull request');
+  });
+
   test('a failed merged list is tried again on the next poll', async () => {
     const a = target('a');
     a.mergedFails = true;
