@@ -63,7 +63,7 @@ test('the Now box shows the step, its kind, its time and the command', () => {
   expect(now.find('.chip').text()).toBe('factory');
   expect(now.find('[data-step-time]').text()).toBe('0:07');
   expect(now.find('.cmd').text()).toBe('npm test');
-  expect(now.find('.cmd').classes()).toContain('ell');
+  expect(now.find('.cmd').classes()).not.toContain('ell');
 });
 
 test('no step yet, no Now box', () => {

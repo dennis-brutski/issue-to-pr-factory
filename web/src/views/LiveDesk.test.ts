@@ -59,14 +59,15 @@ test('selecting another run in the route shows it', async () => {
   expect(desk.find('.head .tag').text()).toBe('#12');
 });
 
-test('a 120-character title and step have the ellipsis classes', async () => {
+test('a 120-character title has the ellipsis class, a 120-character step shows in full', async () => {
   const long = 'x'.repeat(120);
   const { desk } = await mountDesk([
     makeRun({ title: long, step: long, steps: [{ name: 'checks', kind: 'factory', at: NOW - 5000, failed: false }] }),
   ]);
   expect(desk.find('h1').text()).toBe(long);
   expect(desk.find('h1').classes()).toContain('ell');
-  expect(desk.find('.ro-cmd').classes()).toContain('ell');
+  expect(desk.find('.ro-cmd').text()).toBe(`$ ${long}`);
+  expect(desk.find('.ro-cmd').classes()).not.toContain('ell');
 });
 
 test('the header shows the stage, the branch and the link to the issue', async () => {
