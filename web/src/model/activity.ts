@@ -1,5 +1,5 @@
 // The tool of an activity line, from the icon the factory puts in front of it (lib/agent.mjs).
-import type { Activity } from '../types';
+import type { Activity, Run } from '../types';
 
 export type Tool = 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other';
 
@@ -53,4 +53,47 @@ export function closedLines(command: string, max: number): string {
 export function shortText(text: string): string {
   const { title, command } = commandOf(text);
   return `${text.startsWith('⚙ ') ? '⚙ ' : ''}${title || command.split('\n')[0]}`;
+}
+
+/**
+ * A step's full text, as the step area shows it: a command's description and every line; a Read or Edit its path; a
+ * factory step its command with a "$".
+ *
+ * @param {Activity} entry
+ * @returns {{ tool: Tool, title: string, lines: string[] }} title: '' for a command with no description
+ */
+export function stepText(entry: Activity): { tool: Tool; title: string; lines: string[] } {
+  const { tool, arg } = toolOf(entry);
+  if (tool === 'Bash') {
+    const { title, command } = commandOf(entry.text);
+    return { tool, title, lines: command.split('\n') };
+  }
+  if (tool === 'factory') return { tool, title: arg.split('\n')[0], lines: `$ ${arg}`.split('\n') };
+  if (tool === 'other') return { tool, title: arg.split('\n')[0], lines: arg.split('\n') };
+  return { tool, title: arg, lines: arg.split('\n') };
+}
+
+/**
+ * The step a run runs now, as an activity line: its last line when that is the step, else one made from the step.
+ *
+ * @param {Run} run
+ * @returns {Activity | null} null when the run has no step or has ended
+ */
+export function runningEntry(run: Run): Activity | null {
+  const step = run.steps.at(-1);
+  if (run.status !== 'running' || !run.step || !step) return null;
+  const last = run.activity.at(-1);
+  if (last?.text === run.step) return last;
+  return { session: step.kind === 'factory' ? 'factory' : (run.session ?? step.name), text: run.step, at: run.lastStepAt ?? step.at };
+}
+
+/**
+ * Whether two activity lines are the same step. The cockpit sends new copies with each state, so this compares values.
+ *
+ * @param {Activity} a
+ * @param {Activity | null} b
+ * @returns {boolean}
+ */
+export function sameStep(a: Activity, b: Activity | null): boolean {
+  return b !== null && a.at === b.at && a.session === b.session && a.text === b.text;
 }

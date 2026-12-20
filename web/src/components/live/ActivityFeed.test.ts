@@ -94,3 +94,33 @@ test('without chips a row has no session', () => {
   const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW)], chips: false } });
   expect(feed.find('.chip').exists()).toBe(false);
 });
+
+test('every row is a button that picks its step', async () => {
+  const a = line('📖 a', NOW - 5000);
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)] } });
+  const rows = feed.findAll('.fr');
+  expect(rows.map((r) => r.element.tagName)).toEqual(['BUTTON', 'BUTTON']);
+  await rows[0].trigger('click');
+  expect(feed.emitted('pick')).toEqual([[a]]);
+});
+
+test('the picked row is pressed and marked; with none picked, the running row is', async () => {
+  const a = line('📖 a', NOW - 5000);
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], running: true, picked: null } });
+  expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['false', 'true']);
+  expect(feed.findAll('.fr-on')).toHaveLength(1);
+  await feed.setProps({ picked: { ...a } });
+  expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['true', 'false']);
+  expect(feed.findAll('.fr')[0].classes()).toContain('fr-on');
+  expect(feed.findAll('.fr')[1].classes()).toEqual(expect.arrayContaining(['fr-run']));
+  expect(feed.findAll('.fr')[1].classes()).not.toContain('fr-on');
+});
+
+test('with no step area to pick into, rows are plain: no button, none pressed or marked', () => {
+  const a = line('📖 a', NOW - 5000);
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], picked: { ...a }, pickable: false } });
+  const rows = feed.findAll('.fr');
+  expect(rows.map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(rows.map((r) => r.attributes('aria-pressed'))).toEqual([undefined, undefined]);
+  expect(feed.findAll('.fr-on')).toHaveLength(0);
+});

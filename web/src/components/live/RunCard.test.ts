@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Run } from '../../types';
+import type { Activity, Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import { makeRun, NOW } from './fixtures';
 import { useCockpitStore } from '../../stores/cockpit';
@@ -26,6 +26,14 @@ afterEach(() => vi.useRealTimers());
 const running = makeRun({
   issue: 13, stage: 'review', title: 'Add a sort order', startedAt: NOW - 125_000, lastStepAt: NOW - 7000,
   step: 'npm test', steps: [{ name: 'checks', kind: 'factory', at: NOW - 7000, failed: false }],
+});
+
+const line = (text: string, at: number): Activity => ({ session: 'implement', text, at });
+
+/** A running agent run whose last activity line is its step. */
+const agentRun = (activity: Activity[]) => makeRun({
+  steps: [{ name: 'implement', kind: 'agent', at: NOW - 60_000, failed: false }], session: 'implement',
+  step: activity.at(-1)?.text ?? null, lastStepAt: activity.at(-1)?.at ?? null, activity,
 });
 
 test('the header has the tag, the stage, a small Stop and the title', () => {
@@ -57,29 +65,79 @@ test('the pipeline is compact', () => {
   expect(mountCard(running).findComponent(RunPipeline).props('compact')).toBe(true);
 });
 
-test('the Now box shows the step, its kind, its time and the command', () => {
-  const now = mountCard(running).find('.now');
+test('the Now bar shows the step, its kind, its time and the command', () => {
+  const card = mountCard(running);
+  const now = card.find('.now');
   expect(now.find('b').text()).toBe('checks');
   expect(now.find('.chip').text()).toBe('factory');
   expect(now.find('[data-step-time]').text()).toBe('0:07');
-  expect(now.find('.cmd').text()).toBe('npm test');
-  expect(now.find('.cmd').classes()).not.toContain('ell');
+  expect(now.find('[data-now-title]').text()).toBe('npm test');
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['$ npm test']);
 });
 
-test('the Now box shows the description of a command, and opens its lines', async () => {
-  const card = mountCard({ ...running, step: '⚙ # Write it\ncat > a <<E\nx\nE' });
-  expect(card.find('.now [data-title]').text()).toBe('Write it');
-  expect(card.find('.now .cmd').text()).toBe('cat > a <<E');
-  await card.find('.now button').trigger('click');
-  expect(card.findAll('.now .code li')).toHaveLength(3);
+test('the Now bar shows the description of a command; the step area all its lines', () => {
+  const card = mountCard(agentRun([line('⚙ # Write it\ncat > a <<E\nx\nE', NOW - 3000)]));
+  expect(card.find('.now [data-now-title]').text()).toBe('Write it');
+  expect(card.findAll('.sa .code li')).toHaveLength(3);
 });
 
-test('the time of the step is in the top row of the Now box', () => {
-  expect(mountCard(running).find('.now-h [data-step-time]').text()).toBe('0:07');
+test('a step with no title shows its first line in the Now bar and its full text in the step area', () => {
+  const card = mountCard(agentRun([line('⚙ cd web\nnpm test', NOW - 3000)]));
+  expect(card.find('.now [data-now-title]').text()).toBe('cd web');
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['cd web', 'npm test']);
 });
 
-test('no step yet, no Now box', () => {
+/** What the card shows above its usage line, as tags and classes, leaving out the lines inside the step area's scroll box. */
+function shapeAboveUsage(card: ReturnType<typeof mountCard>) {
+  const shape: string[] = [];
+  const walk = (el: Element) => {
+    if (el.classList.contains('uline')) return false;
+    shape.push(`${el.tagName}.${[...el.classList].join('.')}`);
+    if (el.classList.contains('code')) return true;
+    for (const child of el.children) if (walk(child) === false) return false;
+    return true;
+  };
+  walk(card.element);
+  return shape;
+}
+
+test('a 1-line step and a 60-line step with a title give the card the same shape above the usage line', async () => {
+  const one = line('⚙ npm test', NOW - 9000);
+  const card = mountCard(agentRun([one]));
+  const before = shapeAboveUsage(card);
+  const long = `⚙ # Write the usage model\n${Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n')}`;
+  await card.setProps({ run: agentRun([one, line(long, NOW - 1000)]) });
+  expect(card.findAll('.sa .code li')).toHaveLength(60);
+  expect(shapeAboveUsage(card)).toEqual(before);
+});
+
+test('a click on an older activity row shows it in the step area; a new step keeps it there; Back to now and Esc follow again', async () => {
+  const old = line('⚙ # Run it\nnpm test\nnpm run lint', NOW - 9000);
+  const card = mountCard(agentRun([old, line('📖 a.ts', NOW - 2000)]));
+  await card.findAll('.fr')[0].trigger('click');
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['npm test', 'npm run lint']);
+  expect(card.findAll('.fr')[0].attributes('aria-pressed')).toBe('true');
+  await card.setProps({ run: agentRun([old, line('📖 a.ts', NOW - 2000), line('📖 b.ts', NOW)]) });
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['npm test', 'npm run lint']);
+  expect(card.find('[data-newer]').text()).toBe('2 newer steps');
+  await card.find('.sa button').trigger('click');
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['b.ts']);
+  await card.findAll('.fr')[0].trigger('click');
+  await card.find('.sa .code').trigger('keydown', { key: 'Escape' });
+  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['b.ts']);
+  expect(card.find('[data-follow]').text()).toBe('Following now');
+});
+
+test('the Now bar is one row: the step area is below it', () => {
+  const card = mountCard(running);
+  expect(card.find('.now [data-step-time]').text()).toBe('0:07');
+  expect(card.find('.now .sa').exists()).toBe(false);
+  expect(card.find('.now + .sa').exists()).toBe(true);
+});
+
+test('no step yet, no Now bar and no step area', () => {
   expect(mountCard(makeRun()).find('.now').exists()).toBe(false);
+  expect(mountCard(makeRun()).find('.sa').exists()).toBe(false);
 });
 
 test('one usage line', () => {
@@ -95,7 +153,7 @@ test('a halted factory parks the Now box: a pause icon, the parked class, the wa
   useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'stopped', warnings: [], poll: null, nextCheckAt: null, runs: [running] });
   const now = mountCard(running).find('.now');
   expect(now.classes()).toContain('parked');
-  expect(now.find('.now-h .ico').exists()).toBe(true);
+  expect(now.find('.ico').exists()).toBe(true);
   expect(now.find('.live').exists()).toBe(false);
   expect(now.find('[data-step-time]').classes()).toContain('parked');
 });
@@ -105,7 +163,7 @@ test('a running factory keeps the live dot in the Now box', () => {
   const now = mountCard(running).find('.now');
   expect(now.classes()).not.toContain('parked');
   expect(now.find('.live').exists()).toBe(true);
-  expect(now.find('.now-h .ico').exists()).toBe(false);
+  expect(now.find('.ico').exists()).toBe(false);
 });
 
 test('the stage chip, the step kind and the usage line explain themselves on hover', () => {
@@ -134,4 +192,15 @@ test('a click on the denied count opens the list of refused calls under the usag
 test('while the first session runs, the usage line has dashes and says when they are counted', () => {
   const card = mountCard(makeRun({ session: 'implement', sessions: 1 }));
   expect(card.find('.uline').text()).toBe('cost–in–cached–out–sessions1denied0counted when a session ends');
+});
+
+test('an ended run has plain activity rows, and a step picked while it ran is no longer marked', async () => {
+  const old = line('📖 old.ts', NOW - 9000);
+  const card = mountCard(agentRun([old, line('📖 a.ts', NOW - 2000)]));
+  await card.findAll('.fr')[0].trigger('click');
+  await card.setProps({ run: { ...agentRun([old, line('📖 a.ts', NOW - 2000)]), status: 'done', endedAt: NOW, end: 'merged' } });
+  expect(card.find('.sa').exists()).toBe(false);
+  expect(card.findAll('.fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(card.findAll('.fr-on')).toHaveLength(0);
+  expect(card.findComponent(ActivityFeed).props('picked')).toBeNull();
 });

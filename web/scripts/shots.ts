@@ -40,6 +40,7 @@ const HALT = '[data-act="demo-halt"]';
 const halted = (width: number) => (width < 640 ? [] : ['[data-halted]']);
 const SCREENS: Screen[] = [
   { path: '/', hash: '', suffix: '', ready: liveReady },
+  { path: '/#/run/214', hash: '#/run/score-pad/412', suffix: '-run', ready: () => ['.sa .code li'] },
   { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
   { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
   {

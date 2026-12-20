@@ -167,12 +167,11 @@ test('a History run opens from the list, and the page switches between its runs'
   assert.deepEqual(writes(), []);
 });
 
-// One run on a desk, the run cards, and a phone's run page: the activity there, and the box with the running command.
-for (const [width, hash, box] of [[1440, '#/live', '.readout'], [2560, '#/live', '.rc .now'], [390, '#/run/214', '.vnow']] as const) {
+// One run on a desk, the run cards, and a phone's run page: the activity there, and what sits under the step area.
+for (const [width, hash, below] of [[1440, '#/live', '.bottom'], [2560, '#/live', '.rc .uline'], [390, '#/run/214', 'details.act']] as const) {
   test(`every step in the activity is one line, cut with an ellipsis, at ${width}px`, async () => {
     await page.setViewportSize({ width, height: 900 });
     await open(hash);
-    if (width === 390) await page.locator('summary', { hasText: 'Activity' }).click();
     await page.locator('.fr-arg').first().waitFor(WAIT);
     assert.equal(await page.locator('.fr-tool[aria-label="thinking"]').first().count(), 1, 'a thinking step should show');
     const row = await page.locator('.fr-arg', { has: page.locator('.fr-cmd') }).first().evaluate((el, text) => {
@@ -184,46 +183,74 @@ for (const [width, hash, box] of [[1440, '#/live', '.readout'], [2560, '#/live',
     assert.ok(row.scroll > row.client && row.overflow === 'ellipsis', `the row should be cut with an ellipsis: ${JSON.stringify(row)}`);
   });
 
-  test(`a script opens in a window that scrolls both ways, and closes again, at ${width}px`, async () => {
+  test(`what sits under the step area keeps its place while steps of 1 and 60 lines arrive, at ${width}px`, async () => {
     await page.setViewportSize({ width, height: 900 });
     await open(hash);
-    const now = page.locator(box).first();
-    await now.getByText('Write the score storage').waitFor(WAIT);
-    assert.equal(await now.locator('.cmd').textContent(), "cat > src/storage.js <<'E'");
-    await now.getByRole('button', { name: 'Show all 17 lines' }).click();
-    assert.equal(await now.locator('.code li').count(), 17);
-    const code = await now.locator('.code').evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
+    const area = page.locator('.sa').first();
+    await area.getByText('Write the score storage').first().waitFor(WAIT);
+    const place = async () => {
+      const [a, b] = await Promise.all([area.boundingBox(), page.locator(below).first().boundingBox()]);
+      assert.ok(a && b);
+      return { area: a.height, below: b.y };
+    };
+    const before = await place();
+    api.addStep(214, '⚙ npm test');
+    await area.locator('.code li', { hasText: /^npm test$/ }).waitFor(WAIT);
+    assert.deepEqual(await place(), before, 'a 1-line step should move nothing');
+    api.addStep(214, `⚙ # Write the usage model\n${Array.from({ length: 60 }, (_, i) => `echo line ${i + 1}`).join('\n')}`);
+    await area.getByText('Write the usage model').first().waitFor(WAIT);
+    assert.equal(await area.locator('.code li').count(), 60);
+    assert.deepEqual(await place(), before, 'a 60-line step should move nothing');
+  });
+
+  test(`a 200-character line scrolls inside the step area, not the page, at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(hash);
+    const area = page.locator('.sa').first();
+    await area.getByText('Write the score storage').first().waitFor(WAIT);
+    api.addStep(214, `⚙ node --test ${'a'.repeat(186)}`);
+    await area.locator('.code li', { hasText: 'node --test' }).waitFor(WAIT);
+    const box = await area.locator('.code').evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
-      const parent = el.parentElement as HTMLElement;
+      const sa = el.closest('.sa') as HTMLElement;
       return {
-        height: el.getBoundingClientRect().height, max: 14 * parseFloat(getComputedStyle(document.documentElement).fontSize),
-        width: el.getBoundingClientRect().width, room: parent.clientWidth, top: el.scrollTop, left: el.scrollLeft,
+        scroll: el.scrollWidth, client: el.clientWidth, left: el.scrollLeft, area: sa.getBoundingClientRect().right,
+        parent: (sa.parentElement as HTMLElement).getBoundingClientRect().right, page: document.documentElement.scrollWidth, view: innerWidth,
       };
     });
-    assert.ok(code.height <= code.max + 1, `the window should be at most 14rem tall: ${JSON.stringify(code)}`);
-    assert.ok(code.width <= code.room + 1, `the window should stay inside its box: ${JSON.stringify(code)}`);
-    assert.ok(code.top > 0 && code.left > 0, `the window should scroll both ways: ${JSON.stringify(code)}`);
-    await now.getByRole('button', { name: 'Show less' }).click();
-    assert.equal(await now.locator('.code').count(), 0);
-    assert.equal(await now.locator('.cmd').count(), 1);
+    assert.ok(box.scroll > box.client && box.left > 0, `the line should scroll inside the area: ${JSON.stringify(box)}`);
+    assert.ok(box.area <= box.parent + 1, `the area should stay inside its box: ${JSON.stringify(box)}`);
+    assert.ok(box.page <= box.view, `the page should not scroll sideways: ${JSON.stringify(box)}`);
   });
 }
 
-// The longest command the factory sends is 1,000 characters.
-for (const [width, command, lines] of [[1440, '.readout .cmd', 3], [2560, '.rc .cmd', 3], [390, '.pcard .cmd', 2]] as const) {
-  test(`a 1,000-character command shows at most ${lines} lines on Live at ${width}px`, async () => {
-    await page.setViewportSize({ width, height: 900 });
-    await open('#/live');
-    await page.locator(command).first().waitFor(WAIT);
-    const box = await page.locator(command).first().evaluate((el) => {
-      el.textContent = 'node --test a.mjs '.repeat(60).slice(0, 1000);
-      return { height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), scroll: el.scrollWidth, client: el.clientWidth };
-    });
-    assert.ok(Math.abs(box.height - lines * box.line) <= 1, `${command} should be ${lines} lines tall: ${JSON.stringify(box)}`);
-    assert.ok(box.scroll <= box.client, `${command} should wrap: ${JSON.stringify(box)}`);
+test('a click on an older activity row keeps the step area on it, and Back to now follows again, at 1440px', async () => {
+  await open('#/live');
+  const area = page.locator('.readout .sa');
+  await area.getByText('Write the score storage').first().waitFor(WAIT);
+  await page.locator('.bottom .fr', { hasText: 'Run the storage tests' }).click();
+  await area.locator('[data-title]', { hasText: 'Run the storage tests' }).waitFor(WAIT);
+  api.addStep(214, '⚙ npm test');
+  await area.getByText('2 newer steps').waitFor(WAIT);
+  assert.equal(await area.locator('[data-title]').textContent().then((t) => t?.trim()), 'Run the storage tests');
+  await area.getByRole('button', { name: 'Back to now' }).click();
+  await area.getByText('Following now').waitFor(WAIT);
+  assert.equal(await area.locator('[data-title]').textContent().then((t) => t?.trim()), 'npm test');
+});
+
+// The longest command the factory sends is 1,000 characters; the compact phone card shows at most 2 lines of it.
+test('a 1,000-character command shows at most 2 lines on Live at 390px', async () => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open('#/live');
+  const command = '.pcard .cmd';
+  await page.locator(command).first().waitFor(WAIT);
+  const box = await page.locator(command).first().evaluate((el) => {
+    el.textContent = 'node --test a.mjs '.repeat(60).slice(0, 1000);
+    return { height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), scroll: el.scrollWidth, client: el.clientWidth };
   });
-}
+  assert.ok(Math.abs(box.height - 2 * box.line) <= 1, `${command} should be 2 lines tall: ${JSON.stringify(box)}`);
+  assert.ok(box.scroll <= box.client, `${command} should wrap: ${JSON.stringify(box)}`);
+});
 
 /** The running pipeline node's ring and its pulsing dot on Live, in the normal or the compact size. */
 const runningNode = (compact: boolean) => page.locator(`.nd.st-running${compact ? '.compact' : ':not(.compact)'}`).first();

@@ -146,23 +146,29 @@ a{color:inherit}
 .legend{display:flex;gap:1.25rem;margin:.35rem 0 0 5.75rem;font-size:var(--t-xs);color:var(--text-3);flex-wrap:wrap}
 .legend span{display:inline-flex;align-items:center;gap:.4rem}
 .lg{width:.8rem;height:.8rem;border:2px solid var(--text-3)}
-.readout{width:17.5rem;flex:none;border-left:1px solid var(--line);padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.55rem}
-.ro-step{font-size:var(--t-xl);font-weight:600;line-height:1.1}
-/* a step's command: its description, at most 3 lines, and all of them on request */
-.sc{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;min-width:0}
-.sc-title{font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere}
+.readout{--step-area:240px;width:clamp(21rem,32%,30rem);flex:none;border-left:1px solid var(--line);padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
+/* the running step in one line, and the step area: one step's full text in a box of fixed height */
+.steps{display:flex;flex-direction:column;gap:.6rem;min-width:0}
+.now{height:36px;flex:none;display:flex;align-items:center;gap:.55rem;min-width:0;padding:0 .75rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
+.now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
+.now>b,.now>.chip{flex:none;white-space:nowrap}
+.now-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2);font-size:var(--t-sm)}
+.now-t{font-size:var(--t-lg);font-weight:500;color:var(--run);line-height:1;flex:none}.now.parked .now-t{color:var(--wait)}
+.sa{height:var(--step-area,220px);flex:none;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--bg);overflow:hidden}
+.sa.following{border-color:color-mix(in srgb,var(--run) 45%,transparent)}
+.sa-h{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
+.sa-h>.ico{color:var(--text-3);flex:none}
+.sa-t{flex:1 1 12rem;min-width:0}
+.sa-title{font-size:var(--t-md);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa-meta{font-size:var(--t-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa-follow{display:inline-flex;align-items:center;gap:.4rem;font-size:var(--t-sm);color:var(--run);white-space:nowrap;flex:none}
+.sa-newer{font-size:var(--t-sm);white-space:nowrap;flex:none}
+.sa .sa-back{flex:none;background:transparent;border-color:color-mix(in srgb,var(--run) 35%,transparent);color:var(--run)}
+.sa .sa-back:hover{background:var(--run-bg)}
 .cmd{font-size:var(--t-sm);line-height:1.5;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
-.code{list-style:none;counter-reset:line;margin:.2rem 0 0;padding:.6rem 0;width:100%;max-height:14rem;overflow:auto;font-size:var(--t-sm);line-height:1.5;color:var(--text-2);background:var(--bg);border:1px solid var(--line-2);border-radius:var(--r-md)}
-.code li{counter-increment:line;display:block;width:max-content;min-height:1.5em;padding-right:.8rem;white-space:pre}
+.code{list-style:none;counter-reset:line;margin:0;padding:.5rem 0;flex:1;min-height:0;overflow:auto;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
+.code li{counter-increment:line;display:block;width:max-content;min-width:100%;min-height:1.5em;padding-right:.8rem;white-space:pre}
 .code li::before{content:counter(line);display:inline-block;width:2rem;margin-right:.8rem;text-align:right;color:var(--text-3)}
-.sc .more{margin-top:.2rem;background:transparent;border-color:color-mix(in srgb,var(--run) 35%,transparent);color:var(--run)}
-.sc .more[hidden]{display:none}
-.sc .more:hover{background:var(--run-bg)}
-.ro-time{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;letter-spacing:-.02em}
-.ro-time.parked{color:var(--wait)}
-.subl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.28rem;font-size:var(--t-sm)}
-.subl li{display:flex;align-items:center;gap:.5rem}
-.subl .mono{margin-left:auto;color:var(--text-3);font-size:var(--t-xs)}
 .big{font-size:var(--t-2xl);font-weight:500;line-height:1;letter-spacing:-.02em}
 .gauge{height:.35rem;width:100%;border-radius:9px;background:var(--line-2);overflow:hidden}
 .gauge>span{display:block;height:100%;background:var(--text-2);min-width:.35rem;border-radius:9px;transition:width .5s}
@@ -173,6 +179,9 @@ a{color:inherit}
 .fr.chips{grid-template-columns:1rem 5rem minmax(0,1fr) auto}
 .fr.new{animation:slidein var(--d-med) ease-out both}
 .fr:hover{background:var(--surface-2)}
+button.fr{width:100%;margin:0;border:0;background:none;color:inherit;font:inherit;font-size:var(--t-sm);text-align:left;cursor:pointer}
+button.fr:focus-visible{outline:2px solid var(--run);outline-offset:-2px}
+.fr-on{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--run)}.fr-on .fr-title{color:var(--text)}
 .fr-tool{height:1lh;align-self:start;display:grid;place-items:center;color:var(--text-3)}
 .fr-arg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fr-cmd{color:var(--text-3)}.fr-title+.fr-cmd{margin-left:.6rem}
@@ -195,12 +204,11 @@ a{color:inherit}
 .rc .nd{--sz:2rem;--nw:4.7rem}.rc .nd-name{font-size:var(--t-xs)}
 .rc .round{grid-template-columns:minmax(0,1fr)}.rc .rnd-l{flex-direction:row;gap:.6rem;padding:0;grid-column:1}.rc .trk,.rc .loop,.rc .fold{grid-column:1}.rc .loop{margin:0}
 .rc .rounds{padding:1rem 1.1rem}
-.now{margin:0 1.1rem 1rem;padding:.7rem .85rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:flex;flex-direction:column;gap:.45rem}
-.now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
+.rc .steps{margin:0 1.1rem 1rem}
 .uline{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
 .uline b{font-family:var(--f-mono);font-weight:500;color:var(--text);font-size:var(--t-sm);margin-left:.25rem}
-.rc .feed{border-top:1px solid var(--line);max-height:10rem;flex:none}
-.rc .fr{padding:.3rem 1.1rem}
+.rc .feed{border-top:1px solid var(--line);height:calc(5 * 2rem + .6rem);flex:none}
+.rc .fr{padding:0 1.1rem;height:2rem;align-items:center}
 .sec-h{display:flex;align-items:baseline;gap:.75rem;margin-bottom:.6rem}
 .sec-h h2{margin:0;font-size:var(--t-lg);font-weight:600}
 /* inbox */
@@ -216,7 +224,7 @@ a{color:inherit}
 .ic-a{display:flex;gap:.5rem;flex-wrap:wrap;padding:.8rem 1.15rem;border-top:1px solid var(--line);align-items:center}
 details.more summary{cursor:pointer;font-size:var(--t-sm);color:var(--text-2);display:inline-flex;align-items:center;gap:.35rem;list-style:none}
 details.more summary::-webkit-details-marker{display:none}
-details.more[open] summary .ico{transform:rotate(90deg)}
+details.more[open] summary .ico,details.act[open] summary .ico{transform:rotate(90deg)}
 .log{margin:.5rem 0 0;padding:.6rem .75rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);white-space:pre-wrap;line-height:1.6}
 .conf{position:relative;height:.5rem;border-radius:9px;background:var(--line-2)}
 .conf>span{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:var(--wait)}
@@ -353,7 +361,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}tbody tr:last
 .vr:first-child::before{display:none}
 .vr.cur::before{background:repeating-linear-gradient(180deg,var(--run) 0 .3rem,transparent .3rem .5rem);background-size:2px .5rem;animation:flowv .9s linear infinite}
 .vr .vs{width:2rem;height:2rem}
-.vnow{margin:.1rem 0 .4rem 2.75rem;padding:.8rem .9rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent);display:flex;flex-direction:column;gap:.4rem}
+.act .fr{min-height:2.75rem;align-items:center}
 .c401{height:100vh;display:grid;place-items:center;padding:1rem}
 .term{font-family:var(--f-mono);font-size:var(--t-sm);padding:.75rem .9rem;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);color:var(--text-2);overflow-x:auto;white-space:nowrap}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.8)}}
@@ -488,7 +496,7 @@ const S = {
   route: '', selected: '412', confirm: null, warnOpen: false, repo: 'all', repoOpen: false,
   inboxFilter: 'all', answers: {}, answerOpen: { 401: true },
   hist: { q: '', stage: 'all', outcome: 'all' }, statsDays: 30,
-  expanded: {}, opened: {}, qrUntil: 0, nextPoll: Date.now() + 72000, usageUntil: Date.now() + (1 * 3600 + 52 * 60 + 10) * 1000,
+  expanded: {}, picked: {}, qrUntil: 0, nextPoll: Date.now() + 72000, usageUntil: Date.now() + (1 * 3600 + 52 * 60 + 10) * 1000,
   warnings: [['score-pad', 'setupHosts is not set: setup has the full network']],
   // every file in targets/; one factory serves all that are not paused
   repos: [
@@ -656,7 +664,7 @@ function startFromQueue() {
   toast(`${ic('live', 'color:var(--run)')} #${q.issue} implement started (${esc(q.title)})`);
 }
 const AGENT_POOL = { Read: ['src/score-list.js', 'src/round.js', 'test/score-list.test.js', 'src/storage.js', 'README.md'], Grep: ['"sortBy"', '"dealer"', '"localStorage"', '"export"'], Edit: ['src/score-list.js', 'src/round.js', 'test/round.test.js'], Bash: ['npm test', 'git diff --stat', 'node --test test/round.test.js', 'git status'] };
-function pushFeed(id, row) { const f = S.feeds[id] || (S.feeds[id] = []); row.isNew = true; f.push(row); if (f.length > 60) f.shift(); paintFeed(id); }
+function pushFeed(id, row) { const f = S.feeds[id] || (S.feeds[id] = []); row.isNew = true; f.push(row); if (f.length > 50) f.shift(); paintFeed(id); paintSteps(id); }
 function simTick() {
   if (S.mode !== 'normal') return;
   const t = Date.now();
@@ -737,39 +745,53 @@ function idleH(run, w = '11rem') {
 function cmdOf(text) { const m = /^# (.*)\n([^]*)$/.exec(text); return m ? { title: m[1], lines: m[2].split('\n') } : { title: '', lines: String(text).split('\n') }; }
 // the lines a closed command shows: at most max, stopping after one that opens a heredoc
 function closedLines(lines, max) { const l = lines.slice(0, max), h = l.findIndex(x => /(?<!<)<<(?!<)/.test(x)); return h < 0 ? l : l.slice(0, h + 1); }
-// the command in a Now box; opened, it stays until it is closed, even when the run moves on
-function cmdH(run, text) {
-  const open = S.opened[run.id], { title, lines } = cmdOf(open || text), l = closedLines(lines, 3);
-  const label = open ? 'Show less' : lines.length > 1 ? `Show all ${lines.length} lines` : 'Show full command';
-  return `<div class="sc">${title ? `<div class="sc-title">${esc(title)}</div>` : ''}${open ? `<ol class="mono code" tabindex="0" aria-label="Full command">${lines.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : `<div class="mono dim cmd" title="${esc(lines.join('\n'))}">${esc(l.join('\n'))}</div>`}<button class="btn btn-sm more" type="button" data-act="cmd" data-id="${run.id}" data-v="${esc(text)}" aria-expanded="${!!open}"${open || l.length < lines.length ? '' : ' hidden'}>${ic('chevD', open ? 'transform:rotate(180deg)' : '')}${label}</button></div>`;
+// a feed row's full text, as the step area shows it: a command's description and every line, a path, or "thinking"
+function stepTextOf(a) {
+  if (a.session === 'factory') return { tool: 'factory', title: a.tool, lines: ('$ ' + a.arg).split('\n') };
+  if (a.tool === 'Bash') { const { title, lines } = cmdOf(a.arg); return { tool: 'Bash', title, lines }; }
+  return { tool: a.tool, title: a.arg, lines: [a.arg] };
 }
-// a command the box cuts gets its button too
-function measureCmds() { document.querySelectorAll('.sc .cmd').forEach(el => { if (el.scrollHeight > el.clientHeight + 1) el.nextElementSibling.hidden = false; }); }
+// the row the step area shows: the one the reader picked, else the running one
+const runRowOf = id => { const f = S.feeds[id] || []; return f.find(x => x.st === 'run') || f[f.length - 1]; };
+function shownRow(id) { const f = S.feeds[id] || [], p = S.picked[id]; if (p && !f.includes(p)) delete S.picked[id]; return S.picked[id] || runRowOf(id); }
+// the running step in one line: its stage, kind, what it does and its time
+function nowBarH(run) {
+  const s = curStep(run), pk = parked(), r = runRowOf(run.id), t = r ? stepTextOf(r) : { title: s.detail || s.name, lines: [] };
+  return `<div class="now${pk ? ' parked' : ''}">${pk ? ic('pause', 'color:var(--wait);flex:none') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span><span class="now-title">${esc(pk ? parkWord() : t.title || t.lines[0] || '')}</span><span class="mono now-t" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span></div>`;
+}
+// the step area: a fixed height; it follows the running step, or stays on the one the reader picked
+function stepAreaH(run, phone) {
+  const f = S.feeds[run.id] || [], a = shownRow(run.id);
+  if (!a) return '';
+  const t = stepTextOf(a), i = f.indexOf(a), newer = f.length - 1 - i, follow = !S.picked[run.id];
+  const meta = [a.session === 'factory' ? 'factory' : a.tool, `${t.lines.length} line${t.lines.length === 1 ? '' : 's'}`, a.st === 'run' ? '' : a.dur, `step ${i + 1}`, phone && !follow ? `${newer} newer` : ''].filter(Boolean).join(' · ');
+  const right = follow ? `<span class="sa-follow"><span class="dot run"></span>Following now</span>`
+    : `${phone ? '' : `<span class="dim sa-newer">${newer} newer step${newer === 1 ? '' : 's'}</span>`}<button class="btn sa-back" type="button" data-act="follow" data-id="${run.id}">${ic('chevD')}Back to now</button>`;
+  return `<section class="sa${follow ? ' following' : ''}" aria-label="Step" data-sa="${run.id}"><div class="sa-h">${ic(a.session === 'factory' ? 'factory' : a.tool === 'thinking' ? 'agent' : a.tool)}<div class="sa-t"><div class="sa-title">${esc(t.title || t.lines[0])}</div><div class="mono faint sa-meta">${esc(meta)}</div></div>${right}</div><ol class="mono code" tabindex="0" aria-label="Full text of the step">${t.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ol></section>`;
+}
+const stepsH = (run, phone) => `<div class="steps" data-steps="${run.id}"${phone ? ' data-phone' : ''}>${nowBarH(run)}${stepAreaH(run, phone)}</div>`;
+function paintSteps(id) { const run = runById(id); if (run && curStep(run)) document.querySelectorAll(`[data-steps="${id}"]`).forEach(el => { el.outerHTML = stepsH(run, el.hasAttribute('data-phone')); }); }
 function readoutH(run) {
   const s = curStep(run);
   if (!s) return '';
   const pk = parked();
   return `<div class="readout">
-    <div style="display:flex;align-items:center;gap:.5rem"><span class="lbl">Now</span><span style="flex:1"></span>${pk ? `<span class="pill p-wait">${ic('pause')}${parkWord()}</span>` : `<span class="pill p-run"><span class="dot run"></span>running</span>`}</div>
-    <div style="display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap"><span class="ro-step">${esc(s.name)}</span><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span></div>
-    ${s.detail || S.opened[run.id] ? cmdH(run, (s.kind === 'factory' ? '$ ' : '') + (s.detail || s.name)) : ''}
-    <div class="ro-time mono${pk ? ' parked' : ''}" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</div>
-    ${s.sub ? `<ul class="subl">${s.sub.map(([n, st, t]) => `<li>${st === 'done' ? ic('check', 'color:var(--done)') : '<span class="live" style="margin:0 .2rem"></span>'}${n}<span class="mono"${st === 'running' ? ` style="color:var(--run)" data-since="${s.startedAt}"` : ''}>${st === 'done' ? t + 's' : clockFmt(stepTime(s))}</span></li>`).join('')}</ul>` : ''}
-    <div class="faint" style="font-size:var(--t-xs);margin-top:auto">${s.kind === 'factory' && /checks/.test(s.name) ? 'check slot 1 of 1' : s.kind === 'agent' ? `session ${esc(run.session.name)} · ${run.session.turns} turns` : 'factory step'}</div>
+    <div style="display:flex;align-items:center;gap:.6rem"><span class="lbl">Now</span><span class="faint" style="font-size:var(--t-xs)">${s.kind === 'factory' && /checks/.test(s.name) ? 'check slot 1 of 1' : s.kind === 'agent' ? `session ${esc(run.session.name)} · ${run.session.turns} turns` : 'factory step'}</span><span style="flex:1"></span>${pk ? `<span class="pill p-wait">${ic('pause')}${parkWord()}</span>` : `<span class="pill p-run"><span class="dot run"></span>running</span>`}</div>
+    ${stepsH(run)}
   </div>`;
 }
-function feedRowH(a, chips) {
-  const run = a.st === 'run', warn = a.st === 'warn';
+function feedRowH(a, chips, id, i) {
+  const run = a.st === 'run', warn = a.st === 'warn', on = S.picked[id] ? S.picked[id] === a : run;
   const slow = run && a.at && (clock() - a.at) / 1000 > 120;
-  const cls = 'fr' + (chips ? ' chips' : '') + (run ? ' fr-run' : '') + (warn || slow ? ' fr-warn' : '') + (a.isNew ? ' new' : '');
+  const cls = 'fr' + (chips ? ' chips' : '') + (run ? ' fr-run' : '') + (on ? ' fr-on' : '') + (warn || slow ? ' fr-warn' : '') + (a.isNew ? ' new' : '');
   a.isNew = false;
   const toolIc = a.session === 'factory' ? 'factory' : a.tool;
   const { title, lines } = a.tool === 'Bash' ? cmdOf(a.arg) : a.session === 'factory' ? { title: a.tool, lines: [a.arg] } : { title: a.arg, lines: [''] };
   const name = a.session === 'factory' ? 'factory' : a.tool;
-  return `<li class="${cls}"><span class="fr-tool" role="img" aria-label="${esc(name)}" title="${esc(name)}">${run ? (slow ? ic('hourglass') : '<span class="live"></span>') : warn ? ic('warn') : ic(toolIc)}</span>${chips ? `<span><span class="chip${a.session === 'factory' ? ' chip-fac' : ''}">${esc(a.session)}</span></span>` : ''}<span class="fr-arg" title="${esc([title, ...lines].filter(Boolean).join('\n'))}">${slow ? '2m on: ' : ''}${title ? `<span class="fr-title">${esc(title)}</span>` : ''}${lines[0] ? `<span class="mono fr-cmd">${esc(lines[0])}</span>` : ''}${warn ? ' · denied' : ''}</span><span class="mono fr-dur">${run ? `<span data-since="${a.at}">${clockFmt((clock() - a.at) / 1000)}</span>` : warn ? '' : esc(a.dur)}</span></li>`;
+  return `<li><button type="button" class="${cls}" aria-pressed="${on}" data-act="pick" data-id="${id}" data-v="${i}"><span class="fr-tool" role="img" aria-label="${esc(name)}" title="${esc(name)}">${run ? (slow ? ic('hourglass') : '<span class="live"></span>') : warn ? ic('warn') : ic(toolIc)}</span>${chips ? `<span><span class="chip${a.session === 'factory' ? ' chip-fac' : ''}">${esc(a.session)}</span></span>` : ''}<span class="fr-arg" title="${esc([title, ...lines].filter(Boolean).join('\n'))}">${slow ? '2m on: ' : ''}${title ? `<span class="fr-title">${esc(title)}</span>` : ''}${lines[0] ? `<span class="mono fr-cmd">${esc(lines[0])}</span>` : ''}${warn ? ' · denied' : ''}</span><span class="mono fr-dur">${run ? `<span data-since="${a.at}">${clockFmt((clock() - a.at) / 1000)}</span>` : warn ? '' : esc(a.dur)}</span></button></li>`;
 }
 // the 5-row card says no session; a run's own page does
-function feedH(id, limit) { const f = S.feeds[id] || []; const rows = limit ? f.slice(-limit) : f; return rows.length ? rows.map(a => feedRowH(a, limit !== 5)).join('') : `<li class="fr faint" style="display:block">No steps yet.</li>`; }
+function feedH(id, limit) { const f = S.feeds[id] || []; const rows = limit ? f.slice(-limit) : f; return rows.length ? rows.map(a => feedRowH(a, limit !== 5, id, f.indexOf(a))).join('') : `<li class="fr faint" style="display:block">No steps yet.</li>`; }
 function paintFeed(id) {
   document.querySelectorAll(`[data-feed="${id}"]`).forEach(el => {
     const hovered = el.matches(':hover') || el.contains(document.activeElement);
@@ -916,13 +938,13 @@ function stopBtnH(run, small) {
   return `<button class="btn btn-stop${small ? ' btn-sm' : ''}" type="button" data-act="stop" data-id="${run.id}" aria-expanded="${open}">${ic('stop')}Stop</button>${open ? `<div class="card pop" role="dialog" aria-label="Confirm stop"><b>Stop #${run.issue}?</b><div class="dim" style="font-size:var(--t-sm);margin-top:-.5rem">The run parks and keeps its work.</div><div style="display:flex;gap:.5rem;justify-content:flex-end"><button class="btn btn-ghost" type="button" data-act="stop-cancel" id="keep-running">Keep running</button><button class="btn btn-danger" type="button" data-act="stop-confirm" data-id="${run.id}">Stop run</button></div></div>` : ''}`;
 }
 function runCardH(run) {
-  const s = curStep(run), pk = parked();
+  const s = curStep(run);
   return `<article class="card rc" data-usage="${run.id}"><div style="padding:1rem 1.1rem .8rem;display:flex;flex-direction:column;gap:.55rem;border-bottom:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:.5rem">${repoH(run.repo)}${tagH(run.issue, run.tc)}<span class="chip chip-run">${run.stage}</span><span style="flex:1"></span><span style="position:relative">${stopBtnH(run, true)}</span></div>
       <h3 style="margin:0;font-size:var(--t-lg);font-weight:600;line-height:1.25">${esc(run.title)}</h3>${phasesH(run)}</div>
     <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.25rem;align-items:end;padding:.8rem 1.1rem;border-bottom:1px solid var(--line)"><div><div class="lbl">Elapsed</div><div class="big mono" style="margin-top:.3rem" data-since="${run.startedAt}">${clockFmt((clock() - run.startedAt) / 1000)}</div></div>${idleH(run, '100%')}</div>
     <div class="rounds">${pipelineH(run, true)}</div>
-    ${s ? `<div class="now${pk ? ' parked' : ''}"><div style="display:flex;align-items:center;gap:.5rem">${pk ? ic('pause', 'color:var(--wait)') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span><span style="flex:1"></span><span class="mono" style="font-size:var(--t-xl);font-weight:500;color:${pk ? 'var(--wait)' : 'var(--run)'};line-height:1" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span></div>${pk ? `<div class="mono dim" style="font-size:var(--t-sm)">${parkWord()}</div>` : s.detail || S.opened[run.id] ? cmdH(run, s.detail || s.name) : ''}</div>` : ''}
+    ${s ? stepsH(run) : ''}
     <div class="uline"><span>cost<b data-u="cost">${money(run.usage.cost)}</b></span><span>in<b data-u="tin">${tok(run.usage.tin)}</b></span><span>cached<b>${run.usage.cached}%</b></span><span>out<b data-u="tout">${tok(run.usage.tout)}</b></span><span>sessions<b>${run.usage.sessions}</b></span><span${run.usage.denied ? ' style="color:var(--wait);font-weight:600"' : ''}>denied<b style="color:inherit">${run.usage.denied}</b></span></div>
     <ol class="feed" data-feed="${run.id}" data-limit="5" aria-label="Activity">${feedH(run.id, 5)}</ol>
   </article>`;
@@ -965,10 +987,10 @@ function runPhoneH(run) {
     <div>${prev.map((r, i) => { const { d, f } = roundSum(r); return `<div class="fold" style="margin-bottom:.5rem;min-height:2.95rem;cursor:default"><span class="lbl">Round ${i + 1}</span>${miniH(r.steps)}<span style="flex:1"></span><span class="mono faint" style="font-size:var(--t-xs)">${durFmt(d)}${f ? ' · ✖ ' + esc(f.name) : ''}</span></div>`; }).join('')}
       ${last.loop ? `<div class="faint" style="display:flex;align-items:center;gap:.4rem;margin:.5rem 0 .35rem;font-size:var(--t-xs)">${ic('loop', 'color:var(--fail)')}<span class="lbl" style="color:var(--text)">Round ${run.rounds.length}</span>${esc(last.loop)}</div>` : ''}
       <ol class="vl">${before.map(li).join('')}</ol>
-      ${s ? `<div class="vnow"${pk ? ' style="background:var(--wait-bg);border-color:var(--wait)"' : ''}>${cmdH(run, (s.kind === 'factory' ? '$ ' : '') + (s.detail || s.name))}${pk ? `<span style="color:var(--wait);font-size:var(--t-sm)">⏸ ${parkWord()}</span>` : s.sub ? `<span class="faint" style="font-size:var(--t-xs)">${s.sub.map(([n, st, t]) => st === 'done' ? `${n} ✔ ${t}s` : `${n} running`).join(' · ')}</span>` : ''}</div>` : ''}
       <ol class="vl" style="opacity:.8">${after.map(li).join('')}</ol></div>
-    <section class="card" style="padding:.9rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem" aria-label="Usage" data-usage="${run.id}"><div><div class="faint" style="font-size:var(--t-xs)">cost</div><div class="mono" style="font-size:var(--t-lg)" data-u="cost">${money(run.usage.cost)}</div></div><div><div class="faint" style="font-size:var(--t-xs)">in · cached</div><div class="mono" style="font-size:var(--t-lg)"><span data-u="tin">${tok(run.usage.tin)}</span> · ${run.usage.cached}%</div></div><div><div class="faint" style="font-size:var(--t-xs)">out</div><div class="mono" style="font-size:var(--t-lg)" data-u="tout">${tok(run.usage.tout)}</div></div>${run.usage.denied ? `<div style="grid-column:span 3;color:var(--wait);font-size:var(--t-sm);font-weight:600;display:flex;gap:.4rem;align-items:center">${ic('warn')}${run.usage.denied} denied <span class="faint" style="font-weight:400;font-size:var(--t-xs)">a tool the agent tried was refused</span></div>` : ''}</section>
-    <details class="card"><summary style="display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none">${ic('chevR')}Activity<span class="faint" style="font-weight:400;font-size:var(--t-sm)">${(S.feeds[run.id] || []).length} steps</span></summary><ol class="feed" data-feed="${run.id}" data-limit="12" style="max-height:20rem">${feedH(run.id, 12)}</ol></details>`;
+    ${s ? stepsH(run, true) : ''}
+    <details class="card act" open><summary style="display:flex;align-items:center;gap:.6rem;min-height:2.95rem;padding:0 .9rem;font-weight:600;cursor:pointer;list-style:none">${ic('chevR')}Activity<span class="faint" style="font-weight:400;font-size:var(--t-sm)">${(S.feeds[run.id] || []).length} steps</span></summary><ol class="feed" data-feed="${run.id}" data-limit="12" style="max-height:20rem">${feedH(run.id, 12)}</ol></details>
+    <section class="card" style="padding:.9rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem" aria-label="Usage" data-usage="${run.id}"><div><div class="faint" style="font-size:var(--t-xs)">cost</div><div class="mono" style="font-size:var(--t-lg)" data-u="cost">${money(run.usage.cost)}</div></div><div><div class="faint" style="font-size:var(--t-xs)">in · cached</div><div class="mono" style="font-size:var(--t-lg)"><span data-u="tin">${tok(run.usage.tin)}</span> · ${run.usage.cached}%</div></div><div><div class="faint" style="font-size:var(--t-xs)">out</div><div class="mono" style="font-size:var(--t-lg)" data-u="tout">${tok(run.usage.tout)}</div></div>${run.usage.denied ? `<div style="grid-column:span 3;color:var(--wait);font-size:var(--t-sm);font-weight:600;display:flex;gap:.4rem;align-items:center">${ic('warn')}${run.usage.denied} denied <span class="faint" style="font-weight:400;font-size:var(--t-xs)">a tool the agent tried was refused</span></div>` : ''}</section>`;
 }
 
 // ---------- Inbox ----------
@@ -1183,7 +1205,6 @@ function render() {
   document.querySelectorAll('[data-keep-scroll]').forEach(el => { if (scrolls[el.dataset.keepScroll] != null) el.scrollTop = scrolls[el.dataset.keepScroll]; });
   document.querySelectorAll('[data-feed]').forEach(el => { el.scrollTop = el.scrollHeight; });
   if (aid) { const el = document.getElementById(aid); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch {} } }
-  measureCmds();
   tick();
 }
 
@@ -1225,7 +1246,8 @@ document.addEventListener('click', e => {
   else if (a === 'repo') { S.repo = b.dataset.v; S.repoOpen = false; render(); }
   else if (a === 'demo-halt') { const r = repoOf('issue-to-pr-factory'); if (r.halted) return toast('issue-to-pr-factory is already halted.'); r.halted = 'git fetch failed: could not resolve host github.com.'; S.queue = S.queue.filter(q => q.repo !== r.name); S.runs.filter(x => x.repo === r.name).forEach(x => stopRun(x.id, 'parked: issue-to-pr-factory halted')); render(); }
   else if (a === 'warn') { S.warnOpen = !S.warnOpen; render(); }
-  else if (a === 'cmd') { S.opened[id] = S.opened[id] ? '' : b.dataset.v; render(); const k = document.querySelector(`[data-act="cmd"][data-id="${id}"]`); if (k) k.focus({ preventScroll: true }); }
+  else if (a === 'pick') { S.picked[id] = (S.feeds[id] || [])[+b.dataset.v]; render(); }
+  else if (a === 'follow') { delete S.picked[id]; render(); }
   else if (a === 'expand') { S.expanded[b.dataset.key] = !S.expanded[b.dataset.key]; render(); }
   else if (a === 'ifilter') { S.inboxFilter = b.dataset.v; render(); }
   else if (a === 'answer') { const n = b.dataset.issue; S.answerOpen[n] = !S.answerOpen[n]; render(); if (S.answerOpen[n]) { let t = document.getElementById('ans-' + n); if (!t) { location.hash = '#/inbox'; setTimeout(() => { const x = document.getElementById('ans-' + n); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 50); } else t.focus(); } }
@@ -1281,6 +1303,10 @@ function checkDiffRead(el) {
   });
 }
 document.addEventListener('scroll', e => { if (e.target.dataset && e.target.dataset.diffscroll) checkDiffRead(e.target); }, true);
+// a reader who scrolls, selects or clicks in the step area keeps it on its step; Esc there follows the run again
+const stay = e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (!sa || !e.target.closest('.code')) return; const id = sa.dataset.sa; if (!S.picked[id]) { S.picked[id] = runRowOf(id); const r = runById(id); sa.querySelector('.sa-h').outerHTML = new DOMParser().parseFromString(stepAreaH(r, !!sa.closest('[data-phone]')), 'text/html').querySelector('.sa-h').outerHTML; sa.classList.remove('following'); } };
+['pointerdown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, stay, { passive: true }));
+document.addEventListener('keydown', e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (sa && e.key === 'Escape' && S.picked[sa.dataset.sa]) { delete S.picked[sa.dataset.sa]; render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (S.confirm || S.warnOpen || S.repoOpen)) { S.confirm = null; S.warnOpen = false; S.repoOpen = false; render(); } });
 // QR hides when the page loses focus
 addEventListener('blur', () => { if (S.qrUntil) { S.qrUntil = 0; render(); } });
