@@ -118,3 +118,8 @@ test('a click on the denied count opens the list of refused calls under the usag
   vi.unstubAllGlobals();
   expect(mountCard(makeRun()).find('.uline button').exists()).toBe(false);
 });
+
+test('while the first session runs, the usage line has dashes and says when they are counted', () => {
+  const card = mountCard(makeRun({ session: 'implement', sessions: 1 }));
+  expect(card.find('.uline').text()).toBe('cost–in–cached–out–sessions1denied0counted when a session ends');
+});

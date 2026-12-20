@@ -9,7 +9,8 @@ import RepoTag from '../base/RepoTag.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
 import { useCockpitStore } from '../../stores/cockpit';
-import { cachedPercent, clock, kindTitle, money, tokens } from '../../model/format';
+import { clock, kindTitle } from '../../model/format';
+import { usageOf } from '../../model/usage';
 import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import IdleReadout from './IdleReadout.vue';
@@ -26,7 +27,7 @@ const since = (ms: number) => clock((now.value - ms) / 1000);
 
 /** The step that runs now: the run's last one, while it runs. */
 const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
-const cached = computed(() => cachedPercent(props.run));
+const used = computed(() => usageOf(props.run));
 const listed = ref(false);
 </script>
 
@@ -113,10 +114,10 @@ const listed = ref(false);
       </div>
     </div>
     <div class="uline">
-      <span title="What the run has cost so far: an estimate at API list price, not your bill">cost<b>{{ money(run.costUsd) }}</b></span>
-      <span title="Input tokens">in<b>{{ tokens(run.tokensIn) }}</b></span>
-      <span title="Share of input tokens read from the cache">cached<b>{{ cached }}%</b></span>
-      <span title="Output tokens">out<b>{{ tokens(run.tokensOut) }}</b></span>
+      <span title="What the run has cost so far: an estimate at API list price, not your bill">cost<b>{{ used.cost }}</b></span>
+      <span title="Input tokens">in<b>{{ used.tin }}</b></span>
+      <span title="Share of input tokens read from the cache">cached<b>{{ used.cached }}</b></span>
+      <span title="Output tokens">out<b>{{ used.tout }}</b></span>
       <span title="Agent sessions started">sessions<b>{{ run.sessions }}</b></span>
       <span
         :class="{ denied: run.denials > 0 }"
@@ -127,6 +128,10 @@ const listed = ref(false);
         :aria-expanded="listed"
         @click="listed = !listed"
       >denied<b>{{ run.denials }}</b></button><template v-else>denied<b>{{ run.denials }}</b></template></span>
+      <span
+        v-if="used.note"
+        data-counted
+      >{{ used.note }}</span>
     </div>
     <div
       v-if="listed && run.denials > 0"
@@ -156,7 +161,7 @@ const listed = ref(false);
 .now-h{display:flex;align-items:center;gap:.5rem;min-width:0}
 .now-t{font-size:var(--t-2xl);font-weight:500;color:var(--run);line-height:1;grid-row:span 2}.now-t.parked{color:var(--wait)}
 .cmd{font-size:var(--t-sm);min-width:0;overflow-wrap:anywhere;max-height:10rem;overflow-y:auto}
-.uline{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
+.uline{display:flex;gap:.3rem 1.1rem;flex-wrap:wrap;padding:.7rem 1.1rem;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
 .uline b{font-family:var(--f-mono);font-weight:500;color:var(--text);font-size:var(--t-sm);margin-left:.25rem}
 .uline .denied{color:var(--wait);font-weight:600}.uline .denied b{color:inherit}
 .uline button{padding:0;border:0;background:none;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:.2em}

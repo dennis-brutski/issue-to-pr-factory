@@ -306,6 +306,16 @@ describe('usage', () => {
     assert.deepEqual(usage(run(c)), { sessions: 2, tokensIn: 0, cachedIn: 0, tokensOut: 0, costUsd: 0, denials: 3 });
   });
 
+  test('a session counts from its start, and its end does not count it again', () => {
+    const c = started();
+    c.feed('#12 gate session started', 2);
+    assert.equal(run(c).sessions, 1);
+    c.feed('#12 gate session ended · 3 turns · 41s · 12k in (80% cached) · 3.4k out · ≈ $0.42', 3);
+    assert.deepEqual(usage(run(c)), { sessions: 1, tokensIn: 12000, cachedIn: 9600, tokensOut: 3400, costUsd: 0.42, denials: 0 });
+    c.feed('#12 implement session started', 4);
+    assert.equal(run(c).sessions, 2);
+  });
+
   test('a session ended line ends the session', () => {
     const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
     c.feed('#12 implement session ended', 3);

@@ -19,7 +19,8 @@ const NAME: Record<Tool, string> = { Read: 'Read', Bash: 'Bash', Edit: 'Edit', t
 /** Each line with its tool, and how long it took: until the next line, or until now for the running last line. */
 const rows = computed(() => {
   const all = props.activity.map((a, i) => {
-    const { tool, arg } = toolOf(a);
+    const { tool, arg: text } = toolOf(a);
+    const arg = text === NAME[tool] ? '' : text; // "thinking" is all a thinking line says
     const next = props.activity[i + 1];
     const live = !next && props.running;
     const time = live ? clock((now.value - a.at) / 1000) : next ? duration((next.at - a.at) / 1000) : '';
@@ -73,7 +74,7 @@ onMounted(toBottom);
       <span class="fr-name">{{ NAME[r.tool] }}</span>
       <span
         class="mono fr-arg"
-        :title="r.arg"
+        :title="r.arg || undefined"
       >{{ r.arg }}</span>
       <span class="mono fr-dur">{{ r.time }}</span>
     </li>
