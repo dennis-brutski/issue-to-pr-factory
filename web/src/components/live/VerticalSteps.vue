@@ -10,7 +10,8 @@ import type { ShownStep } from '../../model/rounds';
 // `parked`: the factory is halted, so the running step waits rather than runs.
 const props = withDefaults(defineProps<{ steps: ShownStep[]; parked?: boolean }>(), { parked: false });
 
-const at = computed(() => props.steps.findIndex((s) => s.status === 'running'));
+/** The last step that has started, running or ended: the slot sits under it. */
+const at = computed(() => props.steps.findLastIndex((s) => s.status !== 'next'));
 const before = computed(() => (at.value < 0 ? props.steps : props.steps.slice(0, at.value + 1)));
 const after = computed(() => (at.value < 0 ? [] : props.steps.slice(at.value + 1)));
 

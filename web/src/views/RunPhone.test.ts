@@ -54,6 +54,33 @@ test('the Now box sits under the running step', async () => {
   expect(lists[1].findAll('.vr')).toHaveLength(5);
 });
 
+test('the Now box shows the description of a command, and opens its lines', async () => {
+  const run = await mountRun([{ ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' }], '/run/13');
+  expect(run.find('.vnow [data-title]').text()).toBe('Write it');
+  await run.find('.vnow button').trigger('click');
+  expect(run.findAll('.vnow .code li')).toHaveLength(3);
+});
+
+test('an opened command stays when the checks fail and a fix step starts', async () => {
+  const shown = { ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' };
+  const run = await mountRun([shown], '/run/13');
+  await run.find('.vnow button').trigger('click');
+  const moveOn = async (change: Partial<Run>) => {
+    useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, ...change }] });
+    await run.vm.$nextTick();
+    expect(run.findAll('.vnow .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
+  };
+  await moveOn({ step: 'checks', steps: [...twoRounds.steps, step('checks', 'factory', 30_000)] });
+  const failed = [...twoRounds.steps, step('checks', 'factory', 30_000, true)];
+  await moveOn({ step: 'checks failed, starting a fix session', steps: failed });
+  // The box stays under the failed step, above the steps still to come.
+  const lists = run.findAll('ol.vl');
+  expect(lists.map((l) => l.findAll('[data-name]').map((n) => n.text()))).toEqual([['implement', 'checks'], ['push', 'pull request']]);
+  await moveOn({ step: '⚙ npm test', steps: [...failed, step('fix', 'agent', 10_000)] });
+  await run.find('.vnow button').trigger('click');
+  expect(run.find('.vnow').text()).toBe('npm test');
+});
+
 test('the header has the back link, the tag, the stage, the title and the Stop button', async () => {
   const run = await mountRun([twoRounds], '/run/13');
   expect(run.find('a[aria-label="Back to Live"]').attributes('href')).toBe('/live');

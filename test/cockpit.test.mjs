@@ -367,6 +367,24 @@ describe('steps and activity', () => {
     assert.deepEqual(a[49], { session: 'factory', text: 'brakes', at: 999 });
   });
 
+  test('a step keeps all its lines, and none of them passes as another log line', () => {
+    const c = started();
+    const text = '⚙ # Write it\ncat <<E\n#12 implement done: x\nwarning: y\n#12 factory step: push\nE';
+    assert.equal(c.feed(`#12 implement step: ${text}`, 5), true);
+    assert.equal(run(c).step, text);
+    assert.equal(run(c).status, 'running');
+    assert.deepEqual(run(c).activity, [{ session: 'implement', text, at: 5 }]);
+    assert.deepEqual(run(c).steps, []);
+    assert.deepEqual(c.state().warnings, []);
+  });
+
+  test('every other line is read by its first line only', () => {
+    const c = started();
+    c.feed('1 running\n#12 implement step: x', 5);
+    assert.equal(c.state().poll, '1 running');
+    assert.equal(run(c).step, null);
+  });
+
   test('changing the returned steps or activity leaves the state unchanged', () => {
     const c = fresh([['#12 implement started', 1], ['#12 gate session started', 2], ['#12 gate step: x', 3]]);
     const s = c.state();

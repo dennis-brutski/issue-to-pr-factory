@@ -35,7 +35,7 @@ function stateAt(now: number, repos = false): CockpitState {
     runs: [
       run({
         issue: 214, stage: 'implement', title: 'Keep the scores when the page reloads', status: 'running', startedAt: ago(1472),
-        session: 'fix', step: '✏ src/storage.js', lastStepAt: ago(12), costUsd: 1.84, tokensIn: 412_000, cachedIn: 380_000, tokensOut: 18_400, sessions: 4,
+        session: 'fix', step: SCRIPT, lastStepAt: ago(12), costUsd: 1.84, tokensIn: 412_000, cachedIn: 380_000, tokensOut: 18_400, sessions: 4,
         steps: [
           { name: 'setup', kind: 'factory', at: ago(1472), failed: false }, { name: 'gate', kind: 'agent', at: ago(1440), failed: false },
           { name: 'implement', kind: 'agent', at: ago(1380), failed: false }, { name: 'review', kind: 'agent', at: ago(700), failed: false },
@@ -44,8 +44,8 @@ function stateAt(now: number, repos = false): CockpitState {
         ],
         activity: [
           { session: 'factory', text: 'checks', at: ago(418) }, { session: 'fix', text: '🧠 thinking', at: ago(230) },
-          { session: 'fix', text: '📖 test/storage.test.js', at: ago(200) }, { session: 'fix', text: '⚙ node --test test/storage.test.js', at: ago(120) },
-          { session: 'fix', text: '✏ src/storage.js', at: ago(12) },
+          { session: 'fix', text: '📖 test/storage.test.js', at: ago(200) }, { session: 'fix', text: '⚙ # Run the storage tests\nnode --test test/storage.test.js', at: ago(120) },
+          { session: 'fix', text: SCRIPT, at: ago(12) },
         ],
       }),
       run({
@@ -69,6 +69,25 @@ function stateAt(now: number, repos = false): CockpitState {
   };
 }
 
+/** A command as the factory sends it: its description, then a script of 17 lines. */
+const SCRIPT = `⚙ # Write the score storage
+cat > src/storage.js <<'E'
+// Keeps the scores in the browser.
+const KEY = 'score-pad';
+
+/** The scores as they were saved, or none. */
+export function load() {
+  const text = localStorage.getItem(KEY);
+  if (!text) return { players: [], rounds: [], note: 'nothing saved yet, so the page starts with an empty table' };
+  return JSON.parse(text);
+}
+
+/** Saves the scores; the next load returns them. */
+export function save(scores) {
+  localStorage.setItem(KEY, JSON.stringify(scores));
+}
+export const clear = () => localStorage.removeItem(KEY);
+E`;
 const REPO = 'dennis-brutski/score-pad';
 /** The fake factory's one target: the page names it in every call about an item. */
 const TARGET_NAME = 'score-pad';

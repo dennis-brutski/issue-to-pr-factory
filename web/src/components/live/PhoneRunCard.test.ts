@@ -55,7 +55,7 @@ test('the step that runs shows with its command', () => {
   expect(card.find('[data-step]').classes()).not.toContain('ell');
 });
 
-test('a long command shows in full, not cut with an ellipsis', () => {
+test('a long command is not cut to one line', () => {
   const long = `node --test ${'test/a-long-name.test.mjs '.repeat(5)}`.trim();
   const card = mountCard(makeRun({
     stage: 'explore', step: long,
@@ -65,6 +65,17 @@ test('a long command shows in full, not cut with an ellipsis', () => {
   expect(step.text()).toBe(long);
   expect(step.classes()).toContain('cmd');
   expect(step.classes()).not.toContain('ell');
+});
+
+test('a script shows its description and at most 2 lines, with no button', () => {
+  const steps = [{ name: 'setup', kind: 'factory' as const, at: NOW - 60_000, failed: false }];
+  const card = mountCard(makeRun({ stage: 'explore', step: '⚙ # Run the tests\ncd web\nnpm ci\nnpm test', steps }));
+  expect(card.find('[data-step-title]').text()).toBe('Run the tests');
+  expect(card.find('[data-step]').element.textContent).toBe('cd web\nnpm ci');
+  expect(card.find('button').exists()).toBe(false);
+  const heredoc = mountCard(makeRun({ stage: 'explore', step: '⚙ cat > a <<E\nx\nE', steps }));
+  expect(heredoc.find('[data-step-title]').exists()).toBe(false);
+  expect(heredoc.find('[data-step]').text()).toBe('cat > a <<E');
 });
 
 test('the stage chip explains itself on hover', () => {

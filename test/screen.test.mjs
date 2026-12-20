@@ -956,6 +956,13 @@ describe('live steps', () => {
     assert.match(show.footer()[0], /⚙ x{99}… /);
   }));
 
+  test('the footer shows a script on one line, without its description', () => noColour(() => {
+    const { show } = setup({ columns: 100 });
+    show(T, '#9 gate session started');
+    assert.equal(show(T, '#9 gate step: ⚙ # Run the tests\ncd web\nnpm test'), null);
+    assert.match(show.footer()[0], /│ ⚙ cd web npm test +0s$/);
+  }));
+
   test('off a terminal there is no footer', () => noColour(() => {
     const { show } = setup();
     show(T, '#9 gate session started');

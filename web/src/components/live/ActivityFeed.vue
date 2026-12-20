@@ -5,26 +5,27 @@ import AppIcon from '../base/AppIcon.vue';
 import BaseChip from '../base/BaseChip.vue';
 import type { IconName } from '../base/icons';
 import { useNow } from '../../composables/useNow';
-import { type Tool, toolOf } from '../../model/activity';
+import { commandOf, type Tool, toolOf } from '../../model/activity';
 import { clock, duration, sessionTitle } from '../../model/format';
 import type { Activity } from '../../types';
 
-const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean }>(), { limit: 0, running: false });
+// `chips`: each row says which session logged it.
+const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean; chips?: boolean }>(), { limit: 0, running: false, chips: true });
 
 const now = useNow();
 
 const ICON: Record<Tool, IconName> = { Read: 'Read', Bash: 'Bash', Edit: 'Edit', thinking: 'agent', factory: 'factory', other: 'agent' };
-const NAME: Record<Tool, string> = { Read: 'Read', Bash: 'Bash', Edit: 'Edit', thinking: 'thinking', factory: '', other: '' };
+const NAME: Record<Tool, string> = { Read: 'Read', Bash: 'Bash', Edit: 'Edit', thinking: 'thinking', factory: 'factory', other: 'other tool' };
 
-/** Each line with its tool, and how long it took: until the next line, or until now for the running last line. */
+/** Each line with its tool, what it does and a command's first line, and how long it took: until the next line, or until now for the running last line. */
 const rows = computed(() => {
   const all = props.activity.map((a, i) => {
-    const { tool, arg: text } = toolOf(a);
-    const arg = text === NAME[tool] ? '' : text; // "thinking" is all a thinking line says
+    const { tool, arg } = toolOf(a);
+    const { title, command } = tool === 'Bash' ? commandOf(a.text) : { title: arg, command: '' };
     const next = props.activity[i + 1];
     const live = !next && props.running;
     const time = live ? clock((now.value - a.at) / 1000) : next ? duration((next.at - a.at) / 1000) : '';
-    return { a, tool, arg, live, time, key: i };
+    return { a, tool, title, command: command.split('\n')[0], full: tool === 'Bash' && title ? `${title}\n${command}` : command || title, live, time, key: i };
   });
   return props.limit ? all.slice(-props.limit) : all;
 });
@@ -54,28 +55,37 @@ onMounted(toBottom);
     <li
       v-for="r in rows"
       :key="r.key"
-      :class="['fr', r.live && 'fr-run']"
+      :class="['fr', chips && 'chips', r.live && 'fr-run']"
     >
-      <span class="fr-st">
+      <span
+        class="fr-tool"
+        role="img"
+        :aria-label="NAME[r.tool]"
+        :title="NAME[r.tool]"
+      >
         <span
           v-if="r.live"
           class="live"
         />
         <AppIcon
           v-else
-          name="check"
+          :name="ICON[r.tool]"
         />
       </span>
-      <span><BaseChip
+      <span v-if="chips"><BaseChip
         :kind="r.a.session === 'factory' ? 'factory' : 'default'"
         :title="sessionTitle(r.a.session)"
       >{{ r.a.session }}</BaseChip></span>
-      <span class="fr-tool"><AppIcon :name="ICON[r.tool]" /></span>
-      <span class="fr-name">{{ NAME[r.tool] }}</span>
       <span
-        class="mono fr-arg"
-        :title="r.arg || undefined"
-      >{{ r.arg }}</span>
+        class="fr-arg"
+        :title="r.full"
+      ><span
+        v-if="r.title"
+        class="fr-title"
+      >{{ r.title }}</span><span
+        v-if="r.command"
+        class="mono fr-cmd"
+      >{{ r.command }}</span></span>
       <span class="mono fr-dur">{{ r.time }}</span>
     </li>
     <li
@@ -89,15 +99,14 @@ onMounted(toBottom);
 
 <style scoped>
 .feed{list-style:none;margin:0;padding:.3rem 0;overflow:auto;flex:1;min-height:0}
-.fr{display:grid;grid-template-columns:1rem 5rem 1rem 4rem minmax(0,1fr) auto;align-items:baseline;gap:.6rem;padding:.34rem 1rem;font-size:var(--t-sm)}
+.fr{display:grid;grid-template-columns:1rem minmax(0,1fr) auto;align-items:baseline;gap:.6rem;padding:.34rem 1rem;font-size:var(--t-sm)}
+.fr.chips{grid-template-columns:1rem 5rem minmax(0,1fr) auto}
 .fr:hover{background:var(--surface-2)}
 .fr.empty{display:block}
-.fr-st,.fr-tool{height:1lh;align-self:start}
-.fr-st{display:grid;place-items:center;color:var(--done)}
-.fr-tool{color:var(--text-2);display:grid;place-items:center}
-.fr-name{font-weight:500}
-.fr-arg{color:var(--text-2);min-width:0;overflow-wrap:anywhere}
+.fr-tool{height:1lh;align-self:start;display:grid;place-items:center;color:var(--text-3)}
+.fr-arg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-cmd{color:var(--text-3)}.fr-title+.fr-cmd{margin-left:.6rem}
 .fr-dur{color:var(--text-3);font-size:var(--t-xs);text-align:right}
-.fr-run{background:var(--run-bg)}.fr-run .fr-dur,.fr-run .fr-st{color:var(--run)}
+.fr-run{background:var(--run-bg)}.fr-run .fr-dur{color:var(--run)}.fr-run .fr-title{color:var(--text)}
 .live{width:.6rem;height:.6rem;border-radius:50%;background:var(--run);animation:pulse var(--d-pulse) ease-in-out infinite;display:inline-block;flex:none}
 </style>
