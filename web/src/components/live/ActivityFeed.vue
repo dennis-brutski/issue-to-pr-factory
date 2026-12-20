@@ -10,8 +10,9 @@ import type { Activity } from '../../types';
 import { TOOL_ICON, TOOL_NAME } from './tools';
 
 // `chips`: each row says which session logged it. `picked`: the step the step area stays on; null while it follows the running step.
-const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean; chips?: boolean; picked?: Activity | null }>(), {
-  limit: 0, running: false, chips: true, picked: null,
+// `pickable`: a step area is shown, so a row is a button that picks its step; without one, rows are plain and none is marked.
+const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean; chips?: boolean; picked?: Activity | null; pickable?: boolean }>(), {
+  limit: 0, running: false, chips: true, picked: null, pickable: true,
 });
 defineEmits<{ pick: [step: Activity] }>();
 
@@ -26,7 +27,7 @@ const rows = computed(() => {
     const next = props.activity[i + 1];
     const live = !next && props.running;
     const time = live ? clock((now.value - a.at) / 1000) : next ? duration((next.at - a.at) / 1000) : '';
-    const on = props.picked ? sameStep(a, props.picked) : live;
+    const on = props.pickable && (props.picked ? sameStep(a, props.picked) : live);
     return { a, tool, title, command: command.split('\n')[0], full: tool === 'Bash' && title ? `${title}\n${command}` : command || title, live, on, time, key: i };
   });
   return props.limit ? all.slice(-props.limit) : all;
@@ -58,11 +59,12 @@ onMounted(toBottom);
       v-for="r in rows"
       :key="r.key"
     >
-      <button
-        type="button"
+      <component
+        :is="pickable ? 'button' : 'div'"
+        :type="pickable ? 'button' : undefined"
         :class="['fr', chips && 'chips', r.live && 'fr-run', r.on && 'fr-on']"
-        :aria-pressed="r.on"
-        @click="$emit('pick', r.a)"
+        :aria-pressed="pickable ? r.on : undefined"
+        @click="pickable && $emit('pick', r.a)"
       >
         <span
           class="fr-tool"
@@ -94,7 +96,7 @@ onMounted(toBottom);
           class="mono fr-cmd"
         >{{ r.command }}</span></span>
         <span class="mono fr-dur">{{ r.time }}</span>
-      </button>
+      </component>
     </li>
     <li
       v-if="!rows.length"
@@ -111,7 +113,7 @@ onMounted(toBottom);
 button.fr{width:100%;margin:0;border:0;background:none;color:inherit;font:inherit;font-size:var(--t-sm);text-align:left;cursor:pointer}
 button.fr:focus-visible{outline:2px solid var(--run);outline-offset:-2px}
 .fr.chips{grid-template-columns:1rem 5rem minmax(0,1fr) auto}
-.fr:hover{background:var(--surface-2)}
+button.fr:hover{background:var(--surface-2)}
 .fr.empty{display:block}
 .fr-tool{height:1lh;align-self:start;display:grid;place-items:center;color:var(--text-3)}
 .fr-arg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

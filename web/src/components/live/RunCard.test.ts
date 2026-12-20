@@ -193,3 +193,14 @@ test('while the first session runs, the usage line has dashes and says when they
   const card = mountCard(makeRun({ session: 'implement', sessions: 1 }));
   expect(card.find('.uline').text()).toBe('cost–in–cached–out–sessions1denied0counted when a session ends');
 });
+
+test('an ended run has plain activity rows, and a step picked while it ran is no longer marked', async () => {
+  const old = line('📖 old.ts', NOW - 9000);
+  const card = mountCard(agentRun([old, line('📖 a.ts', NOW - 2000)]));
+  await card.findAll('.fr')[0].trigger('click');
+  await card.setProps({ run: { ...agentRun([old, line('📖 a.ts', NOW - 2000)]), status: 'done', endedAt: NOW, end: 'merged' } });
+  expect(card.find('.sa').exists()).toBe(false);
+  expect(card.findAll('.fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(card.findAll('.fr-on')).toHaveLength(0);
+  expect(card.findComponent(ActivityFeed).props('picked')).toBeNull();
+});

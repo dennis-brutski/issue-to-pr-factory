@@ -1,6 +1,6 @@
 <!-- prototype: runPhoneH, liveConnectingH -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -44,6 +44,9 @@ const old = computed(() => all.value.slice(0, -1));
 /** The step in the Now bar: the run's last one, while the run runs. */
 const current = computed(() => (running.value ? run.value?.steps.at(-1) : undefined));
 const used = computed(() => (run.value ? usageOf(run.value) : null));
+// The step area goes when the run stops, and starts following on another run: let go of the picked step then.
+watch(() => !!current.value, (shown) => { if (!shown) picked.value = null; });
+watch(() => run.value && runKey(run.value), () => { picked.value = null; });
 
 const failedStep = (steps: ShownStep[]) => steps.find((s) => s.status === 'failed');
 const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', running: 'r', next: 'n', done: '' }[s.status]];
@@ -175,6 +178,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         :limit="12"
         :running="running"
         :picked="picked"
+        :pickable="!!current"
         @pick="picked = $event"
       />
     </BaseCard>

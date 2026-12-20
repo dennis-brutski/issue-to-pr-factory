@@ -115,3 +115,12 @@ test('the picked row is pressed and marked; with none picked, the running row is
   expect(feed.findAll('.fr')[1].classes()).toEqual(expect.arrayContaining(['fr-run']));
   expect(feed.findAll('.fr')[1].classes()).not.toContain('fr-on');
 });
+
+test('with no step area to pick into, rows are plain: no button, none pressed or marked', () => {
+  const a = line('📖 a', NOW - 5000);
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], picked: { ...a }, pickable: false } });
+  const rows = feed.findAll('.fr');
+  expect(rows.map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(rows.map((r) => r.attributes('aria-pressed'))).toEqual([undefined, undefined]);
+  expect(feed.findAll('.fr-on')).toHaveLength(0);
+});

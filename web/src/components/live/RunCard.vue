@@ -1,6 +1,6 @@
 <!-- prototype: runCardH -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import IssueTag from '../base/IssueTag.vue';
@@ -27,6 +27,8 @@ const used = computed(() => usageOf(props.run));
 const listed = ref(false);
 /** The step the reader chose in the step area, null while it follows the running step. */
 const picked = ref<Activity | null>(null);
+// The step area goes when the run stops: let go of the picked step with it.
+watch(() => !!step.value, (shown) => { if (!shown) picked.value = null; });
 </script>
 
 <template>
@@ -119,6 +121,7 @@ const picked = ref<Activity | null>(null);
       :chips="false"
       :running="run.status === 'running'"
       :picked="picked"
+      :pickable="!!step"
       @pick="picked = $event"
     />
   </BaseCard>

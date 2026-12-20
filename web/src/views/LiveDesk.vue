@@ -36,6 +36,9 @@ const live = computed(() => store.connection === 'live');
 /** The step the reader chose in the activity list or the readout, null while the readout follows the run. A new run starts following. */
 const picked = ref<Activity | null>(null);
 watch(() => run.value && runKey(run.value), () => { picked.value = null; });
+/** The readout and its step area show while the run runs and has a step. */
+const readout = computed(() => run.value?.status === 'running' && !!run.value.steps.length);
+watch(readout, (shown) => { if (!shown) picked.value = null; });
 
 // The idle limit under "Since last step" comes from the settings.
 const settings = useSettingsStore();
@@ -144,6 +147,7 @@ if (!settings.settings) void settings.load();
           :activity="run.activity"
           :running="run.status === 'running'"
           :picked="picked"
+          :pickable="readout"
           @pick="picked = $event"
         />
       </BaseCard>

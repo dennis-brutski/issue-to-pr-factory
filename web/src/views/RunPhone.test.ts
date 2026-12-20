@@ -197,3 +197,26 @@ test('while the first session runs, the usage card has dashes and says when they
   expect(usage.findAll('.u-v').map((v) => v.text())).toEqual(['–', '– · –', '–']);
   expect(usage.find('[data-counted]').text()).toBe('counted when a session ends');
 });
+
+test('an ended run has plain activity rows, and a step picked while it ran is let go', async () => {
+  const shown = { ...twoRounds, step: '📖 a.ts', activity: [{ session: 'implement', text: '📖 old.ts', at: NOW - 50_000 }, { session: 'implement', text: '📖 a.ts', at: NOW - 40_000 }] };
+  const run = await mountRun([shown], '/run/13');
+  await run.findAll('details .fr')[0].trigger('click');
+  expect(run.findAll('details .fr')[0].attributes('aria-pressed')).toBe('true');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, status: 'done', endedAt: NOW, end: 'merged' }] });
+  await run.vm.$nextTick();
+  expect(run.find('.sa').exists()).toBe(false);
+  expect(run.findAll('details .fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(run.findAll('details .fr-on')).toHaveLength(0);
+});
+
+test('a step picked on one run is let go when the page shows another run', async () => {
+  const activity = [{ session: 'implement', text: '📖 old.ts', at: NOW - 50_000 }, { session: 'implement', text: '📖 a.ts', at: NOW - 40_000 }];
+  const shown = { ...twoRounds, step: '📖 a.ts', activity };
+  const run = await mountRun([shown, { ...shown, issue: 14 }], '/run/13');
+  await run.findAll('details .fr')[0].trigger('click');
+  await run.vm.$router.push('/run/14');
+  await flushPromises();
+  expect(run.findAll('details .fr').map((r) => r.attributes('aria-pressed'))).toEqual(['false', 'true']);
+  expect(run.find('.sa [data-follow]').exists()).toBe(true);
+});

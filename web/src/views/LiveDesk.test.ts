@@ -267,3 +267,16 @@ test("the issue link goes to the run's own repo, or the factory's when the run n
   expect(await link(makeRun({ issue: 12, target: 'api', repo: 'acme/api' }))).toBe('https://github.com/acme/api/issues/12');
   expect(await link(makeRun({ issue: 12 }))).toBe('https://github.com/acme/score-pad/issues/12');
 });
+
+test('when the shown run ends, its activity rows are plain and the picked step is let go', async () => {
+  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW - 9000, failed: false }];
+  const activity = [{ session: 'implement', text: '📖 old.ts', at: NOW - 9000 }, { session: 'implement', text: '📖 a.ts', at: NOW - 1000 }];
+  const shown = makeRun({ issue: 13, steps, session: 'implement', step: '📖 a.ts', activity });
+  const { desk } = await mountDesk([shown], '/run/13');
+  await desk.findAll('.bottom .fr')[0].trigger('click');
+  useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, status: 'done', endedAt: NOW, end: 'merged' }] });
+  await desk.vm.$nextTick();
+  expect(desk.find('.readout').exists()).toBe(false);
+  expect(desk.findAll('.bottom .fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
+  expect(desk.findAll('.bottom .fr-on')).toHaveLength(0);
+});
