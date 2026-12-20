@@ -15,9 +15,25 @@ test('the badge says branch coverage and the percentage', () => {
   assert.match(svg, />98.76%</);
 });
 
-test('the badge has the colours of GitHub\'s CI badge', () => {
+// WCAG 2.1 relative luminance and contrast ratio, see https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test('white badge text has at least 4.5:1 contrast on every background colour (WCAG AA, BITV)', () => {
   const svg = coverageBadge('98.76');
-  for (const colour of ['#444D56', '#24292E', '#34D058', '#28A745']) assert.ok(svg.includes(colour), colour);
+  assert.match(svg, /<text x="[\d.]+" y="14" fill="#FFFFFF"/);
+  const stops = [...svg.matchAll(/stop-color="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1]);
+  assert.equal(stops.length, 4);
+  for (const colour of stops) assert.ok(contrast(colour, '#FFFFFF') >= 4.5, `${colour}: ${contrast(colour, '#FFFFFF').toFixed(2)}:1`);
 });
 
 test('the badge text has one light shadow, like GitHub\'s, and no blurred one', () => {
