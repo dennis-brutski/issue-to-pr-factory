@@ -8,6 +8,7 @@ import IssueTag from '../base/IssueTag.vue';
 import RepoTag from '../base/RepoTag.vue';
 import { useNow } from '../../composables/useNow';
 import { useRepoLink } from '../../composables/useRepoLink';
+import { closedLines, commandOf } from '../../model/activity';
 import { ago } from '../../model/format';
 import { rounds, type ShownStep } from '../../model/rounds';
 import { useCockpitStore } from '../../stores/cockpit';
@@ -22,6 +23,7 @@ const now = useNow();
 
 const steps = computed(() => rounds(props.run, now.value).flatMap((r) => r.steps));
 const current = computed(() => steps.value.find((s) => s.status === 'running'));
+const command = computed(() => (current.value && props.run.step ? commandOf(props.run.step) : null));
 // A halted factory parks its runs: the running step waits.
 const parked = computed(() => store.halted);
 const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'running' ? (parked.value ? 'w' : 'r') : s.status === 'next' ? 'n' : '');
@@ -66,12 +68,19 @@ const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'runni
       <span class="grow" />
       <span class="mono faint">{{ ago(run.startedAt, now) }}</span>
     </div>
-    <div
-      v-if="current && run.step"
-      class="mono dim cmd"
-      data-step
-    >
-      {{ run.step }}
+    <div v-if="command">
+      <div
+        v-if="command.title"
+        class="what"
+        data-step-title
+      >
+        {{ command.title }}
+      </div>
+      <div
+        class="mono dim cmd"
+        data-step
+        v-text="closedLines(command.command, 2)"
+      />
     </div>
   </BaseCard>
 </template>
@@ -82,7 +91,8 @@ const bar = (s: ShownStep) => (s.status === 'failed' ? 'x' : s.status === 'runni
 .row{display:flex;gap:.5rem;align-items:center;min-width:0}
 .title{font-weight:600;flex:1}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.cmd{font-size:var(--t-sm);min-width:0;overflow-wrap:anywhere;max-height:10rem;overflow-y:auto}
+.what{font-weight:500;overflow-wrap:anywhere}
+.cmd{font-size:var(--t-sm);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .chev{color:var(--text-3);flex:none}
 .sub{font-size:var(--t-sm)}
 .cur{color:var(--run);font-weight:600;white-space:nowrap}.cur.parked{color:var(--wait)}

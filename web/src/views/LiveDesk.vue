@@ -111,7 +111,10 @@ if (!settings.settings) void settings.load();
       </div>
       <div class="hero-b">
         <RunPipeline :run="run" />
-        <NowReadout :run="run" />
+        <NowReadout
+          :key="runKey(run)"
+          :run="run"
+        />
       </div>
     </BaseCard>
     <div class="bottom">

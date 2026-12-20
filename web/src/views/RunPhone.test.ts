@@ -54,6 +54,13 @@ test('the Now box sits under the running step', async () => {
   expect(lists[1].findAll('.vr')).toHaveLength(5);
 });
 
+test('the Now box shows the description of a command, and opens its lines', async () => {
+  const run = await mountRun([{ ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' }], '/run/13');
+  expect(run.find('.vnow [data-title]').text()).toBe('Write it');
+  await run.find('.vnow button').trigger('click');
+  expect(run.findAll('.vnow .code li')).toHaveLength(3);
+});
+
 test('the header has the back link, the tag, the stage, the title and the Stop button', async () => {
   const run = await mountRun([twoRounds], '/run/13');
   expect(run.find('a[aria-label="Back to Live"]').attributes('href')).toBe('/live');

@@ -83,6 +83,11 @@ test('a running row shows stage · step and when it started', async () => {
   expect(row.find('.dot').classes()).toContain('run');
 });
 
+test('a running row shows what a script does, not its lines', async () => {
+  const rail = await mountRail([run(1, { stage: 'review', step: '⚙ # Run the tests\ncd web\nnpm test' })]);
+  expect(rail.find('[data-section=running] .rr-meta').text()).toBe('review · ⚙ Run the tests');
+});
+
 test('a running row links to the run on Live', async () => {
   const rail = await mountRail([run(13)]);
   expect(rail.find('[data-section=running] a.rrow').attributes('href')).toBe('/live?run=13');

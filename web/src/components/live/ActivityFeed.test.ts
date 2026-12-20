@@ -21,11 +21,11 @@ test('no activity says No steps yet.', () => {
   expect(mount(ActivityFeed, { props: { activity: [] } }).text()).toBe('No steps yet.');
 });
 
-test('a row shows the session, the tool and its argument', () => {
+test('a row shows the session, the tool as the label of its icon, and its argument', () => {
   const feed = mount(ActivityFeed, { props: { activity: [line('📖 lib/a.mjs', NOW - 5000), line('$ npm test', NOW - 2000, 'factory')] } });
   const rows = feed.findAll('.fr');
   expect(rows[0].find('.chip').text()).toBe('implement');
-  expect(rows[0].find('.fr-name').text()).toBe('Read');
+  expect(rows[0].find('.fr-tool').attributes()).toMatchObject({ role: 'img', 'aria-label': 'Read', title: 'Read' });
   expect(rows[0].find('.fr-arg').text()).toBe('lib/a.mjs');
   expect(rows[0].find('.fr-dur').text()).toBe('3s');
   expect(rows[1].find('.chip').classes()).toContain('chip-fac');
@@ -66,7 +66,31 @@ test('the session chip says who logged the row on hover', () => {
 
 test('a thinking row says thinking once', () => {
   const row = mount(ActivityFeed, { props: { activity: [line('🧠 thinking', NOW - 5000), line('📖 a', NOW - 2000)] } }).find('.fr');
-  expect(row.find('.fr-name').text()).toBe('thinking');
-  expect(row.find('.fr-arg').text()).toBe('');
-  expect(row.find('.fr-arg').attributes('title')).toBeUndefined();
+  expect(row.find('.fr-tool').attributes('aria-label')).toBe('thinking');
+  expect(row.find('.fr-arg').text()).toBe('thinking');
+});
+
+test('a command row shows its description, then its first line, dimmed; the full text on hover', () => {
+  const arg = mount(ActivityFeed, { props: { activity: [line('⚙ # Run the tests\ncd web\nnpm test', NOW)] } }).find('.fr-arg');
+  expect(arg.find('.fr-title').text()).toBe('Run the tests');
+  expect(arg.find('.fr-cmd').text()).toBe('cd web');
+  expect(arg.attributes('title')).toBe('Run the tests\ncd web\nnpm test');
+});
+
+test('a command without a description shows its first line only', () => {
+  const arg = mount(ActivityFeed, { props: { activity: [line('⚙ cd web\nnpm test', NOW)] } }).find('.fr-arg');
+  expect(arg.text()).toBe('cd web');
+  expect(arg.attributes('title')).toBe('cd web\nnpm test');
+});
+
+test('the running row has the live dot in place of the icon, with the same label', () => {
+  const tool = mount(ActivityFeed, { props: { activity: [line('⚙ npm test', NOW)], running: true } }).find('.fr-tool');
+  expect(tool.find('.live').exists()).toBe(true);
+  expect(tool.find('.ico').exists()).toBe(false);
+  expect(tool.attributes('aria-label')).toBe('Bash');
+});
+
+test('without chips a row has no session', () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW)], chips: false } });
+  expect(feed.find('.chip').exists()).toBe(false);
 });

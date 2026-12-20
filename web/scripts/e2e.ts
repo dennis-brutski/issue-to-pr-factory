@@ -167,48 +167,61 @@ test('a History run opens from the list, and the page switches between its runs'
   assert.deepEqual(writes(), []);
 });
 
-// One run on a desk, the run cards, and a phone's run page. `command` is the box with the running command; the phone's always wrapped.
-for (const [width, hash, command] of [[1440, '#/live', '.ro-cmd'], [2560, '#/live', '.rc .cmd'], [390, '#/run/214', null]] as const) {
-  test(`a long command wraps and nothing in the activity is cut at ${width}px`, async () => {
+// One run on a desk, the run cards, and a phone's run page: the activity there, and the box with the running command.
+for (const [width, hash, box] of [[1440, '#/live', '.readout'], [2560, '#/live', '.rc .now'], [390, '#/run/214', '.vnow']] as const) {
+  test(`every step in the activity is one line, cut with an ellipsis, at ${width}px`, async () => {
     await page.setViewportSize({ width, height: 900 });
     await open(hash);
     if (width === 390) await page.locator('summary', { hasText: 'Activity' }).click();
     await page.locator('.fr-arg').first().waitFor(WAIT);
-    const long = `cd ..; bash tool/check.sh test app/test/${'a_long_name_'.repeat(12)}test.dart`;
-    for (const selector of ['.fr-arg', ...(command ? [command] : [])]) {
-      const box = await page.locator(selector).first().evaluate((el, text) => {
-        const before = el.getBoundingClientRect().height;
-        el.textContent = text;
-        return { before, after: el.getBoundingClientRect().height, scroll: el.scrollWidth, client: el.clientWidth };
-      }, long);
-      assert.ok(box.after > box.before, `${selector} should grow with a long command: ${JSON.stringify(box)}`);
-      assert.ok(box.scroll <= box.client, `${selector} should not be cut: ${JSON.stringify(box)}`);
-    }
-    const names = await page.locator('.fr-name').evaluateAll((els) => els.map((el) => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth })));
-    assert.ok(names.some((n) => n.text === 'thinking'), 'a thinking step should show');
-    for (const n of names) assert.ok(n.scroll <= n.client, `the name should not be cut: ${JSON.stringify(n)}`);
+    assert.equal(await page.locator('.fr-tool[aria-label="thinking"]').first().count(), 1, 'a thinking step should show');
+    const row = await page.locator('.fr-arg', { has: page.locator('.fr-cmd') }).first().evaluate((el, text) => {
+      const before = el.getBoundingClientRect().height;
+      (el.querySelector('.fr-cmd') as HTMLElement).textContent = text;
+      return { before, after: el.getBoundingClientRect().height, scroll: el.scrollWidth, client: el.clientWidth, overflow: getComputedStyle(el).textOverflow };
+    }, `cd ..; bash tool/check.sh test app/test/${'a_long_name_'.repeat(12)}test.dart`);
+    assert.equal(row.after, row.before, `the row should stay one line: ${JSON.stringify(row)}`);
+    assert.ok(row.scroll > row.client && row.overflow === 'ellipsis', `the row should be cut with an ellipsis: ${JSON.stringify(row)}`);
+  });
+
+  test(`a script opens in a window that scrolls both ways, and closes again, at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(hash);
+    const now = page.locator(box).first();
+    await now.getByText('Write the score storage').waitFor(WAIT);
+    assert.equal(await now.locator('.cmd').textContent(), "cat > src/storage.js <<'E'");
+    await now.getByRole('button', { name: 'Show all 17 lines' }).click();
+    assert.equal(await now.locator('.code li').count(), 17);
+    const code = await now.locator('.code').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      el.scrollLeft = el.scrollWidth;
+      const parent = el.parentElement as HTMLElement;
+      return {
+        height: el.getBoundingClientRect().height, max: 14 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+        width: el.getBoundingClientRect().width, room: parent.clientWidth, top: el.scrollTop, left: el.scrollLeft,
+      };
+    });
+    assert.ok(code.height <= code.max + 1, `the window should be at most 14rem tall: ${JSON.stringify(code)}`);
+    assert.ok(code.width <= code.room + 1, `the window should stay inside its box: ${JSON.stringify(code)}`);
+    assert.ok(code.top > 0 && code.left > 0, `the window should scroll both ways: ${JSON.stringify(code)}`);
+    await now.getByRole('button', { name: 'Show less' }).click();
+    assert.equal(await now.locator('.code').count(), 0);
+    assert.equal(await now.locator('.cmd').count(), 1);
   });
 }
 
 // The longest command the factory sends is 1,000 characters.
-for (const [width, command] of [[1440, '.ro-cmd'], [2560, '.rc .cmd'], [390, '.pcard .cmd']] as const) {
-  test(`a 1,000-character command scrolls inside its box on Live at ${width}px`, async () => {
+for (const [width, command, lines] of [[1440, '.readout .cmd', 3], [2560, '.rc .cmd', 3], [390, '.pcard .cmd', 2]] as const) {
+  test(`a 1,000-character command shows at most ${lines} lines on Live at ${width}px`, async () => {
     await page.setViewportSize({ width, height: 900 });
     await open('#/live');
     await page.locator(command).first().waitFor(WAIT);
     const box = await page.locator(command).first().evaluate((el) => {
       el.textContent = 'node --test a.mjs '.repeat(60).slice(0, 1000);
-      el.scrollTop = el.scrollHeight;
-      const parent = el.parentElement as HTMLElement;
-      const style = getComputedStyle(parent);
-      return {
-        height: el.getBoundingClientRect().height, max: 10 * parseFloat(getComputedStyle(document.documentElement).fontSize), scrolled: el.scrollTop, hidden: el.scrollHeight - el.clientHeight,
-        width: el.getBoundingClientRect().width, row: parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-      };
+      return { height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), scroll: el.scrollWidth, client: el.clientWidth };
     });
-    assert.ok(box.height <= box.max + 1, `${command} should stay at most 10rem tall: ${JSON.stringify(box)}`);
-    assert.ok(box.hidden > 0 && Math.abs(box.scrolled - box.hidden) <= 1, `${command} should scroll to its end: ${JSON.stringify(box)}`);
-    if (width === 390) assert.ok(Math.abs(box.width - box.row) < 1, `${command} should fill the card's width: ${JSON.stringify(box)}`);
+    assert.ok(Math.abs(box.height - lines * box.line) <= 1, `${command} should be ${lines} lines tall: ${JSON.stringify(box)}`);
+    assert.ok(box.scroll <= box.client, `${command} should wrap: ${JSON.stringify(box)}`);
   });
 }
 

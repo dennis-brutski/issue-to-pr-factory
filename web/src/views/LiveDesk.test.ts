@@ -66,8 +66,18 @@ test('a 120-character title has the ellipsis class, a 120-character step shows i
   ]);
   expect(desk.find('h1').text()).toBe(long);
   expect(desk.find('h1').classes()).toContain('ell');
-  expect(desk.find('.ro-cmd').text()).toBe(`$ ${long}`);
-  expect(desk.find('.ro-cmd').classes()).not.toContain('ell');
+  expect(desk.find('.readout .cmd').text()).toBe(`$ ${long}`);
+  expect(desk.find('.readout .cmd').classes()).not.toContain('ell');
+});
+
+test('a command opened on one run does not stay when another run is shown', async () => {
+  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW, failed: false }];
+  const { desk, router } = await mountDesk([makeRun({ issue: 12, steps, step: '⚙ npm test' }), makeRun({ issue: 13, steps, step: '⚙ a <<E\nb\nE' })], '/live?run=13');
+  await desk.find('.readout button').trigger('click');
+  expect(desk.find('.readout .code').exists()).toBe(true);
+  await router.push('/live?run=12');
+  expect(desk.find('.readout .code').exists()).toBe(false);
+  expect(desk.find('.readout .cmd').text()).toBe('npm test');
 });
 
 test('the header shows the stage, the branch and the link to the issue', async () => {

@@ -9,6 +9,7 @@ import { useNow } from '../../composables/useNow';
 import { useRepoLink } from '../../composables/useRepoLink';
 import { useShownInbox } from '../../composables/useShownInbox';
 import { useShownRun } from '../../composables/useShownRun';
+import { shortText } from '../../model/activity';
 import { ago } from '../../model/format';
 import { queuedWait } from '../../model/inbox';
 import { endTime, runKey, useCockpitStore } from '../../stores/cockpit';
@@ -116,7 +117,7 @@ const tones = { running: 'run', done: 'done', parked: 'wait', failed: 'fail' } a
             </div>
             <div class="rr-meta">
               <RepoTag :target="r.target" /> <span class="mono dim">{{ r.stage }}</span><template v-if="r.step">
-                · {{ r.step }}
+                · {{ shortText(r.step) }}
               </template>
             </div>
           </div>

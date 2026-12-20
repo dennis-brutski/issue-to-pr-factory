@@ -66,6 +66,18 @@ test('the Now box shows the step, its kind, its time and the command', () => {
   expect(now.find('.cmd').classes()).not.toContain('ell');
 });
 
+test('the Now box shows the description of a command, and opens its lines', async () => {
+  const card = mountCard({ ...running, step: '⚙ # Write it\ncat > a <<E\nx\nE' });
+  expect(card.find('.now [data-title]').text()).toBe('Write it');
+  expect(card.find('.now .cmd').text()).toBe('cat > a <<E');
+  await card.find('.now button').trigger('click');
+  expect(card.findAll('.now .code li')).toHaveLength(3);
+});
+
+test('the time of the step is in the top row of the Now box', () => {
+  expect(mountCard(running).find('.now-h [data-step-time]').text()).toBe('0:07');
+});
+
 test('no step yet, no Now box', () => {
   expect(mountCard(makeRun()).find('.now').exists()).toBe(false);
 });
@@ -75,8 +87,8 @@ test('one usage line', () => {
   expect(card.find('.uline').text()).toBe('cost≈ $3.50in2.0kcached50%out812sessions2denied1');
 });
 
-test('the activity shows the last 5 lines', () => {
-  expect(mountCard(running).findComponent(ActivityFeed).props('limit')).toBe(5);
+test('the activity shows the last 5 lines, without the session', () => {
+  expect(mountCard(running).findComponent(ActivityFeed).props()).toMatchObject({ limit: 5, chips: false });
 });
 
 test('a halted factory parks the Now box: a pause icon, the parked class, the wait-coloured time', () => {
