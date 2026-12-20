@@ -51,7 +51,7 @@ Needs Linux with `bwrap` and Node (tested on 26). Tests that need real bwrap or 
 
 For a diff that changes `web/`, the review compares the cockpit page with Claude Design's prototype:
 
-1. Run `npm --prefix web run shots`. It saves `web/shots/page-<width>-<theme>.png` and `web/shots/prototype-<width>-<theme>.png` for widths 390, 1440, 2560 and 3840, light and dark.
+1. Run `npm --prefix web run shots`. It saves `web/shots/page-<width>-<theme>.png` and `web/shots/prototype-<width>-<theme>.png` for widths 390, 1440, 2560 and 3840, light and dark. Save your own screenshots and combined sheets in `web/shots/` too.
 2. Read each page screenshot with the prototype screenshot of the same width and theme.
 3. Report each difference in spacing, colour, type, or text cut off or overflowing, as a finding that names the width, the theme and the part of the page.
 
