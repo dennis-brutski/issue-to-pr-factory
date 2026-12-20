@@ -158,6 +158,12 @@ describe('test change rules', () => {
   });
 });
 
+// Read is refused outside the worktree, so agents must not save images in the temp folder (#692).
+test('the rules say where to save an image to look at', () => {
+  for (const name of ['gate', 'implement', 'review', 'fix', 'rework', 'merge', 'explore'])
+    assert.ok(renderPrompt(name, vars).includes('\n- Read cannot open files in `$TMPDIR` or `/tmp`. Save an image you want to look at in a git-ignored folder of the worktree.\n'), name);
+});
+
 // The owner can let a run change protected files by listing them in the issue. The pull request stays a draft.
 describe('protected files the task lists', () => {
   const vars = { number: 7, branch: 'factory/issue-7', base: 'main', title: 'T', body: 'B', comments: 'C', findings: 'F', baseSha: 'b'.repeat(40) };
