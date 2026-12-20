@@ -49,6 +49,22 @@ test("a merged pull request's worktree is removed", async () => {
   } finally { w.close(); }
 });
 
+test('a merged issue labelled again starts on a new worktree, also on the first poll after a restart', async () => {
+  const w = await world();
+  try {
+    const [n, p, f] = await toPullRequest(w);
+    f.signal('SIGINT'); await f.exited;
+    w.merge(p);
+    for (const l of ['agent:done', 'agent:needs-human']) w.unlabel(n, l);
+    w.label(n, 'agent:implement');
+    const again = w.start();
+    await w.until(() => /implement started/.test(again.output()), 10000, 'the new run');
+    assert.match(again.output().split('implement started')[0], /finished; worktree removed/);
+    again.signal('SIGINT'); again.signal('SIGINT');
+    await again.exited;
+  } finally { w.close(); }
+});
+
 test('a second start is refused', async () => {
   const w = await world();
   try {

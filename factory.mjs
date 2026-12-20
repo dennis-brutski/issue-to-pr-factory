@@ -15,7 +15,7 @@ import { runItem } from './lib/stages.mjs';
 import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tickTargets, cleanup, reportMerged, clearClosedStops, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
+import { recover, tickTargets, housekeepTargets, noteCalls, freshRead, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -67,7 +67,9 @@ const several = read.targets.length + read.failed.length > 1;
 const repos = Object.fromEntries(read.targets.map((t) => [t.cfg.target, t.cfg.repo]));
 // What the factory does by itself goes out as its bot: gh in the bot's folder, and pushes with the bot's credentials.
 // What the person does on the cockpit goes through their own gh login (`gh`). Without a bot both are the person's.
-const botGh = gh.asBot(cfg.botGhDir);
+// Each of its calls is noted, so the cockpit knows when the poll's last read of a target may be out of date.
+const state = loopState(); // the usage-limit wait, the issues that waited and each target's last read, kept between polls
+const botGh = noteCalls(gh.asBot(cfg.botGhDir), state);
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
@@ -111,7 +113,6 @@ const bundles = read.targets.map(bundleOf);
 
 // How many runs go on now, in every target.
 const runningCount = () => bundles.reduce((n, b) => n + b.running.size, 0);
-const state = loopState(); // the usage-limit wait and the issues that waited, kept between polls
 let stopping = false, wake = () => {};
 // After a fatal error, how long runs get to park and say why on GitHub before the factory kills what is left.
 const WRAP_UP_MS = 15_000;
@@ -232,7 +233,9 @@ async function startCockpit() {
     const dir = process.env.FACTORY_PAGE_DIR || factoryRoot;
     const others = await readOthers(Object.keys(repos), readOpts);
     const routes = cockpitTargets({ others, targets: bundles.map((b) => ({ cfg: b.cfg, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
-      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access,
+      // The inbox takes the labelled items from the poll's last read of the target, while nothing the factory did since may have changed them
+      // and polls still read the target (freshRead).
+      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access, snapshot: () => freshRead(state, b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }),
         settings: { dir, file: b.settings.file, layers: b.settings.layers, others: bundles.filter((o) => o !== b).map((o) => o.settings) } }) })) });
     const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
     // Another factory, serving other targets, may have the port: this one takes a free port instead.
@@ -262,18 +265,16 @@ try {
   log(factoryStarted(`for ${served.join(', ')} at ${factoryCommit} — polling every ${pollText(cfg.pollSec)}, up to ${cfg.maxParallel} at a time${
     read.paused.length ? `; paused: ${read.paused.join(', ')}` : ''}`));
   while (!stopping) {
-    // Every target at the same time: a slow one does not slow the others' cleanup. tickTargets waits for all of
-    // them, though, so one that hangs stops every target from starting runs (see the limit in tickTargets).
-    // An error here comes from one target, so only that one halts.
+    // Every target at the same time. An error here comes from one target, so only that one halts.
     await Promise.all(bundles.filter((b) => !b.halted()).map(async (b) => {
-      try {
-        await b.ws.checkClone(); // a session may have planted config: stop the whole target, not just one run
-        await cleanup(b, b.running);
-        await reportMerged(b); // says on each auto-merged pull request GitHub merged that it did, once
-        await clearClosedStops(b, b.running); // a closed issue or pull request needs nothing from the owner any more
-      } catch (e) { haltTarget(b, e); }
+      try { await b.ws.checkClone(); } catch (e) { haltTarget(b, e); } // a session may have planted config: stop the whole target, not just one run
     }));
+    // One read of each target's repo (tickTargets waits for all of them, so one that hangs stops every target from
+    // starting runs; see the limit there), then each target's housekeeping from what that read shows changed:
+    // worktrees of finished issues removed, the merged comment on auto-merged pull requests, closed stops cleared.
+    // tickTargets itself removes a finished worktree whose issue starts again, before the run.
     const started = await tickTargets(shared, bundles, state);
+    await housekeepTargets(shared, bundles, state);
     if (!goingOn().length) {
       throw new Error(several ? `every target halted: ${bundles.map((b) => `${b.cfg.target}: ${b.board.halted()}`).join('; ')}` : bundles[0].board.halted() ?? '');
     }
