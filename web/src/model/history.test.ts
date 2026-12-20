@@ -55,6 +55,7 @@ test('an outcome shows as the prototype draws it, a stop with its label as the n
   expect(outcomeShown({ kind: 'pull request', url: 'https://github.com/acme/web/pull/12' })).toEqual({ mark: '✔', label: 'pull request', tone: 'oc-done', note: '#12' });
   expect(outcomeShown({ kind: 'stopped', label: 'not clear enough', stage: 'implement', questions: [] })).toEqual({ mark: '⏸', label: 'stopped', tone: 'oc-wait', note: 'not clear enough' });
   expect(outcomeShown({ kind: 'write-up' })).toMatchObject({ label: 'write-up', tone: 'oc-done', note: '' });
+  expect(outcomeShown({ kind: 'write-up', promoted: true })).toEqual({ mark: '✔', label: 'write-up', tone: 'oc-done', note: 'promoted to implement' });
   expect(outcomeShown({ kind: 'pushed' })).toMatchObject({ label: 'pushed', tone: 'oc-done', note: '' });
   expect(outcomeShown({ kind: 'unknown' })).toMatchObject({ label: 'unknown', tone: 'oc-unknown', note: '' });
   expect(outcomeShown({ kind: 'usage limit' })).toEqual({ mark: '⏳', label: 'usage limit', tone: 'oc-wait', note: '' });

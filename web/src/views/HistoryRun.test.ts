@@ -307,6 +307,20 @@ test("a write-up's outcome card shows the write-up under Details", async () => {
   expect(card.find('details').text()).toContain('The list is unsorted.');
 });
 
+test('a promoted write-up says so in the page head and the outcome card', async () => {
+  answer(200, { ...issue, runs: [{ ...second, outcome: { kind: 'write-up', promoted: true }, stage: 'explore' }] });
+  const { page } = await mountRun('/history/web/409');
+  expect(page.find('.head .oc').text()).toBe('✔ write-up promoted to implement');
+  expect(page.find('[data-outcome]').text()).toContain('promoted to implement');
+});
+
+test('a write-up that was not promoted does not say so', async () => {
+  answer(200, { ...issue, runs: [{ ...second, outcome: { kind: 'write-up' }, stage: 'explore' }] });
+  const { page } = await mountRun('/history/web/409');
+  expect(page.find('.head .oc').text()).toBe('✔ write-up');
+  expect(page.text()).not.toContain('promoted');
+});
+
 test('a run without its comment, or with a pull request, has no Details in the outcome card', async () => {
   answer(200, { ...issue, runs: [{ ...first, text: 'Opened https://github.com/acme/web/pull/411' }, second] });
   const { page } = await mountRun('/history/web/409?run=1');

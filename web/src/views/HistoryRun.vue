@@ -54,6 +54,8 @@ const queued = computed(() => {
   return q ? `Answered: queued, ${q.waitsFor.length ? queuedWait(q) : 'runs when a slot is free'}` : null;
 });
 const head = computed(() => (queued.value ? { mark: '↻', label: 'queued', tone: 'oc-unknown' } : outcome.value));
+// A stop's label and a pull request's number stay in the outcome card; only a promotion is said in the head too.
+const promoted = computed(() => (run.value?.outcome.kind === 'write-up' ? outcome.value?.note : ''));
 const autoMerge = computed(() => (run.value ? autoMergeShown(run.value) : null));
 // When and by whom the issue's pull request was merged; null while it is not merged.
 const merged = computed(() => {
@@ -123,7 +125,7 @@ const FITS = 12;
         v-if="head"
         :class="['oc', head.tone]"
         :title="queued ?? undefined"
-      >{{ head.mark }} {{ head.label }}</span>
+      >{{ head.mark }} {{ head.label }} <small v-if="promoted">{{ promoted }}</small></span>
       <span class="grow" />
       <RefreshStatus
         :at="read.at.value"
@@ -427,6 +429,7 @@ const FITS = 12;
 .runs a[aria-current=page]{color:var(--text);font-weight:600}
 .oc{display:inline-flex;align-items:center;gap:.4rem;font-weight:600}
 .oc-done{color:var(--done)}.oc-wait{color:var(--wait)}.oc-unknown{color:var(--text-3)}
+.oc small{font-weight:400;color:var(--text-3);font-size:var(--t-xs)}
 .oc.big{font-size:var(--t-lg)}
 .questions{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.2rem}
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:1rem}
