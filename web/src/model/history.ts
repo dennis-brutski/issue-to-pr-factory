@@ -39,7 +39,7 @@ export function totals(runs: HistoryItem[]): { costUsd: number; seconds: number 
 }
 
 /**
- * How an outcome is drawn: its mark, its words, its colour class, and a note: a pull request's number, a stop's label, a write-up's promotion.
+ * How an outcome is drawn: its mark, its words, its colour class, and a note: a pull request's number, a stop's label, what a promoted write-up is queued for.
  * @param outcome what the run ended in
  * @returns the parts to show; `note` is empty when there is none
  */
@@ -48,7 +48,8 @@ export function outcomeShown(outcome: Outcome): { mark: string; label: string; t
   switch (outcome.kind) {
     case 'pull request': return { mark, label: 'pull request', tone: 'oc-done', note: `#${/(\d+)$/.exec(outcome.url)?.[1] ?? ''}` };
     case 'stopped': return { mark, label: 'stopped', tone: 'oc-wait', note: outcome.label };
-    case 'write-up': return { mark, label: 'write-up', tone: 'oc-done', note: outcome.promoted ? 'promoted to implement' : '' };
+    case 'write-up': return outcome.promoted ? { mark, label: 'promoted', tone: 'oc-done', note: 'queued for implement' }
+      : { mark, label: 'write-up', tone: 'oc-done', note: '' };
     case 'pushed': return { mark, label: 'pushed', tone: 'oc-done', note: '' };
     case 'usage limit': return { mark, label: 'usage limit', tone: 'oc-wait', note: '' };
     default: return { mark: OUTCOME_MARKS.unknown, label: 'unknown', tone: 'oc-unknown', note: '' };

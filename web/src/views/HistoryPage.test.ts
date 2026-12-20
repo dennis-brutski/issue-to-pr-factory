@@ -97,7 +97,7 @@ test("a stop shows its label as a note, a pull request its number", async () => 
 test('a write-up says it was promoted only when it was', async () => {
   answer(200, { runs: [item(5, { stage: 'explore', outcome: { kind: 'write-up', promoted: true } }), item(6, { stage: 'explore', outcome: { kind: 'write-up' } })] });
   const { page } = await mountPage();
-  expect(page.findAll('tbody tr .oc').map((o) => o.text())).toEqual(['✔ write-up promoted to implement', '✔ write-up']);
+  expect(page.findAll('tbody tr .oc').map((o) => o.text())).toEqual(['✔ promoted queued for implement', '✔ write-up']);
 });
 
 test('the totals add up the runs shown', async () => {
