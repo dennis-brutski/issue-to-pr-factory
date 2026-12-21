@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ciBadge, coverageBadge } from '../badge.mjs';
+import { ciBadge, coverageBadge, isCoverageNumber } from '../badge.mjs';
 
 const script = fileURLToPath(new URL('../badge.mjs', import.meta.url));
 const width = (svg) => Number(/<svg[^>]* width="([\d.]+)"/.exec(svg)[1]);
@@ -103,4 +103,11 @@ test('run as a script with ci and a bad state, it fails and says why', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /badge cannot be made: CI state is not passing or failing: 'success'/);
   assert.equal(r.stdout, '');
+});
+
+test('isCoverageNumber accepts plain numbers only', () => {
+  for (const ok of ['98.76', '100', '0']) assert.equal(isCoverageNumber(ok), true, ok);
+  for (const bad of ['', '98.', '.5', '-1', '1e2', '98.76%', '1\nskip=false', undefined, null, 98.76]) {
+    assert.equal(isCoverageNumber(bad), false, String(bad));
+  }
 });

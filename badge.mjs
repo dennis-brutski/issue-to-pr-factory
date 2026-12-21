@@ -47,13 +47,20 @@ function draw(label, labelWidth, value, valueWidth, [top, bottom]) {
 }
 
 /**
+ * Whether a value is a plain coverage number, such as '98.76': digits, optionally a dot and digits.
+ * @param {unknown} value the value to check
+ * @returns {boolean} true only for such a string
+ */
+export const isCoverageNumber = (value) => typeof value === 'string' && /^[0-9]+(\.[0-9]+)?$/.test(value);
+
+/**
  * Draw the branch coverage badge.
  * @param {string} branches the branch coverage, such as '98.76'
  * @returns {string} the badge as an SVG document
  * @throws when branches is not a plain number, so nothing else lands in the SVG
  */
 export function coverageBadge(branches) {
-  if (!/^[0-9]+(\.[0-9]+)?$/.test(branches)) throw new Error(`branch coverage is not a number: '${branches}'`);
+  if (!isCoverageNumber(branches)) throw new Error(`branch coverage is not a number: '${branches}'`);
   const value = `${branches}%`;
   return draw(LABEL, LABEL_WIDTH, value, textWidth(value), GREEN);
 }

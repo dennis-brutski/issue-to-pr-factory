@@ -8,9 +8,9 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCoverageNumber } from './badge.mjs';
 
 const TREE_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/; // SHA-1 or SHA-256
-const NUMBER = /^[0-9]+(\.[0-9]+)?$/;
 
 /**
  * Whether main may skip its checks because a pull request run already tested this code.
@@ -42,7 +42,7 @@ export function lookUp({ sha, repo, exec, dir }) {
     const tested = JSON.parse(readFileSync(join(dir, 'ci-tested.json'), 'utf8'));
     const pushedTree = exec('git', ['rev-parse', `${sha}^{tree}`]).trim();
     if (!skipDecision({ pr, run, testedTree: tested.tree, pushedTree })) return none;
-    return { skip: true, branches: NUMBER.test(tested.branches ?? '') ? tested.branches : '' };
+    return { skip: true, branches: isCoverageNumber(tested.branches) ? tested.branches : '' };
   } catch (e) {
     console.error(`cannot tell whether this code was tested, so the checks run: ${e.message}`);
     return none;
