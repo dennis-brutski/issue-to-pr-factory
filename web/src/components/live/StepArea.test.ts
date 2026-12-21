@@ -53,11 +53,49 @@ test('a command with no description has its first line as the title', () => {
   expect(lines(area)).toEqual(['cd web', 'npm test']);
 });
 
-test('a factory step gets a $; Read shows its path; thinking says thinking', () => {
+test('a factory step gets a $; Read shows its path', () => {
   const factory = makeRun({ steps: [{ name: 'checks', kind: 'factory', at: NOW, failed: false }], step: 'npm test' });
   expect(lines(show(factory))).toEqual(['$ npm test']);
   expect(lines(show(runOf([line('📖 lib/a.mjs', NOW)])))).toEqual(['lib/a.mjs']);
-  expect(lines(show(runOf([line('🧠 thinking', NOW)])))).toEqual(['thinking']);
+});
+
+test('while the agent thinks, the area keeps the step before, with the time that step took', () => {
+  const area = show(runOf([line('⚙ npm test', NOW - 9000), line('🧠 thinking', NOW - 2000)]));
+  expect(lines(area)).toEqual(['npm test']);
+  expect(area.find('[data-meta]').text()).toBe('Bash · 1 line · 7s · step 1');
+  expect(area.find('[data-follow]').exists()).toBe(true);
+});
+
+test('a running step the activity has not got yet shows no time', () => {
+  const area = show(runOf([line('📖 a.ts', NOW - 9000)], { step: '⚙ npm test', lastStepAt: NOW }));
+  expect(area.find('[data-meta]').text()).toBe('Bash · 1 line · step 2');
+});
+
+test('a picked step lasts until the running step the activity has not got yet', async () => {
+  const a = line('📖 a.ts', NOW - 9000);
+  const area = show(runOf([a], { step: '⚙ npm test', lastStepAt: NOW }));
+  await area.setProps({ picked: a });
+  expect(area.find('[data-meta]').text()).toBe('Read · 1 line · 9s · step 1');
+});
+
+test('a run that has only thought so far has no area', () => {
+  expect(show(runOf([line('🧠 thinking', NOW)])).find('.sa').exists()).toBe(false);
+});
+
+test('thinking steps are not counted as steps, or as newer ones', async () => {
+  const old = line('📖 old.ts', NOW - 9000);
+  const area = show(runOf([line('🧠 thinking', NOW - 10_000), old, line('🧠 thinking', NOW - 8000), line('📖 a.ts', NOW - 2000), line('🧠 thinking', NOW)]));
+  await area.setProps({ picked: old });
+  expect(area.find('[data-meta]').text()).toBe('Read · 1 line · 1s · step 1');
+  expect(area.find('[data-newer]').text()).toBe('1 newer step');
+});
+
+test('picking a thinking step lets it go and follows', async () => {
+  const thought = line('🧠 thinking', NOW - 2000);
+  const area = show(runOf([line('📖 a.ts', NOW - 9000), thought, line('📖 b.ts', NOW)]));
+  await area.setProps({ picked: thought });
+  expect(area.emitted('update:picked')?.at(-1)).toEqual([null]);
+  expect(lines(area)).toEqual(['b.ts']);
 });
 
 test('the area changes with the run while it follows', async () => {

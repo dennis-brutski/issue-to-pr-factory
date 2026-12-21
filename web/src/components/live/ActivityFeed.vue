@@ -21,14 +21,18 @@ const now = useNow();
 
 /** Each line with its tool, what it does and a command's first line, and how long it took: until the next line, or until now for the running last line. */
 const rows = computed(() => {
+  // With none picked, the marked row is the one the step area follows: the last that is not thinking.
+  const followed = props.running ? props.activity.findLastIndex((a) => toolOf(a).tool !== 'thinking') : -1;
   const all = props.activity.map((a, i) => {
     const { tool, arg } = toolOf(a);
     const { title, command } = tool === 'Bash' ? commandOf(a.text) : { title: arg, command: '' };
     const next = props.activity[i + 1];
     const live = !next && props.running;
     const time = live ? clock((now.value - a.at) / 1000) : next ? duration((next.at - a.at) / 1000) : '';
-    const on = props.pickable && (props.picked ? sameStep(a, props.picked) : live);
-    return { a, tool, title, command: command.split('\n')[0], full: tool === 'Bash' && title ? `${title}\n${command}` : command || title, live, on, time, key: i };
+    // Thinking is not a step the area shows, so its row picks nothing.
+    const pick = props.pickable && tool !== 'thinking';
+    const on = pick && (props.picked ? sameStep(a, props.picked) : i === followed);
+    return { a, tool, pick, title, command: command.split('\n')[0], full: tool === 'Bash' && title ? `${title}\n${command}` : command || title, live, on, time, key: i };
   });
   return props.limit ? all.slice(-props.limit) : all;
 });
@@ -60,11 +64,11 @@ onMounted(toBottom);
       :key="r.key"
     >
       <component
-        :is="pickable ? 'button' : 'div'"
-        :type="pickable ? 'button' : undefined"
+        :is="r.pick ? 'button' : 'div'"
+        :type="r.pick ? 'button' : undefined"
         :class="['fr', chips && 'chips', r.live && 'fr-run', r.on && 'fr-on']"
-        :aria-pressed="pickable ? r.on : undefined"
-        @click="pickable && $emit('pick', r.a)"
+        :aria-pressed="r.pick ? r.on : undefined"
+        @click="r.pick && $emit('pick', r.a)"
       >
         <span
           class="fr-tool"
