@@ -124,3 +124,18 @@ test('with no step area to pick into, rows are plain: no button, none pressed or
   expect(rows.map((r) => r.attributes('aria-pressed'))).toEqual([undefined, undefined]);
   expect(feed.findAll('.fr-on')).toHaveLength(0);
 });
+
+test('while the agent thinks, the row marked with none picked is the step before the thinking', () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW - 5000), line('🧠 thinking', NOW - 2000)], running: true, picked: null } });
+  expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['true', undefined]);
+  expect(feed.findAll('.fr-on')).toHaveLength(1);
+  expect(feed.findAll('.fr')[0].classes()).toContain('fr-on');
+});
+
+test('a thinking row cannot be picked: it is no button and sends no pick', async () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('🧠 thinking', NOW - 5000), line('📖 a', NOW - 2000)] } });
+  const rows = feed.findAll('.fr');
+  expect(rows.map((r) => r.element.tagName)).toEqual(['DIV', 'BUTTON']);
+  await rows[0].trigger('click');
+  expect(feed.emitted('pick')).toBeUndefined();
+});
