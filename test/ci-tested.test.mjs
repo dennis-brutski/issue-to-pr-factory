@@ -67,9 +67,15 @@ function fakeExec({ pulls = [pr], runs = [run], artifact = { tree: TREE, branche
   return { exec, calls };
 }
 const look = (answers) => lookUp({ sha: SHA, repo: 'o/r', exec: fakeExec(answers).exec, dir: tempDir('ci-tested-') });
+const downloads = (answers) => {
+  const { exec, calls } = fakeExec(answers);
+  lookUp({ sha: SHA, repo: 'o/r', exec, dir: tempDir('ci-tested-') });
+  return calls.filter(([cmd, sub, verb]) => cmd === 'gh' && sub === 'run' && verb === 'download').length;
+};
 
 test('look up: the pull request run tested this tree, so skip and pass on its coverage', () => {
   assert.deepEqual(look(), { skip: true, branches: '98.76' });
+  assert.equal(downloads(), 1);
 });
 
 test('look up: main moved on, so the tree differs and the checks run', () => {
@@ -79,10 +85,12 @@ test('look up: main moved on, so the tree differs and the checks run', () => {
 test('look up: a commit without a merged pull request runs the checks', () => {
   assert.deepEqual(look({ pulls: [] }), { skip: false, branches: '' });
   assert.deepEqual(look({ pulls: [{ ...pr, merge_commit_sha: OTHER }] }), { skip: false, branches: '' });
+  assert.equal(downloads({ pulls: [] }), 0);
 });
 
 test('look up: no successful pull request run runs the checks', () => {
   assert.deepEqual(look({ runs: [] }), { skip: false, branches: '' });
+  assert.equal(downloads({ runs: [] }), 0);
 });
 
 test('look up: a run without the artifact runs the checks', () => {
