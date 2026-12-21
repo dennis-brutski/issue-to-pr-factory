@@ -71,6 +71,13 @@ test('a running step the activity has not got yet shows no time', () => {
   expect(area.find('[data-meta]').text()).toBe('Bash · 1 line · step 2');
 });
 
+test('a picked step lasts until the running step the activity has not got yet', async () => {
+  const a = line('📖 a.ts', NOW - 9000);
+  const area = show(runOf([a], { step: '⚙ npm test', lastStepAt: NOW }));
+  await area.setProps({ picked: a });
+  expect(area.find('[data-meta]').text()).toBe('Read · 1 line · 9s · step 1');
+});
+
 test('a run that has only thought so far has no area', () => {
   expect(show(runOf([line('🧠 thinking', NOW)])).find('.sa').exists()).toBe(false);
 });
