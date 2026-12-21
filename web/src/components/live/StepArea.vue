@@ -4,7 +4,7 @@ import { computed, watch } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import StatusDot from '../base/StatusDot.vue';
-import { runningEntry, sameStep, stepText } from '../../model/activity';
+import { runningEntry, sameStep, stepText, toolOf } from '../../model/activity';
 import { duration } from '../../model/format';
 import type { Activity, Run } from '../../types';
 import { TOOL_ICON, TOOL_NAME } from './tools';
@@ -14,15 +14,19 @@ import { TOOL_ICON, TOOL_NAME } from './tools';
 const props = withDefaults(defineProps<{ run: Run; picked: Activity | null; phone?: boolean }>(), { phone: false });
 const emit = defineEmits<{ 'update:picked': [step: Activity | null] }>();
 
-/** The run's steps the area can show: its activity, and the running step when the activity has not got it yet. */
+/**
+ * The run's steps the area can show: its activity, and the running step when the activity has not got it yet. Thinking
+ * is left out, so the step before it stays on screen.
+ */
 const entries = computed(() => {
   const now = runningEntry(props.run);
   const list = props.run.activity;
-  return now && !sameStep(now, list.at(-1) ?? null) ? [...list, now] : list;
+  const all = now && !sameStep(now, list.at(-1) ?? null) ? [...list, now] : list;
+  return all.filter((e) => toolOf(e).tool !== 'thinking');
 });
 const pickedAt = computed(() => (props.picked ? entries.value.findIndex((e) => sameStep(e, props.picked)) : -1));
-// A picked step that dropped out of the last 50 lets the area follow again.
-watch(pickedAt, (i) => {
+// A picked step the area cannot show (dropped out of the last 50, or thinking) lets it follow again.
+watch([() => props.picked, pickedAt], ([, i]) => {
   if (props.picked && i < 0) emit('update:picked', null);
 }, { immediate: true });
 
@@ -35,7 +39,9 @@ const newer = computed(() => entries.value.length - 1 - index.value);
 const meta = computed(() => {
   const t = text.value;
   if (!t || !shown.value) return '';
-  const next = entries.value[index.value + 1];
+  // A step lasts until the next activity line, thinking included.
+  const at = props.run.activity.findIndex((e) => sameStep(e, shown.value));
+  const next = at < 0 ? undefined : props.run.activity[at + 1];
   const n = t.lines.length;
   return [
     TOOL_NAME[t.tool], `${n} line${n === 1 ? '' : 's'}`, next && duration((next.at - shown.value.at) / 1000), `step ${index.value + 1}`,
