@@ -117,7 +117,6 @@ watch(() => !!step.value, (shown) => { if (!shown) picked.value = null; });
     </div>
     <ActivityFeed
       :activity="run.activity"
-      :limit="5"
       :chips="false"
       :running="run.status === 'running'"
       :picked="picked"
