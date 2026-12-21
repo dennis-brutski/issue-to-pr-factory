@@ -7,7 +7,27 @@ on:
 permissions:
   contents: read
 jobs:
+  # On a push to main: did the pull request run already test this very code (the same git tree)?
+  # Then check and web are skipped. Any doubt or error means skip=false, so they run (ci-tested.mjs).
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the pull request run and its ci-tested artifact
+      pull-requests: read # the pull request of the pushed commit
+    outputs:
+      skip: ${{ steps.tested.outputs.skip }}
+      branches: ${{ steps.tested.outputs.branches }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci-tested.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
   check:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     outputs:
       branches: ${{ steps.test.outputs.branches }}
@@ -26,8 +46,21 @@ jobs:
         run: |
           npm test 2>&1 | tee test-output.txt
           echo "branches=$(awk -F'|' '/^ℹ all files +\|/ { gsub(/ /, "", $3); print $3; exit }' test-output.txt)" >> "$GITHUB_OUTPUT"
+      # A pull request run records the tree it tested (the merge ref) and its coverage, so main can skip
+      # its checks when it gets the same tree (see the tested job).
+      - if: github.event_name == 'pull_request'
+        env:
+          BRANCHES: ${{ steps.test.outputs.branches }}
+        run: printf '{"tree":"%s","branches":"%s"}\n' "$(git rev-parse 'HEAD^{tree}')" "$BRANCHES" > ci-tested.json
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-tested
+          path: ci-tested.json
   # The cockpit page (web/, docs/adr/0011): its own packages and checks.
   web:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -47,8 +80,9 @@ jobs:
   # Publishes the CI badge and the branch coverage badge, drawn by badge.mjs, as the only commit
   # of the badges branch. The README loads them from there. It runs after a failed check too, so the
   # CI badge can say failing; without a coverage number it keeps the coverage badge it had.
+  # When tested skipped check and web, they count as passed and the coverage comes from the pull request run.
   badge:
-    needs: [check, web]
+    needs: [tested, check, web]
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -59,8 +93,8 @@ jobs:
       - uses: actions/checkout@v7
       - shell: bash
         env:
-          BRANCHES: ${{ needs.check.outputs.branches }}
-          CI_STATE: ${{ needs.check.result == 'success' && needs.web.result == 'success' && 'passing' || 'failing' }}
+          BRANCHES: ${{ needs.check.outputs.branches || needs.tested.outputs.branches }}
+          CI_STATE: ${{ ((needs.check.result == 'success' && needs.web.result == 'success') || (needs.tested.outputs.skip == 'true' && needs.check.result == 'skipped' && needs.web.result == 'skipped')) && 'passing' || 'failing' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
