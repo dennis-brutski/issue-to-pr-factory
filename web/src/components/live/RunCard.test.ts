@@ -145,8 +145,14 @@ test('one usage line', () => {
   expect(card.find('.uline').text()).toBe('cost≈ $3.50in2.0kcached50%out812sessions2denied1');
 });
 
-test('the activity shows the last 5 lines, without the session', () => {
-  expect(mountCard(running).findComponent(ActivityFeed).props()).toMatchObject({ limit: 5, chips: false });
+test('the activity passes no line limit, without the session', () => {
+  expect(mountCard(running).findComponent(ActivityFeed).props()).toMatchObject({ limit: 0, chips: false });
+});
+
+test('the activity renders every line, also more than the 5 its box shows at once', () => {
+  const lines = Array.from({ length: 8 }, (_, i) => line(`📖 f${i}.ts`, NOW - (8 - i) * 1000));
+  const card = mountCard(agentRun(lines));
+  expect(card.findAll('.feed .fr')).toHaveLength(8);
 });
 
 test('a halted factory parks the Now box: a pause icon, the parked class, the wait-coloured time', () => {
