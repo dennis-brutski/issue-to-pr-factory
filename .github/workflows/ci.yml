@@ -1,4 +1,4 @@
-# The same checks the factory runs before every push. A gate goes in only once main passes it (docs/adr/0006).
+# The checks the factory runs before every push, plus dead code and the page's browser tests. A gate goes in only once main passes it (docs/adr/0006).
 name: CI
 on:
   pull_request:
@@ -41,6 +41,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run deadcode
       - id: test
         shell: bash # pipefail: a failing test still fails the step
         run: |
@@ -75,8 +76,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run deadcode
       - run: npm test
-      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e # builds the page first
   # Publishes the CI badge and the branch coverage badge, drawn by badge.mjs, as the only commit
   # of the badges branch. The README loads them from there. It runs after a failed check too, so the
   # CI badge can say failing; without a coverage number it keeps the coverage badge it had.
