@@ -77,13 +77,13 @@ test('the nav reaches Live, Inbox, History, Stats and Settings, and each shows i
   assert.deepEqual(writes(), []);
 });
 
-test('stopping a running run posts to its stop route with a JSON body', async () => {
+test('stopping a running run posts to its stop route as JSON, with no body', async () => {
   await open('#/live');
   await page.locator('h1', { hasText: 'Keep the scores when the page reloads' }).waitFor(WAIT);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.locator('[data-confirm]').click();
   await toast('#214 stopped');
-  assert.deepEqual(writes(), [{ method: 'POST', path: '/api/runs/score-pad/214/stop', body: {}, contentType: JSON_TYPE }]);
+  assert.deepEqual(writes(), [{ method: 'POST', path: '/api/runs/score-pad/214/stop', body: null, contentType: JSON_TYPE }]);
 });
 
 test('an answer to a stopped item is posted with its retry, and the item leaves the inbox', async () => {
@@ -156,7 +156,7 @@ test('a History run opens from the list, and the page switches between its runs'
   await open('#/history');
   await page.locator('tbody tr', { hasText: 'Sort players by score' }).first().locator('a').click();
   await page.locator('.crumb', { hasText: '#207 review' }).waitFor(WAIT);
-  assert.match(page.url(), /#\/history\/207\?run=2$/);
+  assert.match(page.url(), /#\/history\/score-pad\/207\?run=2$/);
   assert.equal((await page.locator('h1').textContent())?.trim(), 'Sort players by score');
   assert.ok(reads().includes('/api/history/score-pad/207'));
 
