@@ -1,5 +1,5 @@
 // The tool of an activity line, from the icon the factory puts in front of it (lib/agent.mjs).
-import type { Activity, Run } from '../types';
+import type { Activity } from '../types';
 
 export type Tool = 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other';
 
@@ -74,18 +74,12 @@ export function stepText(entry: Activity): { tool: Tool; title: string; lines: s
 }
 
 /**
- * The step a run runs now, as an activity line: its last line when that is the step, else one made from the step.
+ * Whether Live can show and pick a step: thinking has no text to read, so it is left out.
  *
- * @param {Run} run
- * @returns {Activity | null} null when the run has no step or has ended
+ * @param {Activity} entry
+ * @returns {boolean}
  */
-export function runningEntry(run: Run): Activity | null {
-  const step = run.steps.at(-1);
-  if (run.status !== 'running' || !run.step || !step) return null;
-  const last = run.activity.at(-1);
-  if (last?.text === run.step) return last;
-  return { session: step.kind === 'factory' ? 'factory' : (run.session ?? step.name), text: run.step, at: run.lastStepAt ?? step.at };
-}
+export const canShow = (entry: Activity): boolean => toolOf(entry).tool !== 'thinking';
 
 /**
  * Whether two activity lines are the same step. The cockpit sends new copies with each state, so this compares values.

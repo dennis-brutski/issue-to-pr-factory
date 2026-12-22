@@ -5,6 +5,7 @@ import AppIcon from '../base/AppIcon.vue';
 import BaseCard from '../base/BaseCard.vue';
 import { cachedPercent } from '../../model/format';
 import { usageOf } from '../../model/usage';
+import { runKey } from '../../stores/cockpit';
 import type { Run } from '../../types';
 import LiveRefusals from './LiveRefusals.vue';
 
@@ -25,9 +26,9 @@ const listed = ref(false);
 type Key = keyof typeof shown.value;
 const flash = reactive<Record<Key, boolean>>({ cost: false, tin: false, tout: false, denied: false });
 watch(
-  () => ({ issue: props.run.issue, values: shown.value }),
+  () => ({ run: runKey(props.run), values: shown.value }),
   (now, before) => {
-    const same = now.issue === before.issue;
+    const same = now.run === before.run;
     for (const k of Object.keys(now.values) as Key[]) flash[k] = same && now.values[k] !== before.values[k];
   },
 );

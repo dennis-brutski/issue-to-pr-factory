@@ -26,6 +26,7 @@ afterEach(() => vi.useRealTimers());
 const running = makeRun({
   issue: 13, stage: 'review', title: 'Add a sort order', startedAt: NOW - 125_000, lastStepAt: NOW - 7000,
   step: 'npm test', steps: [{ name: 'checks', kind: 'factory', at: NOW - 7000, failed: false }],
+  activity: [{ session: 'factory', text: 'npm test', at: NOW - 7000 }],
 });
 
 const line = (text: string, at: number): Activity => ({ session: 'implement', text, at });
@@ -208,5 +209,5 @@ test('an ended run has plain activity rows, and a step picked while it ran is no
   expect(card.find('.sa').exists()).toBe(false);
   expect(card.findAll('.fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
   expect(card.findAll('.fr-on')).toHaveLength(0);
-  expect(card.findComponent(ActivityFeed).props('picked')).toBeNull();
+  expect(card.findComponent(ActivityFeed).props('marked')).toBe(-1);
 });

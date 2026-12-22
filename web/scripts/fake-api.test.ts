@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import type { CockpitState } from '../src/types';
 import { type FakeApi, SETUP_SHA, startFakeApi } from './fake-api';
 
 let dist: string;
@@ -265,4 +266,44 @@ test('the live state keeps its times from one state to the next', async () => {
   const first = await read();
   await new Promise((done) => setTimeout(done, 20));
   expect(await read()).toEqual(first);
+});
+
+/** The first state on the live stream. */
+async function liveState(base: string): Promise<CockpitState> {
+  const ac = new AbortController();
+  const res = await fetch(`${base}/api/events`, { signal: ac.signal });
+  const reader = res.body!.getReader();
+  let text = '';
+  while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+  ac.abort();
+  return JSON.parse(text.split('data: ')[1]);
+}
+
+test.each([false, true])('the last activity line of each running run is its step, and the scenes are there (repos: %s)', async (repos) => {
+  const fake = await startFakeApi({ dist, repos });
+  try {
+    const state = await liveState(fake.base);
+    const running = state.runs.filter((r) => r.status === 'running');
+    expect(running.map((r) => [r.issue, r.target])).toEqual([[214, 'score-pad'], [219, repos ? 'job-search' : 'score-pad']]);
+    for (const r of running) {
+      expect(r.step, `#${r.issue}`).toBeTruthy();
+      expect(r.activity.at(-1), `#${r.issue}`).toMatchObject({ text: r.step, at: r.lastStepAt });
+    }
+    expect(state.runs[0].steps.map((s) => [s.name, s.failed])).toEqual([
+      ['setup', false], ['gate', false], ['implement', false], ['review', false], ['brakes', false], ['checks', true], ['fix', false],
+    ]);
+    expect(state.runs[2]).toMatchObject({ issue: 207, status: 'done' });
+    expect([state.phase, state.warnings.length]).toEqual(['running', 1]);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("the activity of each run has its setup line, as the factory's own state does", async () => {
+  const { runs } = await liveState(api.base);
+  for (const r of runs) expect(r.activity[0], `#${r.issue}`).toEqual({ session: 'factory', text: 'setup', at: r.steps[0].at });
+});
+
+test('a step for an issue that does not run is an error, not a step nobody sees', () => {
+  expect(() => api.addStep(207, '⚙ npm test')).toThrow('#207 does not run');
 });

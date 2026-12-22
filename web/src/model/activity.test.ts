@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedLines, commandOf, runningEntry, sameStep, shortText, stepText, toolOf } from './activity';
-import { makeRun } from '../components/live/fixtures';
+import { canShow, closedLines, commandOf, sameStep, shortText, stepText, toolOf } from './activity';
 
 describe('toolOf', () => {
   it.each([
@@ -15,6 +14,14 @@ describe('toolOf', () => {
 
   it('gives a factory entry the factory tool', () => {
     expect(toolOf({ session: 'factory', text: 'checks', at: 0 })).toEqual({ tool: 'factory', arg: 'checks' });
+  });
+});
+
+describe('canShow', () => {
+  it('leaves out thinking only', () => {
+    const shows = (text: string, session = 'implement') => canShow({ session, text, at: 0 });
+    expect(shows('🧠 thinking')).toBe(false);
+    expect([shows('⚙ npm test'), shows('checks', 'factory'), shows('something else')]).toEqual([true, true, true]);
   });
 });
 
@@ -73,26 +80,6 @@ describe('stepText', () => {
 
   it('gives a factory step a $', () => {
     expect(at('npm test', 'factory')).toEqual({ tool: 'factory', title: 'npm test', lines: ['$ npm test'] });
-  });
-});
-
-describe('runningEntry', () => {
-  const steps = [{ name: 'implement', kind: 'agent' as const, at: 5, failed: false }];
-
-  it('is the last activity line when it is the running step', () => {
-    const last = { session: 'implement', text: '📖 b', at: 9 };
-    expect(runningEntry(makeRun({ steps, step: '📖 b', activity: [{ session: 'implement', text: '📖 a', at: 7 }, last] }))).toBe(last);
-  });
-
-  it('is made from the step when the activity has not got it', () => {
-    expect(runningEntry(makeRun({ steps, step: '📖 b', session: 'implement', lastStepAt: 8 }))).toEqual({ session: 'implement', text: '📖 b', at: 8 });
-    expect(runningEntry(makeRun({ steps: [{ name: 'checks', kind: 'factory', at: 5, failed: false }], step: 'npm test' })))
-      .toEqual({ session: 'factory', text: 'npm test', at: 5 });
-  });
-
-  it('is null with no step, or when the run has ended', () => {
-    expect(runningEntry(makeRun({ steps }))).toBeNull();
-    expect(runningEntry(makeRun({ steps, step: 'x', status: 'done' }))).toBeNull();
   });
 });
 

@@ -1,65 +1,37 @@
 <!-- prototype: stepAreaH -->
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
 import StatusDot from '../base/StatusDot.vue';
-import { runningEntry, sameStep, stepText, toolOf } from '../../model/activity';
+import type { LiveStep } from '../../composables/useLiveStep';
+import { stepText } from '../../model/activity';
 import { duration } from '../../model/format';
-import type { Activity, Run } from '../../types';
 import { TOOL_ICON, TOOL_NAME } from './tools';
 
-// `picked`: the step the reader chose, null while the area follows the running step. `phone`: the newer count goes
-// into the meta line, so the title is not cut.
-const props = withDefaults(defineProps<{ run: Run; picked: Activity | null; phone?: boolean }>(), { phone: false });
-const emit = defineEmits<{ 'update:picked': [step: Activity | null] }>();
+// `step`: which step to show, and whether it follows the run. `phone`: the newer count goes into the meta line, so the title is not cut.
+const props = withDefaults(defineProps<{ step: LiveStep; phone?: boolean }>(), { phone: false });
 
-/** The run's steps: its activity, and the running step when the activity has not got it yet. */
-const all = computed(() => {
-  const now = runningEntry(props.run);
-  const list = props.run.activity;
-  return now && !sameStep(now, list.at(-1) ?? null) ? [...list, now] : list;
-});
-/** The steps the area can show. Thinking is left out, so the step before it stays on screen. */
-const entries = computed(() => all.value.filter((e) => toolOf(e).tool !== 'thinking'));
-const pickedAt = computed(() => (props.picked ? entries.value.findIndex((e) => sameStep(e, props.picked)) : -1));
-// A picked step the area cannot show (dropped out of the last 50, or thinking) lets it follow again.
-watch([() => props.picked, pickedAt], ([, i]) => {
-  if (props.picked && i < 0) emit('update:picked', null);
-}, { immediate: true });
-
-const following = computed(() => pickedAt.value < 0);
-const index = computed(() => (following.value ? (runningEntry(props.run) ? entries.value.length - 1 : -1) : pickedAt.value));
-const shown = computed(() => (index.value < 0 ? null : entries.value[index.value]));
-const text = computed(() => (shown.value ? stepText(shown.value) : null));
-const newer = computed(() => entries.value.length - 1 - index.value);
+const text = computed(() => (props.step.shown ? stepText(props.step.shown) : null));
 
 const meta = computed(() => {
   const t = text.value;
-  if (!t || !shown.value) return '';
-  // A step lasts until the next step, thinking and the running step included.
-  const at = all.value.findIndex((e) => sameStep(e, shown.value));
-  const next = at < 0 ? undefined : all.value[at + 1];
+  if (!t) return '';
+  const { following, newer, number, took } = props.step;
   const n = t.lines.length;
   return [
-    TOOL_NAME[t.tool], `${n} line${n === 1 ? '' : 's'}`, next && duration((next.at - shown.value.at) / 1000), `step ${index.value + 1}`,
-    props.phone && !following.value && `${newer.value} newer`,
+    TOOL_NAME[t.tool], `${n} line${n === 1 ? '' : 's'}`, took !== null && duration(took / 1000), `step ${number}`,
+    props.phone && !following && `${newer} newer`,
   ].filter(Boolean).join(' · ');
 });
-
-/** Keeps the area on the step it shows, as the reader reads it. */
-function stay() {
-  if (following.value && shown.value) emit('update:picked', shown.value);
-}
-const follow = () => emit('update:picked', null);
 </script>
 
 <template>
   <section
-    v-if="shown && text"
-    :class="['sa', following && 'following']"
+    v-if="text"
+    :class="['sa', step.following && 'following']"
     aria-label="Step"
-    @keydown.esc="follow"
+    @keydown.esc="step.follow()"
   >
     <div class="sa-h">
       <AppIcon
@@ -81,7 +53,7 @@ const follow = () => emit('update:picked', null);
         </div>
       </div>
       <span
-        v-if="following"
+        v-if="step.following"
         class="sa-follow"
         data-follow
       ><StatusDot tone="run" />Following now</span>
@@ -90,10 +62,10 @@ const follow = () => emit('update:picked', null);
           v-if="!phone"
           class="dim sa-newer"
           data-newer
-        >{{ newer }} newer step{{ newer === 1 ? '' : 's' }}</span>
+        >{{ step.newer }} newer step{{ step.newer === 1 ? '' : 's' }}</span>
         <BaseButton
           class="sa-back"
-          @click="follow"
+          @click="step.follow()"
         >
           <AppIcon name="chevD" />Back to now
         </BaseButton>
@@ -103,10 +75,10 @@ const follow = () => emit('update:picked', null);
       class="mono code sa-b"
       tabindex="0"
       aria-label="Full text of the step"
-      @pointerdown="stay"
-      @wheel.passive="stay"
-      @touchstart.passive="stay"
-      @keydown="(e: KeyboardEvent) => e.key !== 'Escape' && e.key !== 'Tab' && stay()"
+      @pointerdown="step.stay()"
+      @wheel.passive="step.stay()"
+      @touchstart.passive="step.stay()"
+      @keydown="(e: KeyboardEvent) => e.key !== 'Escape' && e.key !== 'Tab' && step.stay()"
     >
       <li
         v-for="(l, i) in text.lines"

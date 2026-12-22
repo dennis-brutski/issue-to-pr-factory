@@ -1,6 +1,6 @@
 <!-- prototype: runPhoneH, liveConnectingH -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -15,6 +15,7 @@ import StepArea from '../components/live/StepArea.vue';
 import StepNow from '../components/live/StepNow.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
+import { useLiveStep } from '../composables/useLiveStep';
 import { useNow } from '../composables/useNow';
 import { useRepoLink } from '../composables/useRepoLink';
 import { askedRun, useShownRun } from '../composables/useShownRun';
@@ -22,7 +23,6 @@ import { clock, duration } from '../model/format';
 import { rounds, roundSeconds, type ShownStep } from '../model/rounds';
 import { usageOf } from '../model/usage';
 import { runKey, useCockpitStore } from '../stores/cockpit';
-import type { Activity } from '../types';
 
 const store = useCockpitStore();
 const route = useRoute();
@@ -33,20 +33,14 @@ const link = useRepoLink();
 const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1000);
 
 const listed = ref(false);
-/** The step the reader chose in the step area, null while it follows the running step. */
-const picked = ref<Activity | null>(null);
+const step = useLiveStep(run);
 
 const asked = computed(() => askedRun(route));
 const running = computed(() => run.value?.status === 'running');
 const all = computed(() => (run.value ? rounds(run.value, now.value) : []));
 const last = computed(() => all.value.at(-1));
 const old = computed(() => all.value.slice(0, -1));
-/** The step in the Now bar: the run's last one, while the run runs. */
-const current = computed(() => (running.value ? run.value?.steps.at(-1) : undefined));
 const used = computed(() => (run.value ? usageOf(run.value) : null));
-// The step area goes when the run stops, and starts following on another run: let go of the picked step then.
-watch(() => !!current.value, (shown) => { if (!shown) picked.value = null; });
-watch(() => run.value && runKey(run.value), () => { picked.value = null; });
 
 const failedStep = (steps: ShownStep[]) => steps.find((s) => s.status === 'failed');
 const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', running: 'r', next: 'n', done: '' }[s.status]];
@@ -90,6 +84,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
       <span class="grow" />
       <StopButton
         v-if="running"
+        :key="runKey(run)"
         :target="run.target ?? ''"
         :issue="run.issue"
       />
@@ -156,12 +151,14 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         :parked="store.halted"
       />
     </div>
-    <template v-if="current">
-      <StepNow :run="run" />
+    <template v-if="step.current">
+      <StepNow
+        :run="run"
+        :step="step"
+      />
       <StepArea
         :key="runKey(run)"
-        v-model:picked="picked"
-        :run="run"
+        :step="step"
         phone
       />
     </template>
@@ -177,9 +174,9 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         :activity="run.activity"
         :limit="12"
         :running="running"
-        :picked="picked"
-        :pickable="!!current"
-        @pick="picked = $event"
+        :marked="step.index"
+        :pickable="!!step.current"
+        @pick="step.pick"
       />
     </BaseCard>
     <BaseCard

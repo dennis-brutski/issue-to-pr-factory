@@ -1,14 +1,15 @@
 <!-- prototype: runCardH -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import BaseCard from '../base/BaseCard.vue';
 import BaseChip from '../base/BaseChip.vue';
 import IssueTag from '../base/IssueTag.vue';
 import RepoTag from '../base/RepoTag.vue';
+import { useLiveStep } from '../../composables/useLiveStep';
 import { useNow } from '../../composables/useNow';
 import { clock } from '../../model/format';
 import { usageOf } from '../../model/usage';
-import type { Activity, Run } from '../../types';
+import type { Run } from '../../types';
 import ActivityFeed from './ActivityFeed.vue';
 import IdleReadout from './IdleReadout.vue';
 import LiveRefusals from './LiveRefusals.vue';
@@ -21,14 +22,9 @@ const props = defineProps<{ run: Run }>();
 const now = useNow();
 const since = (ms: number) => clock((now.value - ms) / 1000);
 
-/** The step that runs now: the run's last one, while it runs. */
-const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
+const step = useLiveStep(() => props.run);
 const used = computed(() => usageOf(props.run));
 const listed = ref(false);
-/** The step the reader chose in the step area, null while it follows the running step. */
-const picked = ref<Activity | null>(null);
-// The step area goes when the run stops: let go of the picked step with it.
-watch(() => !!step.value, (shown) => { if (!shown) picked.value = null; });
 </script>
 
 <template>
@@ -80,14 +76,14 @@ watch(() => !!step.value, (shown) => { if (!shown) picked.value = null; });
       compact
     />
     <div
-      v-if="step"
+      v-if="step.current"
       class="steps"
     >
-      <StepNow :run="run" />
-      <StepArea
-        v-model:picked="picked"
+      <StepNow
         :run="run"
+        :step="step"
       />
+      <StepArea :step="step" />
     </div>
     <div class="uline">
       <span title="What the run has cost so far: an estimate at API list price, not your bill">cost<b>{{ used.cost }}</b></span>
@@ -119,9 +115,9 @@ watch(() => !!step.value, (shown) => { if (!shown) picked.value = null; });
       :activity="run.activity"
       :chips="false"
       :running="run.status === 'running'"
-      :picked="picked"
-      :pickable="!!step"
-      @pick="picked = $event"
+      :marked="step.index"
+      :pickable="!!step.current"
+      @pick="step.pick"
     />
   </BaseCard>
 </template>

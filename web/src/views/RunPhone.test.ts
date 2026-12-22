@@ -22,7 +22,7 @@ const step = (name: string, kind: 'agent' | 'factory', ago: number, failed = fal
 
 // Round 1: setup, gate, implement, review, checks (failed). Round 2: implement runs, then review … pull request to come.
 const twoRounds = makeRun({
-  issue: 13, title: 'Add a sort order', step: 'reading the tests',
+  issue: 13, title: 'Add a sort order', step: 'reading the tests', activity: [{ session: 'implement', text: 'reading the tests', at: NOW - 55_000 }],
   steps: [
     step('setup', 'factory', 500_000), step('gate', 'agent', 480_000), step('implement', 'agent', 400_000),
     step('review', 'agent', 300_000), step('checks', 'factory', 200_000, true), step('implement', 'agent', 60_000),
@@ -58,7 +58,8 @@ test('the steps list keeps its rows apart at the running step; the Now bar and t
 });
 
 test('the Now bar shows the description of a command; the step area all its lines', async () => {
-  const run = await mountRun([{ ...twoRounds, step: '⚙ # Write it\ncat > a <<E\nx\nE' }], '/run/13');
+  const text = '⚙ # Write it\ncat > a <<E\nx\nE';
+  const run = await mountRun([{ ...twoRounds, step: text, activity: [{ session: 'implement', text, at: NOW - 50_000 }] }], '/run/13');
   expect(run.find('.now [data-now-title]').text()).toBe('Write it');
   expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
 });
@@ -66,11 +67,14 @@ test('the Now bar shows the description of a command; the step area all its line
 test('the phone run page picks a step from the activity list, and keeps it when the checks fail and a fix step starts', async () => {
   const script = { session: 'implement', text: '⚙ # Write it\ncat > a <<E\nx\nE', at: NOW - 50_000 };
   const shown = { ...twoRounds, step: '📖 a.ts', activity: [script, { session: 'implement', text: '📖 a.ts', at: NOW - 40_000 }] };
+  const activity = [...shown.activity];
   const run = await mountRun([shown], '/run/13');
   expect(run.find('details').attributes('open')).toBeDefined();
   await run.findAll('details .fr')[0].trigger('click');
-  const moveOn = async (change: Partial<Run>) => {
-    useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, ...change }] });
+  // As the factory sends it: a new step is also the last activity line.
+  const moveOn = async (change: Partial<Run>, session = 'factory') => {
+    if (change.step) activity.push({ session, text: change.step, at: change.steps?.at(-1)?.at ?? NOW });
+    useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [{ ...shown, ...change, activity: [...activity] }] });
     await run.vm.$nextTick();
     expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['cat > a <<E', 'x', 'E']);
   };
@@ -78,10 +82,10 @@ test('the phone run page picks a step from the activity list, and keeps it when 
   expect(run.find('.sa [data-meta]').text()).toBe('Bash · 3 lines · 10s · step 1 · 1 newer');
   await moveOn({ step: 'checks', steps: [...twoRounds.steps, step('checks', 'factory', 30_000)] });
   const failed = [...twoRounds.steps, step('checks', 'factory', 30_000, true)];
-  await moveOn({ step: 'checks failed, starting a fix session', steps: failed });
+  await moveOn({ steps: failed });
   const lists = run.findAll('ol.vl');
   expect(lists.map((l) => l.findAll('[data-name]').map((n) => n.text()))).toEqual([['implement', 'checks'], ['push', 'pull request']]);
-  await moveOn({ step: '⚙ npm test', steps: [...failed, step('fix', 'agent', 10_000)] });
+  await moveOn({ step: '⚙ npm test', steps: [...failed, step('fix', 'agent', 10_000)] }, 'fix');
   await run.find('.sa button').trigger('click');
   expect(run.findAll('.sa .code li').map((l) => l.text())).toEqual(['npm test']);
 });
@@ -98,7 +102,7 @@ test('the header has the back link, the tag, the stage, the title and the Stop b
 
 test('the activity is in a details with at most 12 rows', async () => {
   const activity = Array.from({ length: 20 }, (_, i) => ({ session: 'implement', text: `Read file${i}.ts`, at: NOW - (20 - i) * 1000 }));
-  const run = await mountRun([{ ...twoRounds, activity }], '/run/13');
+  const run = await mountRun([{ ...twoRounds, step: activity[19].text, activity }], '/run/13');
   const details = run.find('details');
   expect(details.find('summary').text()).toContain('Activity');
   expect(details.find('summary').text()).toContain('20 steps');
@@ -219,4 +223,14 @@ test('a step picked on one run is let go when the page shows another run', async
   await flushPromises();
   expect(run.findAll('details .fr').map((r) => r.attributes('aria-pressed'))).toEqual(['false', 'true']);
   expect(run.find('.sa [data-follow]').exists()).toBe(true);
+});
+
+test('an open Stop popup is gone when the page shows another run', async () => {
+  const run = await mountRun([twoRounds, { ...twoRounds, issue: 14 }], '/run/13');
+  await run.find('.head .btn-stop').trigger('click');
+  expect(run.find('[role=dialog]').text()).toContain('Stop #13?');
+  await run.vm.$router.push('/run/14');
+  await flushPromises();
+  expect(run.find('.head .tag').text()).toBe('#14');
+  expect(run.find('[role=dialog]').exists()).toBe(false);
 });

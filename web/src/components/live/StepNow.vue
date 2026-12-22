@@ -5,30 +5,28 @@ import AppIcon from '../base/AppIcon.vue';
 import BaseChip from '../base/BaseChip.vue';
 import StatusDot from '../base/StatusDot.vue';
 import { useNow } from '../../composables/useNow';
-import { runningEntry, stepText } from '../../model/activity';
+import type { LiveStep } from '../../composables/useLiveStep';
+import { stepText } from '../../model/activity';
 import { clock, kindTitle } from '../../model/format';
 import { useCockpitStore } from '../../stores/cockpit';
 import type { Run } from '../../types';
 
-const props = defineProps<{ run: Run }>();
+const props = defineProps<{ run: Run; step: LiveStep }>();
 const now = useNow();
 const store = useCockpitStore();
 
-/** The step that runs now: the run's last one, while it runs. */
-const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
 /** What the step does: its title, else its command's first line. */
 const title = computed(() => {
-  const entry = runningEntry(props.run);
-  if (!entry) return '';
-  const t = stepText(entry);
+  if (!props.step.entry) return '';
+  const t = stepText(props.step.entry);
   return t.title || t.lines[0];
 });
-const time = computed(() => clock((now.value - (props.run.lastStepAt ?? step.value?.at ?? now.value)) / 1000));
+const time = computed(() => clock((now.value - (props.run.lastStepAt ?? props.step.current?.at ?? now.value)) / 1000));
 </script>
 
 <template>
   <div
-    v-if="step"
+    v-if="step.current"
     :class="['now', store.halted && 'parked']"
   >
     <AppIcon
@@ -40,12 +38,12 @@ const time = computed(() => clock((now.value - (props.run.lastStepAt ?? step.val
       v-else
       live
     />
-    <b class="now-n">{{ step.name }}</b>
+    <b class="now-n">{{ step.current.name }}</b>
     <BaseChip
-      :kind="step.kind === 'factory' ? 'factory' : 'default'"
-      :title="kindTitle(step.kind)"
+      :kind="step.current.kind === 'factory' ? 'factory' : 'default'"
+      :title="kindTitle(step.current.kind)"
     >
-      {{ step.kind }}
+      {{ step.current.kind }}
     </BaseChip>
     <span
       class="now-title"

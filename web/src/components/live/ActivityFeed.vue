@@ -4,34 +4,30 @@ import { computed, onMounted, ref, watch } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseChip from '../base/BaseChip.vue';
 import { useNow } from '../../composables/useNow';
-import { commandOf, sameStep, toolOf } from '../../model/activity';
+import { canShow, commandOf, toolOf } from '../../model/activity';
 import { clock, duration, sessionTitle } from '../../model/format';
 import type { Activity } from '../../types';
 import { TOOL_ICON, TOOL_NAME } from './tools';
 
-// `chips`: each row says which session logged it. `picked`: the step the step area stays on; null while it follows the running step.
+// `chips`: each row says which session logged it. `marked`: the place in `activity` of the step the step area shows, -1 for none.
 // `pickable`: a step area is shown, so a row is a button that picks its step; without one, rows are plain and none is marked.
-const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean; chips?: boolean; picked?: Activity | null; pickable?: boolean }>(), {
-  limit: 0, running: false, chips: true, picked: null, pickable: true,
+const props = withDefaults(defineProps<{ activity: Activity[]; limit?: number; running?: boolean; chips?: boolean; marked?: number; pickable?: boolean }>(), {
+  limit: 0, running: false, chips: true, marked: -1, pickable: true,
 });
 defineEmits<{ pick: [step: Activity] }>();
 
 const now = useNow();
 
-
 /** Each line with its tool, what it does and a command's first line, and how long it took: until the next line, or until now for the running last line. */
 const rows = computed(() => {
-  // With none picked, the marked row is the one the step area follows: the last that is not thinking.
-  const followed = props.running ? props.activity.findLastIndex((a) => toolOf(a).tool !== 'thinking') : -1;
   const all = props.activity.map((a, i) => {
     const { tool, arg } = toolOf(a);
     const { title, command } = tool === 'Bash' ? commandOf(a.text) : { title: arg, command: '' };
     const next = props.activity[i + 1];
     const live = !next && props.running;
     const time = live ? clock((now.value - a.at) / 1000) : next ? duration((next.at - a.at) / 1000) : '';
-    // Thinking is not a step the area shows, so its row picks nothing.
-    const pick = props.pickable && tool !== 'thinking';
-    const on = pick && (props.picked ? sameStep(a, props.picked) : i === followed);
+    const pick = props.pickable && canShow(a);
+    const on = pick && i === props.marked;
     return { a, tool, pick, title, command: command.split('\n')[0], full: tool === 'Bash' && title ? `${title}\n${command}` : command || title, live, on, time, key: i };
   });
   return props.limit ? all.slice(-props.limit) : all;
