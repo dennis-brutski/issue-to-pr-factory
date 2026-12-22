@@ -67,7 +67,7 @@ test('a 120-character title has the ellipsis class, a 120-character step shows i
   ]);
   expect(desk.find('h1').text()).toBe(long);
   expect(desk.find('h1').classes()).toContain('ell');
-  expect(desk.find('.readout .sa .code li').text()).toBe(`$ ${long}`);
+  expect(desk.find('.readout .sa [data-sentence]').text()).toBe(long);
 });
 
 test('a step picked on one run does not stay when another run is shown', async () => {

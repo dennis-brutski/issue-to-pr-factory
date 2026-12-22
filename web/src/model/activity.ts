@@ -1,5 +1,6 @@
 // The tool of an activity line, from the icon the factory puts in front of it (lib/agent.mjs).
 import type { Activity } from '../types';
+import { sentenceOf, stepTitle } from './factoryStep';
 
 export type Tool = 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other';
 
@@ -57,7 +58,7 @@ export function shortText(text: string): string {
 
 /**
  * A step's full text, as the step area shows it: a command's description and every line; a Read or Edit its path; a
- * factory step its command with a "$".
+ * factory step a sentence that says what it does.
  *
  * @param {Activity} entry
  * @returns {{ tool: Tool, title: string, lines: string[] }} title: '' for a command with no description
@@ -68,7 +69,10 @@ export function stepText(entry: Activity): { tool: Tool; title: string; lines: s
     const { title, command } = commandOf(entry.text);
     return { tool, title, lines: command.split('\n') };
   }
-  if (tool === 'factory') return { tool, title: arg.split('\n')[0], lines: `$ ${arg}`.split('\n') };
+  if (tool === 'factory') {
+    const sentence = sentenceOf(arg);
+    return sentence ? { tool, title: stepTitle(arg), lines: [sentence] } : { tool, title: arg, lines: [arg] };
+  }
   if (tool === 'other') return { tool, title: arg.split('\n')[0], lines: arg.split('\n') };
   return { tool, title: arg, lines: arg.split('\n') };
 }
