@@ -32,6 +32,8 @@ While the factory runs one of its own steps, the card says what runs now and how
 - **Usually 2m 10s** is the median of the last 5 setups or check runs that passed in this target; for checks, only runs of the same commands with as many held-out checks. A line under the step's name fills up to it. Past it, the card says "longer than usual". Without such a run there is no time and no line.
 - **Tests on the base** shows which test file runs on the old code and how many are left. The other steps say in a sentence what they do.
 
+On a desk, drag the line beside the **Now** panel to make it wider or narrower, or focus the line and press ← or →; a double-click gives the normal width back, and the browser remembers the width for every run.
+
 Pick a finished factory step in the activity to see all its commands or files with their times, and which one failed. Its output is not kept.
 
 Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.

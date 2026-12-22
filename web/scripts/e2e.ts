@@ -375,3 +375,86 @@ test('the running node\'s dot is drawn in the centre of its ring at 1440px', asy
   const off = Math.hypot(centres.dot.x - centres.ring.x, centres.dot.y - centres.ring.y);
   assert.ok(off < 1, `the dot's centre should be under 1px from the ring's; it is ${off.toFixed(2)}px off (${JSON.stringify(centres)})`);
 });
+
+/** The line beside the Now panel, and what the owner sees of the panel: its width, its command area, its card and the page. */
+const divider = () => page.getByRole('separator', { name: 'Width of the Now panel' });
+const panel = async () => {
+  await page.locator('.readout .sa').waitFor(WAIT);
+  return page.locator('.readout').evaluate((el) => ({
+    width: el.getBoundingClientRect().width, area: (el.querySelector('.sa') as HTMLElement).getBoundingClientRect().width,
+    room: (el.parentElement as HTMLElement).clientWidth, rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    over: document.documentElement.scrollWidth - innerWidth, selected: String(getSelection()),
+  }));
+};
+/** Drags the line sideways by some pixels, in steps as a hand does. */
+async function dragLine(by: number) {
+  const box = await divider().boundingBox();
+  assert.ok(box);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + by, y, { steps: 5 });
+  await page.mouse.up();
+}
+const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} should be ${b}`);
+
+test('dragging the line beside the Now panel widens the command area, for every run and after a reload', async () => {
+  await open('#/run/214');
+  const before = await panel();
+  near(before.width, Math.min(30 * before.rem, Math.max(21 * before.rem, 0.32 * before.room)), 'the normal width');
+  await dragLine(-150);
+  const wide = await panel();
+  near(wide.width, before.width + 150, 'the panel after the drag');
+  near(wide.area, before.area + 150, 'the command area after the drag');
+  assert.equal(wide.selected, '', 'dragging should select no text');
+  assert.equal(await divider().getAttribute('aria-valuenow'), String(Math.round(wide.width)));
+
+  await page.reload();
+  near((await panel()).width, wide.width, 'the panel after a reload');
+  await open('#/run/219');
+  near((await panel()).width, wide.width, 'the panel of another run');
+
+  await dragLine(40);
+  near((await panel()).width, wide.width - 40, 'the panel dragged back');
+  await divider().dblclick();
+  near((await panel()).width, before.width, 'the panel after a double-click');
+  await page.reload();
+  near((await panel()).width, before.width, 'the panel after a double-click and a reload');
+});
+
+test('the line drags the full distance when selected text spans it', async () => {
+  await open('#/run/214');
+  const before = await panel();
+  await page.keyboard.press('Control+a');
+  assert.notEqual((await panel()).selected, '', 'the text should be selected');
+  await dragLine(-100);
+  near((await panel()).width, before.width + 100, 'the panel after the drag to the left');
+  await page.keyboard.press('Control+a');
+  await dragLine(60);
+  near((await panel()).width, before.width + 40, 'the panel after the drag to the right');
+});
+
+test('the Now panel stops at 21rem and at 70% of its card, and the page never scrolls sideways', async () => {
+  await open('#/run/214');
+  await panel();
+  await dragLine(-2000);
+  const widest = await panel();
+  near(widest.width, 0.7 * widest.room, 'the widest panel');
+  assert.ok(widest.over <= 0, `the page should not scroll sideways: ${JSON.stringify(widest)}`);
+  assert.equal(await divider().getAttribute('aria-valuemax'), await divider().getAttribute('aria-valuenow'));
+
+  // The saved width no longer fits a smaller window.
+  for (const width of [1100, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    const small = await panel();
+    near(small.width, Math.max(21 * small.rem, 0.7 * small.room), `the panel at ${width}px`);
+    await page.waitForFunction((now) => document.querySelector('[role=separator]')?.getAttribute('aria-valuenow') === now, String(Math.round(small.width)), WAIT);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  near((await panel()).width, widest.width, 'the panel back in the large window');
+  await dragLine(2000);
+  const least = await panel();
+  near(least.width, 21 * least.rem, 'the narrowest panel');
+  await divider().press('ArrowLeft');
+  assert.ok((await panel()).width > least.width + 5, 'the arrow key should widen the panel');
+});
