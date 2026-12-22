@@ -422,6 +422,18 @@ test('dragging the line beside the Now panel widens the command area, for every 
   near((await panel()).width, before.width, 'the panel after a double-click and a reload');
 });
 
+test('the line drags the full distance when selected text spans it', async () => {
+  await open('#/run/214');
+  const before = await panel();
+  await page.keyboard.press('Control+a');
+  assert.notEqual((await panel()).selected, '', 'the text should be selected');
+  await dragLine(-100);
+  near((await panel()).width, before.width + 100, 'the panel after the drag to the left');
+  await page.keyboard.press('Control+a');
+  await dragLine(60);
+  near((await panel()).width, before.width + 40, 'the panel after the drag to the right');
+});
+
 test('the Now panel stops at 21rem and at 70% of its card, and the page never scrolls sideways', async () => {
   await open('#/run/214');
   await panel();

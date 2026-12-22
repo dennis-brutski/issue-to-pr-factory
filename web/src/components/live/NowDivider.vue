@@ -41,6 +41,10 @@ function move(e: PointerEvent) {
 function stop(e: PointerEvent) {
   if (drag.value?.id === e.pointerId) drag.value = null;
 }
+/** Stops the browser from dragging selected text along with the line: that would end the line's own drag. */
+function noTextDrag(e: DragEvent) {
+  if (drag.value) e.preventDefault();
+}
 
 function key(e: KeyboardEvent) {
   // With a modifier the arrows are the browser's: Alt+← goes back a page.
@@ -54,13 +58,18 @@ watch(width, measure, { flush: 'post' });
 const observer = new ResizeObserver(measure);
 onMounted(() => {
   measure();
+  // On the document: with selected text across the line, the event goes to the text, not to the line.
+  document.addEventListener('dragstart', noTextDrag, true);
   const panel = line.value?.parentElement;
   if (panel?.parentElement) {
     observer.observe(panel);
     observer.observe(panel.parentElement);
   }
 });
-onUnmounted(() => observer.disconnect());
+onUnmounted(() => {
+  observer.disconnect();
+  document.removeEventListener('dragstart', noTextDrag, true);
+});
 </script>
 
 <template>
