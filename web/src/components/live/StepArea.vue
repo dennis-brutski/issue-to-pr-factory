@@ -55,7 +55,7 @@ const meta = computed(() => {
   >
     <div
       v-if="opened"
-      class="sa-h"
+      class="sa-h one"
     >
       <span
         :class="['sa-m', opened.kind, opened.status]"
@@ -180,6 +180,7 @@ const meta = computed(() => {
 .sa-m.next{border-color:var(--line-2);border-style:dashed;background:transparent}
 .sa-n{display:flex;align-items:center;gap:.5rem;min-width:0}
 .sa-h{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
+.sa-h.one{flex-wrap:nowrap}.one .sa-t{flex:1 1 0}
 .sa-i{color:var(--text-3);flex:none}
 .sa-t{flex:1 1 12rem;min-width:0}
 .sa-title{font-size:var(--t-md);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
