@@ -458,3 +458,57 @@ test('the Now panel stops at 21rem and at 70% of its card, and the page never sc
   await divider().press('ArrowLeft');
   assert.ok((await panel()).width > least.width + 5, 'the arrow key should widen the panel');
 });
+
+// A finished step opened on Live: a desk's page, the run cards and a phone's run page.
+for (const [width, hash, name] of [[1440, '#/run/214', '.readout .sa'], [2560, '#/live', '.rc .sa'], [390, '#/run/214', '.sa']] as const) {
+  test(`a finished review opens on Live with its finding, stays still while the run goes on, and Back to now returns, at ${width}px`, async () => {
+    const fake = await startFakeApi({ dist: DIST, liveLogs: true });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fake.base}/${hash}`);
+      const area = page.locator(name).first();
+      await area.getByText('Following now').waitFor(WAIT);
+      const height = async () => (await area.boundingBox())?.height ?? 0;
+      const normal = await height();
+      // A phone folds the first round.
+      if (width === 390) await page.locator('button.fold').click();
+      const node = (step: string) => page.getByRole('button', { name: new RegExp(`^${step}, `) }).first();
+      const review = node('review');
+      assert.match(await review.getAttribute('aria-label') ?? '', /^review, agent session, done, 4m40s$/);
+      await review.focus();
+      await page.keyboard.press('Enter');
+      await area.getByText('The table then fails on').waitFor(WAIT);
+      assert.equal(await review.getAttribute('aria-pressed'), 'true');
+      assert.match(await area.locator('[data-usage]').textContent() ?? '', /33 turns · 4m39s · 100k in \(92% cached\) · 8\.0k out · ≈ \$0\.60/);
+      assert.ok(await height() >= normal, 'an opened step is never smaller');
+
+      // The gate's result is longer than the area may be: it scrolls inside, and stays where the reader left it.
+      await node('gate').click();
+      await area.getByText('confidence 88').waitFor(WAIT);
+      const body = area.locator('[role=group]');
+      const place = () => body.evaluate((el) => ({ top: el.scrollTop, scrolls: el.scrollHeight > el.clientHeight, area: (el.closest('.sa') as HTMLElement).getBoundingClientRect().height,
+        text: el.textContent, sideways: document.documentElement.scrollWidth - innerWidth, inside: el.scrollWidth - el.clientWidth }));
+      await body.evaluate((el) => { el.scrollTop = 90; });
+      const before = await place();
+      assert.deepEqual([before.top, before.scrolls, before.area], [90, true, 480], JSON.stringify(before));
+      assert.ok(before.sideways <= 0 && before.inside <= 0, `nothing should scroll sideways: ${JSON.stringify(before)}`);
+      fake.addStep(214, '⚙ # Run them again\nnpm test');
+      await page.locator('.now', { hasText: 'Run them again' }).waitFor(WAIT);
+      assert.deepEqual(await place(), before);
+      const got = () => fake.requests.filter((r) => r.path === '/api/runs/score-pad/214/steps').length;
+      assert.equal(got(), 1, 'the results should be read once');
+
+      if (width === 390) {
+        await page.waitForFunction(() => { const r = document.querySelector('.sa')?.getBoundingClientRect(); return r && r.top >= 0 && r.top < innerHeight / 2; }, null, WAIT);
+        const small = await page.locator('.vr button, button.fold').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).length);
+        assert.equal(small, 0, 'each step should be at least 44px high');
+      }
+      await area.getByRole('button', { name: 'Back to now' }).click();
+      await area.getByText('Following now').waitFor(WAIT);
+      assert.equal(await height(), normal);
+      assert.equal(await page.locator('[aria-pressed=true].nd, [aria-pressed=true].vb').count(), 0);
+    } finally {
+      await fake.close();
+    }
+  });
+}

@@ -337,3 +337,15 @@ test('a line of output added to a running check is in its step', async () => {
     await fake.close();
   }
 });
+
+test('with liveLogs, the steps route has the running run of #214 only; without them it is a 404, as before a first step ends', async () => {
+  expect((await call('GET', '/api/runs/score-pad/214/steps')).status).toBe(404);
+  const live = await startFakeApi({ dist, liveLogs: true });
+  try {
+    const { sessions, steps } = await (await fetch(`${live.base}/api/runs/score-pad/214/steps`)).json();
+    expect(sessions.map((s: { name: string; output: { verdict?: string } }) => [s.name, s.output.verdict])).toEqual([['gate', undefined], ['implement', undefined], ['review', 'findings']]);
+    expect(steps.map((s: { step: string }) => s.step)).toEqual(['setup', 'checks']);
+  } finally {
+    await live.close();
+  }
+});
