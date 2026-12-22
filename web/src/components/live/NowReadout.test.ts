@@ -230,3 +230,18 @@ describe('the line beside the panel', () => {
     expect(width()).toBe(684);
   });
 });
+
+test('with a pipeline step open, the Now bar goes on showing the running step', async () => {
+  const run = makeRun({
+    steps: [{ name: 'brakes', kind: 'factory', at: NOW - 60_000, failed: false }, { name: 'push', kind: 'factory', at: NOW - 12_000, failed: false }],
+    step: 'push', lastStepAt: NOW - 12_000, activity: [line('push', NOW - 12_000, 'factory')],
+  });
+  const { r, step } = show(run);
+  step.open({ name: 'brakes', kind: 'factory', status: 'done', startedAt: NOW - 60_000, seconds: 48 });
+  await r.vm.$nextTick();
+  expect(r.find('.sa [data-title]').text()).toBe('brakes');
+  expect(r.find('.now b').text()).toBe('push');
+  vi.advanceTimersByTime(3000);
+  await r.vm.$nextTick();
+  expect(r.find('[data-step-time]').text()).toBe('0:15');
+});

@@ -1,10 +1,11 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 import { useLiveStep } from '../../composables/useLiveStep';
-import type { Activity, Run } from '../../types';
-import { makeRun, NOW } from './fixtures';
+import { rounds } from '../../model/rounds';
+import type { Activity, Run, RunSteps } from '../../types';
+import { makeRun, makeSession, NOW, USAGE_LINE } from './fixtures';
 import StepArea from './StepArea.vue';
 
 const SCRIPT = "⚙ # Write the usage model\ncat > usage.ts <<'E'\nimport a;\n\n  indented\nE";
@@ -252,4 +253,142 @@ test('finished tests on the base say which files passed there', async () => {
   expect(text(area, 'item')).toEqual(['a.test.mjsfailed there5s', 'b.test.mjspassed there2s']);
   expect(text(area, 'meta')).toEqual(['factory · 2 files · 7s · step 1']);
   expect(text(area, 'note')).toEqual(['Runs the new and changed tests on the old code. A test that passes there does not prove the change.']);
+});
+
+const ago = (s: number) => NOW - s * 1000;
+/** A run with steps of every kind: gate, review, failed checks with their activity line, fix, a second review, brakes, and a push that runs. */
+const PIPED = (over: Partial<Run> = {}) => makeRun({
+  steps: [
+    { name: 'gate', kind: 'agent', at: ago(900), failed: false }, { name: 'review', kind: 'agent', at: ago(800), failed: false },
+    { name: 'checks', kind: 'factory', at: ago(700), failed: true }, { name: 'fix', kind: 'agent', at: ago(600), failed: false },
+    { name: 'review', kind: 'agent', at: ago(500), failed: false }, { name: 'brakes', kind: 'factory', at: ago(400), failed: false },
+    { name: 'push', kind: 'factory', at: ago(5), failed: false },
+  ],
+  step: 'push', lastStepAt: ago(5),
+  activity: [
+    { session: 'factory', text: 'checks', at: ago(700), detail: { kind: 'checks', items: [item('npm test', 700, 660), item('npm run lint', 660, 650, false), item('npm run e2e')], output: [], usualMs: null } },
+    { session: 'factory', text: 'push', at: ago(5) },
+  ], ...over,
+});
+const LOGS: RunSteps = {
+  sessions: [
+    makeSession('gate', ago(900), { confidence: 88, output: { confidence: 88, missing: [] } }), makeSession('review', ago(800)),
+    makeSession('fix', ago(600), { output: null, usage: null }), makeSession('review', ago(500), { output: { verdict: 'clean', findings: [] } }),
+  ],
+  steps: [{ step: 'checks', start: new Date(ago(700)).toISOString(), ms: 50_000, ok: false, commands: ['npm test', 'npm run lint', 'npm run e2e'], heldOut: 0, failed: 'npm run lint' }],
+};
+type Answer = { status?: number; body: unknown };
+
+/** Answers each read of the steps route in turn, the last answer again after that, and notes the URLs. */
+function answer(...answers: Answer[]) {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    const { status = 200, body } = answers[Math.min(urls.length, answers.length - 1)];
+    urls.push(url);
+    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+  });
+  return urls;
+}
+/** Opens the pipeline's `n`th step of that name, from 0. */
+async function openStep({ run, step }: Pick<ReturnType<typeof show>, 'run' | 'step'>, name: string, n = 0) {
+  step.open(rounds(run.value, NOW).flatMap((r) => r.steps).filter((s) => s.name === name)[n]);
+  await nextTick();
+}
+/** What the opened step says, header and body. */
+const says = (area: ReturnType<typeof show>['area']) => ({
+  title: area.find('[data-title]').text(), meta: area.find('[data-meta]').text(), body: area.find('.sa-b').text(),
+  decisions: area.findAll('dt').map((dt, i) => [dt.text(), area.findAll('dd')[i].text()]),
+});
+afterEach(() => vi.unstubAllGlobals());
+
+test('an opened review shows its name, kind, time, usage line and decisions, open, from one read of the logs', async () => {
+  const urls = answer({ body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'review');
+  expect(says(s.area).body).toBe('Loading…');
+  await flushPromises();
+  expect(says(s.area)).toMatchObject({ title: 'review', meta: 'finished · 1m40s', decisions: [['verdict', 'findings'], ['findings', 'src/a.ts: the sum is wrong.'], ['test concerns', 'none']] });
+  expect(s.area.find('[data-usage]').text()).toBe(USAGE_LINE);
+  expect(s.area.find('.chip').text()).toBe('agent');
+  expect(s.area.find('details').exists()).toBe(false);
+  expect(s.area.classes()).toContain('opened');
+  await openStep(s, 'review', 1);
+  expect(says(s.area).decisions).toEqual([['verdict', 'clean'], ['findings', 'none']]);
+  await openStep(s, 'gate');
+  expect(s.area.find('[data-note]').text()).toBe('confidence 88');
+  expect(urls).toEqual(['/api/runs/score-pad/7/steps']);
+});
+
+test('a session that ended without a result says so', async () => {
+  answer({ body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'fix');
+  await flushPromises();
+  expect(says(s.area)).toMatchObject({ title: 'fix', meta: 'finished · 1m40s', body: 'This session ended without a result.' });
+});
+
+test('new states read nothing and change nothing; a result that is not there yet is read when its step is opened', async () => {
+  const urls = answer({ body: { ...LOGS, sessions: LOGS.sessions.slice(0, 1) } }, { body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'gate');
+  await flushPromises();
+  const before = s.area.html();
+  s.run.value = PIPED({ lastStepAt: NOW, activity: [...PIPED().activity, line('📖 a.ts', NOW)] });
+  vi.advanceTimersByTime(60_000);
+  await flushPromises();
+  expect(s.area.html()).toBe(before);
+  expect(urls).toHaveLength(1);
+  await openStep(s, 'review');
+  await flushPromises();
+  expect(says(s.area).decisions[0]).toEqual(['verdict', 'findings']);
+  expect(urls).toHaveLength(2);
+});
+
+test('a read that fails shows its error, and opening the step again reads again', async () => {
+  const urls = answer({ status: 500, body: { error: 'the cockpit hit an error' } }, { body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'review');
+  await flushPromises();
+  expect(s.area.find('[role=alert]').text()).toBe('Could not load what the step did: the cockpit hit an error');
+  await openStep(s, 'review');
+  await flushPromises();
+  expect(says(s.area).decisions).toHaveLength(3);
+  expect(urls).toHaveLength(2);
+});
+
+test('an opened factory step lists its commands from the activity, without a read; from the logs once its line is gone', async () => {
+  const urls = answer({ body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'checks');
+  expect(says(s.area)).toMatchObject({ title: 'checks', meta: 'failed · 1m40s' });
+  expect(text(s.area, 'item')).toEqual(['npm test40s', 'npm run lintfailed10s', 'npm run e2enot run']);
+  expect(urls).toEqual([]);
+  const gone = show(PIPED({ activity: PIPED().activity.slice(1) }));
+  await openStep(gone, 'checks');
+  await flushPromises();
+  expect(text(gone.area, 'item')).toEqual(['npm test', 'npm run lintfailed', 'npm run e2enot run']);
+  expect(urls).toHaveLength(1);
+});
+
+test('any other finished factory step, and a step still to come, show one sentence without a read', async () => {
+  const urls = answer({ body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'brakes');
+  expect(says(s.area)).toMatchObject({ meta: 'finished · 6m35s', body: 'Looks at what the branch changed, and stops it if it may not be pushed.' });
+  await openStep(s, 'pull request');
+  expect(says(s.area)).toMatchObject({ title: 'pull request', meta: 'Still to come', body: 'Opens the pull request on GitHub.' });
+  expect(urls).toEqual([]);
+});
+
+test('Back to now and Esc go from an opened step to the run', async () => {
+  answer({ body: LOGS });
+  const s = show(PIPED());
+  await openStep(s, 'brakes');
+  expect(s.area.find('[data-newer]').exists()).toBe(false);
+  await s.area.find('button').trigger('click');
+  expect(s.area.find('[data-follow]').exists()).toBe(true);
+  expect(s.area.classes()).not.toContain('opened');
+  await openStep(s, 'brakes');
+  await s.area.find('.sa-b').trigger('keydown', { key: 'Escape' });
+  expect(s.step.following).toBe(true);
 });

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { useLiveStep } from '../../composables/useLiveStep';
 import type { Run, RunStep } from '../../types';
 import RunPipeline from './RunPipeline.vue';
 
@@ -133,4 +134,54 @@ test('a fold, its fold button and each step say what they do on hover', async ()
   await p.findAll('.fold')[1].trigger('click');
   expect(p.find('.refold').attributes('title')).toBe('Fold round 2 back into one line');
   expect(p.find('.round-old .nd').attributes('title')).toBe('implement: agent session, done');
+});
+
+/** The pipeline of a run whose steps can be opened, with what decides the shown step. */
+function pickable(shown: Run) {
+  const live = useLiveStep(shown);
+  return { p: mount(RunPipeline, { props: { run: shown, step: live } }), live };
+}
+const nodeOf = (p: ReturnType<typeof pickable>['p'], name: string) => p.findAll('button.nd').filter((n) => n.find('.nd-name').text() === name);
+
+test('every step is a button that names itself, its kind, how it ended and its time, and none is pressed while the page follows', () => {
+  const { p } = pickable(run([step('setup', NOW - 60_000), step('checks', NOW - 50_000, 'factory', true), step('fix', NOW - 30_000, 'agent')]));
+  const nodes = p.findAll('.nd');
+  expect(nodes.map((n) => n.element.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON']);
+  expect(nodes.map((n) => n.attributes('aria-label'))).toEqual(['setup, factory step, done, 10s', 'checks, factory step, failed, 20s', 'fix, agent session, running, 0:30']);
+  expect(nodes.map((n) => n.attributes('aria-pressed'))).toEqual(['false', 'false', 'false']);
+  expect(nodes.every((n) => !n.classes().includes('on'))).toBe(true);
+});
+
+test('a click opens that step and marks it alone; Esc on the pipeline lets go of it', async () => {
+  const { p, live } = pickable(run([step('review', NOW - 60_000, 'agent'), step('fix', NOW - 50_000, 'agent'), step('review', NOW - 40_000, 'agent'), step('brakes', NOW - 1000)]));
+  await nodeOf(p, 'review')[1].trigger('click');
+  expect(live.opened?.step.startedAt).toBe(NOW - 40_000);
+  expect(p.findAll('.nd.on')).toHaveLength(1);
+  expect(nodeOf(p, 'review').map((n) => n.attributes('aria-pressed'))).toEqual(['false', 'true']);
+  await nodeOf(p, 'review')[1].trigger('keydown', { key: 'Escape' });
+  expect(live.following).toBe(true);
+  expect(p.findAll('.nd.on')).toHaveLength(0);
+});
+
+test('a step still to come can be opened; the running one goes back to the run', async () => {
+  const { p, live } = pickable(run([step('setup', NOW - 60_000), step('gate', NOW - 30_000, 'agent')]));
+  expect(nodeOf(p, 'push')[0].attributes('aria-label')).toBe('push, factory step, still to come');
+  await nodeOf(p, 'push')[0].trigger('click');
+  expect(live.opened?.step.name).toBe('push');
+  await nodeOf(p, 'gate')[0].trigger('click');
+  expect(live.following).toBe(true);
+});
+
+test('the round of an opened step does not fold when a new round starts', async () => {
+  const two = [...fourRounds().slice(0, 4)];
+  const { p } = pickable(run(two));
+  expect(p.findAll('.fold')).toHaveLength(0);
+  await nodeOf(p, 'checks')[1].trigger('click');
+  await p.setProps({ run: run(fourRounds()) });
+  expect(p.findAll('.fold')).toHaveLength(2);
+});
+
+test('an ended run has plain steps: nothing can be opened', () => {
+  const { p } = pickable(run([step('setup', NOW - 60_000)], { status: 'done', endedAt: NOW }));
+  expect(p.findAll('.nd').map((n) => n.element.tagName)).toEqual(['DIV']);
 });

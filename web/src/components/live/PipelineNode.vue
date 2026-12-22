@@ -2,26 +2,28 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
-import { clock, duration } from '../../model/format';
-import type { ShownStep } from '../../model/rounds';
+import { spokenStep, type ShownStep, stepState, stepTime, stepWho } from '../../model/rounds';
 
-const props = withDefaults(defineProps<{ step: ShownStep; compact?: boolean }>(), { compact: false });
+// `pickable`: the step is a button that opens it. `on`: it is the opened one.
+const props = withDefaults(defineProps<{ step: ShownStep; compact?: boolean; pickable?: boolean; on?: boolean }>(), { compact: false, pickable: false, on: false });
+defineEmits<{ open: [] }>();
 
-const time = computed(() => {
-  const { status, seconds } = props.step;
-  if (status === 'next' || seconds == null) return '';
-  return status === 'running' ? clock(seconds) : duration(seconds);
-});
-const what = computed(() => (props.step.kind === 'agent' ? 'agent session' : 'factory step'));
-const state = computed(() => (props.step.status === 'next' ? 'still to come' : props.step.status));
+const time = computed(() => stepTime(props.step));
+const what = computed(() => stepWho(props.step));
+const state = computed(() => stepState(props.step));
 </script>
 
 <template>
-  <div
-    :class="['nd', step.kind, `st-${step.status}`, compact && 'compact']"
+  <component
+    :is="pickable ? 'button' : 'div'"
+    :type="pickable ? 'button' : undefined"
+    :class="['nd', step.kind, `st-${step.status}`, compact && 'compact', on && 'on']"
     :title="`${step.name}: ${what}, ${state}`"
+    :aria-label="pickable ? spokenStep(step) : undefined"
+    :aria-pressed="pickable ? on : undefined"
+    @click="pickable && $emit('open')"
   >
-    <div class="shape">
+    <span class="shape">
       <AppIcon
         v-if="step.status === 'done'"
         name="check"
@@ -41,20 +43,27 @@ const state = computed(() => (props.step.status === 'next' ? 'still to come' : p
           r=".3rem"
         />
       </svg>
-    </div>
-    <div class="nd-name">
+    </span>
+    <span class="nd-name">
       {{ step.name }}
-    </div>
-    <div class="nd-dur mono">
+    </span>
+    <span class="nd-dur mono">
       {{ time }}
-    </div>
+    </span>
     <span class="sr">{{ what }}, {{ state }}</span>
-  </div>
+  </component>
 </template>
 
 <style scoped>
 .nd{--sz:2.25rem;position:relative;width:var(--nw,6.25rem);flex:none;display:flex;flex-direction:column;align-items:center;text-align:center;gap:.28rem}
 .nd .shape{width:var(--sz);height:var(--sz);display:grid;place-items:center;border:2px solid var(--line-2);background:var(--surface);color:var(--text-3);font-size:1rem;position:relative;z-index:1}
+/* The connector lies over the step before: a click there is that step's. */
+.nd::before{pointer-events:none}
+button.nd{margin:0;padding:0;border:0;background:none;color:inherit;cursor:pointer;isolation:isolate;border-radius:var(--r-md)}
+button.nd:hover .nd-name{text-decoration:underline;text-underline-offset:.2em}
+button.nd::after{content:"";position:absolute;inset:-.4rem 0;z-index:-1;border-radius:var(--r-md)}
+button.nd:focus-visible{outline:none}button.nd:focus-visible::after{outline:2px solid var(--focus);outline-offset:1px}
+.nd.on::after{background:var(--run-bg);border:2px solid var(--run)}
 .nd.agent .shape{border-radius:50%}.nd.factory .shape{border-radius:.4rem}
 .nd.st-done .shape{border-color:var(--done);color:var(--done);background:var(--done-bg)}
 .nd.st-failed .shape{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}

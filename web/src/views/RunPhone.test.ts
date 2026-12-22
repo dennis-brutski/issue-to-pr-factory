@@ -234,3 +234,39 @@ test('an open Stop popup is gone when the page shows another run', async () => {
   expect(run.find('.head .tag').text()).toBe('#14');
   expect(run.find('[role=dialog]').exists()).toBe(false);
 });
+
+test('a tap on a step opens it and brings the step area into view, without an animation for reduced motion', async () => {
+  for (const [reduced, behavior] of [[false, 'smooth'], [true, 'auto']] as const) {
+    vi.stubGlobal('matchMedia', () => ({ matches: reduced, addEventListener: () => {}, removeEventListener: () => {} }));
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const run = await mountRun([twoRounds], '/run/13');
+    const row = run.findAll('.vr button').find((b) => b.text().startsWith('push'));
+    expect(row?.attributes('aria-label')).toBe('push, factory step, still to come');
+    await row?.trigger('click');
+    await flushPromises();
+    expect(run.find('.sa [data-title]').text()).toBe('push');
+    expect(row?.attributes('aria-pressed')).toBe('true');
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior });
+    expect((scroll.mock.contexts[0] as HTMLElement).className).toContain('sa');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
+test('a folded round opens to its steps, which can be opened, and closes again', async () => {
+  const run = await mountRun([twoRounds], '/run/13');
+  const fold = run.find('button.fold');
+  expect(fold.attributes('aria-expanded')).toBe('false');
+  await fold.trigger('click');
+  expect(fold.attributes('aria-expanded')).toBe('true');
+  expect(run.findAll('.vl')[0].findAll('[data-name]').map((n) => n.text())).toEqual(['setup', 'gate', 'implement', 'review', 'checks']);
+  await run.findAll('.vr button')[0].trigger('click');
+  expect(run.find('.sa [data-title]').text()).toBe('setup');
+  await fold.trigger('click');
+  expect(run.findAll('.vl')).toHaveLength(2);
+});
+
+test('an ended run has plain steps: nothing can be opened', async () => {
+  const run = await mountRun([{ ...twoRounds, status: 'done', endedAt: NOW, end: 'merged' }], '/run/13');
+  expect(run.findAll('.vr button')).toHaveLength(0);
+});

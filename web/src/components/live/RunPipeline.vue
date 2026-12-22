@@ -1,22 +1,22 @@
 <!-- prototype: pipelineH, the legend in liveDeskH -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseButton from '../base/BaseButton.vue';
+import type { LiveStep } from '../../composables/useLiveStep';
 import { useNow } from '../../composables/useNow';
+import { useOpenRounds } from '../../composables/useOpenRounds';
 import { duration } from '../../model/format';
-import { type Round, roundSeconds, rounds } from '../../model/rounds';
-import { runKey } from '../../stores/cockpit';
+import { type Round, roundSeconds, rounds, type ShownStep } from '../../model/rounds';
 import type { Run } from '../../types';
 import PipelineNode from './PipelineNode.vue';
 import RoundFold from './RoundFold.vue';
 
-const props = withDefaults(defineProps<{ run: Run; compact?: boolean }>(), { compact: false });
+// `step`: what decides the step on screen; with it, the steps of a running run are buttons that open them.
+const props = withDefaults(defineProps<{ run: Run; compact?: boolean; step?: LiveStep }>(), { compact: false, step: undefined });
 
 const now = useNow();
-/** The old rounds the owner unfolded, by index. */
-const open = ref(new Set<number>());
-watch(() => runKey(props.run), () => { open.value = new Set(); });
+const open = useOpenRounds(() => props.run);
 
 const all = computed(() => rounds(props.run, now.value));
 
@@ -31,22 +31,25 @@ const shown = computed(() => {
     for (let k = 0; k < round.steps.length; k += max) rows.push(round.steps.slice(k, k + max));
     return {
       i, round, last, old, rows,
-      folded: old && !open.value.has(i),
+      folded: old && !open.has(i),
       // Only a running run's last round is happening now; an ended run's last round is summed up like the others.
       sum: last && props.run.status === 'running' ? 'now' : `${duration(roundSeconds(round))} · ${round.steps.length} steps`,
     };
   });
 });
 
-function toggle(i: number) {
-  const next = new Set(open.value);
-  if (!next.delete(i)) next.add(i);
-  open.value = next;
+/** Opens a step; its round stays unfolded when a new one starts. */
+function show(s: ShownStep, round: number) {
+  open.keep(round);
+  props.step?.open(s);
 }
 </script>
 
 <template>
-  <div :class="['rounds', compact && 'compact']">
+  <div
+    :class="['rounds', compact && 'compact']"
+    @keydown.esc="step?.follow()"
+  >
     <template
       v-for="r in shown"
       :key="r.i"
@@ -62,7 +65,7 @@ function toggle(i: number) {
           :round="r.round"
           :compact="compact"
           :title="`Show the steps of round ${r.i + 1}`"
-          @open="toggle(r.i)"
+          @open="open.toggle(r.i)"
         />
       </div>
       <template v-else>
@@ -94,6 +97,9 @@ function toggle(i: number) {
               :class="ri > 0 && si === 0 && 'lead'"
               :step="s"
               :compact="compact"
+              :pickable="!!step?.current"
+              :on="step?.isOpen(s)"
+              @open="show(s, r.i)"
             />
           </div>
         </div>
@@ -108,7 +114,7 @@ function toggle(i: number) {
             class="refold"
             aria-expanded="true"
             :title="`Fold round ${r.i + 1} back into one line`"
-            @click="toggle(r.i)"
+            @click="open.toggle(r.i)"
           >
             fold round {{ r.i + 1 }}
           </BaseButton>
