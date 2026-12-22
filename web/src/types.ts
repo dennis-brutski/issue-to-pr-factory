@@ -4,7 +4,7 @@ import type {
 } from '../../lib/cockpit-types.mjs';
 
 export type {
-  Access, Activity, CockpitApi, CockpitState, HistoryIssue, HistoryItem, Inbox, Refusal, Run, RunStep, Settings, Stats, Tagged, TargetInfo,
+  Access, Activity, CockpitApi, CockpitState, HistoryIssue, HistoryItem, Inbox, Refusal, Run, RunStep, RunSteps, Settings, Stats, Tagged, TargetInfo,
 } from '../../lib/cockpit-types.mjs';
 
 /** What a factory step runs, and one of its commands or test files. */

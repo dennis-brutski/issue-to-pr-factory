@@ -1,6 +1,7 @@
 import { nextTick, ref } from 'vue';
 import { expect, test } from 'vitest';
 import { makeRun, NOW } from '../components/live/fixtures';
+import { rounds, type ShownStep } from '../model/rounds';
 import type { Activity, Run } from '../types';
 import { useLiveStep } from './useLiveStep';
 
@@ -94,4 +95,82 @@ test('a picked thinking step is let go: the page follows', async () => {
 
 test('of two equal lines, following gives the place of the last one only', () => {
   expect(live(runOf([A, { ...A }])).step.index).toBe(1);
+});
+
+// Two reviews, a check of the factory and a running fix; #2 of the steps is the second review.
+const at = (ago: number) => NOW - ago * 1000;
+const steps: Run['steps'] = [
+  { name: 'review', kind: 'agent', at: at(90), failed: false }, { name: 'checks', kind: 'factory', at: at(60), failed: true },
+  { name: 'review', kind: 'agent', at: at(30), failed: false }, { name: 'fix', kind: 'agent', at: at(9), failed: false },
+];
+const CHECKS: Activity = { session: 'factory', text: 'checks', at: at(60) };
+const piped = (over: Partial<Run> = {}) => runOf([CHECKS, A, B], { steps, ...over });
+const shownSteps = (run: Run | undefined) => (run ? rounds(run, NOW).flatMap((r) => r.steps) : []);
+/** The names and starts of the pipeline's marked steps. */
+const marked = ({ run, step }: ReturnType<typeof live>) => shownSteps(run.value).filter((s) => step.isOpen(s)).map((s) => [s.name, s.startedAt]);
+
+test('an opened step is the only one marked in the pipeline, also when its name comes twice, and stays while the run goes on', async () => {
+  const l = live(piped());
+  expect(marked(l)).toEqual([]);
+  l.step.open(shownSteps(l.run.value)[2]);
+  expect(marked(l)).toEqual([['review', at(30)]]);
+  expect(l.step).toMatchObject({ following: false, shown: null, index: -1, opened: { target: 'score-pad', issue: 7, step: { name: 'review', seconds: 21 }, entry: null } });
+  const before = l.step.opened;
+  l.run.value = piped({ steps: [...steps, { name: 'brakes', kind: 'factory', at: NOW, failed: false }] });
+  await nextTick();
+  expect(l.step.opened).toBe(before);
+  expect(marked(l)).toEqual([['review', at(30)]]);
+  l.step.follow();
+  expect(l.step).toMatchObject({ following: true, opened: null, shown: B });
+});
+
+test('an opened factory step keeps its activity line after the line has left the activity', async () => {
+  const { run, step } = live(piped());
+  step.open(shownSteps(run.value)[1]);
+  expect(step.opened?.entry).toEqual(CHECKS);
+  run.value = piped({ activity: [B, C] });
+  await nextTick();
+  expect(step.opened?.entry).toEqual(CHECKS);
+});
+
+test('opening the running step follows the run', () => {
+  const { run, step } = live(piped());
+  step.pick(A);
+  step.open(shownSteps(run.value)[3]);
+  expect(step).toMatchObject({ following: true, opened: null, shown: B });
+});
+
+test('a pipeline step and an activity line let go of each other', () => {
+  const { run, step } = live(piped());
+  step.pick(A);
+  step.open(shownSteps(run.value)[0]);
+  expect(step).toMatchObject({ shown: null, index: -1, opened: { step: { name: 'review' } } });
+  step.pick(A);
+  expect(step).toMatchObject({ shown: A, opened: null });
+});
+
+test('an opened step still to come stays as it was opened, and stays marked once it runs', async () => {
+  const l = live(piped({ steps: steps.slice(0, 1) }));
+  l.step.open(shownSteps(l.run.value).find((s) => s.name === 'checks') as ShownStep);
+  expect(marked(l)).toEqual([['checks', null]]);
+  l.run.value = piped({ steps: [steps[0], { name: 'checks and held-out checks', kind: 'factory', at: at(5), failed: false }] });
+  await nextTick();
+  expect(l.step.opened?.step.status).toBe('next');
+  expect(marked(l)).toEqual([['checks and held-out checks', at(5)]]);
+});
+
+test.each<[string, Run]>([
+  ['another run shows', piped({ issue: 8 })],
+  ['the run ended', piped({ status: 'done', endedAt: NOW })],
+  ['a new run of the same issue shows', piped({ startedAt: NOW, steps: steps.slice(3) })],
+])('an opened step is let go when %s, and does not come back', async (_, next) => {
+  const { run, step } = live(piped());
+  step.open(shownSteps(run.value)[0]);
+  await nextTick();
+  run.value = next;
+  expect(step.opened).toBeNull();
+  expect(step.following).toBe(true);
+  await nextTick();
+  run.value = piped();
+  expect(step.opened).toBeNull();
 });
