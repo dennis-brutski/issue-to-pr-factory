@@ -227,16 +227,15 @@ async function startCockpit() {
       setTimeout(interrupt, 200);
       return 'kill';
     };
-    // One set of routes per target, with its own settings, board and workspace; the person's own gh for every one.
-    // settings: what the settings page shows and resets to; a change there goes on every target's cfg itself.
+    // One route table over every target, each with its own settings, board and workspace; the person's own gh for every one.
+    // file and layers: what the settings page shows and resets to; a change there goes on every target's cfg itself.
     const access = () => web && { url: web.url, lanUrl: web.lanUrl, lanLink: web.lanLink, fingerprint: home?.fingerprint ?? null };
     const dir = process.env.FACTORY_PAGE_DIR || factoryRoot;
     const others = await readOthers(Object.keys(repos), readOpts);
-    const routes = cockpitTargets({ others, targets: bundles.map((b) => ({ cfg: b.cfg, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
+    const routes = cockpitTargets({ others, log, dir, access, stopFactory, targets: bundles.map((b) => ({ cfg: b.cfg, file: b.settings.file, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
       // The inbox takes the labelled items from the poll's last read of the target, while nothing the factory did since may have changed them
       // and polls still read the target (freshRead).
-      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, factoryLog: log, ws: b.ws, stopFactory, access, snapshot: () => freshRead(state, b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }),
-        settings: { dir, file: b.settings.file, layers: b.settings.layers, others: bundles.filter((o) => o !== b).map((o) => o.settings) } }) })) });
+      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, ws: b.ws, snapshot: () => freshRead(state, b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }) }) })) });
     const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
     // Another factory, serving other targets, may have the port: this one takes a free port instead.
     web = await start(cfg.webPort).catch((e) => {

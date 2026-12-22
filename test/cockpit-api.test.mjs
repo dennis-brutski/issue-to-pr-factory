@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cockpitRoutes, targetCockpit, cockpitTargets } from '../lib/cockpit-api.mjs';
-import { config } from './fixtures/config.mjs';
+import { targetCockpit, cockpitTargets } from '../lib/cockpit-api.mjs';
+import { config as defaults } from './fixtures/config.mjs';
 import { stopped, reasons } from '../lib/comments.mjs';
 import { verifyBranch } from '../lib/verify.mjs';
 import { BUILT_IN_FILES, BUILT_IN_DIRS } from '../lib/brakes.mjs';
@@ -14,6 +14,21 @@ import { pullRequest, rework, mergedByAutoMerge } from '../lib/comments.mjs';
 import { historyList } from '../lib/history.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 
+// The one target of the tests that serve only one, and the settings layers when none set anything.
+const target = 'web';
+const config = { ...defaults, target };
+const NO_LAYERS = { default: {}, config: {}, local: {}, target: {}, page: {} };
+
+/**
+ * The routes the server serves, for one target. The target gets `cfg`, `gh`, `board`, `ws`, `log`, `now`, `readLogFile` and
+ * `snapshot`; the factory `factoryLog` (`log` when left out), `now`, `access`, `stopFactory`, `writeFile` and `settings`.
+ * @param {any} deps
+ */
+function serve({ settings = {}, factoryLog, access, stopFactory, writeFile, ...deps }) {
+  const { dir, file = deps.cfg, layers = NO_LAYERS } = settings;
+  return cockpitTargets({ targets: [{ cfg: deps.cfg, file, layers, ...targetCockpit(deps) }], log: factoryLog ?? deps.log, now: deps.now, dir, writeFile, access, stopFactory });
+}
+
 /** The routes with a fake board whose stop answers `running`, and the log lines they write. */
 function setup(running) {
   /** @type {string[]} */
@@ -21,14 +36,14 @@ function setup(running) {
   /** @type {number[]} */
   const stops = [];
   const board = { stop: (/** @type {number} */ n) => { stops.push(n); return running; } };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board, log: (m) => lines.push(m), ws: {} }));
-  const stop = routes['POST /api/runs/:issue/stop'];
+  const routes = serve({ cfg: { target }, gh: {}, board, log: (m) => lines.push(m), ws: {} });
+  const stop = routes['POST /api/runs/:target/:issue/stop'];
   return { lines, stops, stop };
 }
 
 test('stop on a running session stops it, answers 200 and logs it', async () => {
   const { lines, stops, stop } = setup(true);
-  const r = await stop({ params: { issue: 7 }, body: {}, query: new URLSearchParams() });
+  const r = await stop({ params: { target, issue: 7 }, body: {}, query: new URLSearchParams() });
   assert.deepEqual(r, { status: 200, body: { stopped: 7 } });
   assert.deepEqual(stops, [7]);
   assert.deepEqual(lines, ['#7 cockpit: stopped']);
@@ -36,7 +51,7 @@ test('stop on a running session stops it, answers 200 and logs it', async () => 
 
 test('stop with no session running answers 409 and logs nothing', async () => {
   const { lines, stop } = setup(false);
-  const r = await stop({ params: { issue: 7 }, body: {}, query: new URLSearchParams() });
+  const r = await stop({ params: { target, issue: 7 }, body: {}, query: new URLSearchParams() });
   assert.deepEqual(r, { status: 409, body: { error: '#7 has no session running' } });
   assert.deepEqual(lines, []);
 });
@@ -57,7 +72,7 @@ test('stop the factory logs it, then takes the step the factory gives: finish fi
   const lines = [];
   const steps = ['finish', 'kill'];
   const stopFactory = () => { lines.push('(stop)'); return steps.shift(); };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, stopFactory }));
+  const routes = serve({ cfg: { target }, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, stopFactory });
   const stop = routes['POST /api/factory/stop'];
   const req = { params: {}, body: {}, query: new URLSearchParams() };
   assert.deepEqual(await stop(req), { status: 200, body: { step: 'finish' } });
@@ -69,20 +84,25 @@ test('lines about the factory go to factoryLog, lines about an issue to log', as
   const lines = [], factory = [];
   const dir = tempDir('cockpit-factory-log-');
   const layers = { default: {}, config: {}, local: {}, target: {}, page: {} };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: { ...config, maxParallelChecks: 1, pollSec: 60 }, gh: {}, board: { stop: () => true }, log: (m) => lines.push(m),
-    factoryLog: (m) => factory.push(m), ws: {}, stopFactory: () => 'finish', settings: { dir, file: { pollSec: 60 }, layers } }));
-  const req = { params: { issue: 7 }, body: {}, query: new URLSearchParams() };
-  await routes['POST /api/runs/:issue/stop'](req);
+  const routes = serve({ cfg: { ...config, maxParallelChecks: 1, pollSec: 60 }, gh: {}, board: { stop: () => true }, log: (m) => lines.push(m),
+    factoryLog: (m) => factory.push(m), ws: {}, stopFactory: () => 'finish', settings: { dir, file: { pollSec: 60 }, layers } });
+  const req = { params: { target, issue: 7 }, body: {}, query: new URLSearchParams() };
+  await routes['POST /api/runs/:target/:issue/stop'](req);
   await routes['POST /api/factory/stop'](req);
   await routes['PATCH /api/settings']({ ...req, body: { pollSec: 90 } });
   assert.deepEqual(lines, ['#7 cockpit: stopped']);
   assert.deepEqual(factory, ['cockpit: stop the factory', 'cockpit: set pollSec to 90']);
 });
 
+test('stop the factory answers at once, not in a promise: the stop may close the server before a later answer is sent', () => {
+  const routes = serve({ cfg: { target }, gh: {}, board: {}, log: () => {}, ws: {}, stopFactory: () => 'finish' });
+  assert.deepEqual(routes['POST /api/factory/stop']({ params: {}, body: {}, query: new URLSearchParams() }), { status: 200, body: { step: 'finish' } });
+});
+
 test('stop the factory without a stopFactory is not found and logs nothing', async () => {
   /** @type {string[]} */
   const lines = [];
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: {}, gh: {}, board: {}, log: (m) => lines.push(m), ws: {} }));
+  const routes = serve({ cfg: { target }, gh: {}, board: {}, log: (m) => lines.push(m), ws: {} });
   const req = { params: {}, body: {}, query: new URLSearchParams() };
   assert.deepEqual(await routes['POST /api/factory/stop'](req), { status: 404, body: { error: 'not found' } });
   assert.deepEqual(lines, []);
@@ -101,7 +121,7 @@ function inboxSetup({ fail = null } = {}) {
     listCandidates: async () => { calls.candidates++; if (fail) throw new Error(fail); return candidates; },
     listOpenIssues: async () => { calls.open++; return openIssues; },
   };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time });
   const get = () => routes['GET /api/inbox']({ params: {}, body: {}, query: new URLSearchParams() });
   return { calls, get, later: (ms) => { time += ms; } };
 }
@@ -139,7 +159,7 @@ test('a gh error answers 502 with its message cut to 300 characters, and is not 
 
 test('a gh failure that is not an Error answers 502 with what it threw', async () => {
   const gh = { listCandidates: async () => { throw 'gh: no network'; }, listOpenIssues: async () => [] };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh, board: {}, log: () => {}, ws: {} }));
+  const routes = serve({ cfg: config, gh, board: {}, log: () => {}, ws: {} });
   const r = await routes['GET /api/inbox']({ params: {}, body: {}, query: new URLSearchParams() });
   assert.deepEqual(r, { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
 });
@@ -160,9 +180,9 @@ function readInboxSetup() {
   };
   /** @type {{ at: number, snapshot: { items: any[], pulls: any[], openIssues: number[] } } | null} */
   let read = { at: time - 5_000, snapshot: { items: [item('from the poll')], pulls: [], openIssues: [7, 9] } };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, snapshot: () => read }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, snapshot: () => read });
   const get = async () => /** @type {any} */ (await routes['GET /api/inbox']({ params: {}, body: {}, query: new URLSearchParams() }));
-  const approve = () => routes['POST /api/issues/:n/approve']({ params: { n: 9 }, body: { stage: 'implement' }, query: new URLSearchParams() });
+  const approve = () => routes['POST /api/issues/:target/:n/approve']({ params: { target, n: 9 }, body: { stage: 'implement' }, query: new URLSearchParams() });
   const poll = () => { read = { at: time, snapshot: { items: [item('from the poll')], pulls: [], openIssues: [7, 9] } }; };
   return { calls, get, approve, poll, later: (ms) => { time += ms; } };
 }
@@ -212,9 +232,9 @@ function actionSetup({ failRemove = null, labels = null, stop = stopped('impleme
       const i = find(n); i.labels = i.labels.filter((l) => l !== label);
     },
   };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws: {} }));
-  const retry = (n, body = {}) => routes['POST /api/items/:n/retry']({ params: { n }, body, query: new URLSearchParams() });
-  const approve = (n, body) => routes['POST /api/issues/:n/approve']({ params: { n }, body, query: new URLSearchParams() });
+  const routes = serve({ cfg, gh, board: {}, log: (m) => lines.push(m), ws: {} });
+  const retry = (n, body = {}) => routes['POST /api/items/:target/:n/retry']({ params: { target, n }, body, query: new URLSearchParams() });
+  const approve = (n, body) => routes['POST /api/issues/:target/:n/approve']({ params: { target, n }, body, query: new URLSearchParams() });
   return { cfg, calls, lines, retry, approve, candidate, open };
 }
 
@@ -353,9 +373,9 @@ async function setupRoutes({ stop = null, labels = null, extra = [], diff = 'dif
     },
   };
   const ws = fakeWorkspace({ protectedDiff: async (dir, sha, paths) => { calls.push(['protectedDiff', dir, sha, paths]); if (diff instanceof Error) throw diff; return diff; } });
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws }));
-  const getDiff = (n) => routes['GET /api/items/:n/setup-diff']({ params: { n }, body: {}, query: new URLSearchParams() });
-  const approve = (n, body) => routes['POST /api/items/:n/approve-setup']({ params: { n }, body, query: new URLSearchParams() });
+  const routes = serve({ cfg, gh, board: {}, log: (m) => lines.push(m), ws });
+  const getDiff = (n) => routes['GET /api/items/:target/:n/setup-diff']({ params: { target, n }, body: {}, query: new URLSearchParams() });
+  const approve = (n, body) => routes['POST /api/items/:target/:n/approve-setup']({ params: { target, n }, body, query: new URLSearchParams() });
   return { cfg, ws, calls, lines, getDiff, approve, candidate };
 }
 
@@ -463,14 +483,14 @@ test('failures that are not Errors are reported with what was thrown', async () 
     removeLabel: async () => { throw 'gh: rate limited'; },
   };
   const ws = fakeWorkspace({ protectedDiff: async () => { throw 'git: broken'; } });
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: (m) => lines.push(m), ws }));
-  const at = (route, body = {}) => routes[route]({ params: { n: 7 }, body, query: new URLSearchParams() });
-  assert.equal((await at('GET /api/items/:n/setup-diff')).status, 404);
+  const routes = serve({ cfg, gh, board: {}, log: (m) => lines.push(m), ws });
+  const at = (route, body = {}) => routes[route]({ params: { target, n: 7 }, body, query: new URLSearchParams() });
+  assert.equal((await at('GET /api/items/:target/:n/setup-diff')).status, 404);
   assert.deepEqual(lines, ['#7 cockpit: could not read the setup diff: git: broken']);
-  assert.deepEqual(await at('POST /api/items/:n/approve-setup', { sha: SHA }),
+  assert.deepEqual(await at('POST /api/items/:target/:n/approve-setup', { sha: SHA }),
     { status: 502, body: { error: 'could not post the approval: gh: no network' } });
   failComment = false;
-  assert.deepEqual(await at('POST /api/items/:n/approve-setup', { sha: SHA }),
+  assert.deepEqual(await at('POST /api/items/:target/:n/approve-setup', { sha: SHA }),
     { status: 502, body: { error: 'posted the approval, but could not remove agent:needs-human: gh: rate limited' } });
 });
 
@@ -479,11 +499,11 @@ test('retry and approve answer 502 when gh cannot read the items, and change not
   const gh = { listCandidates: fail, listOpenIssues: fail, comment: fail, addLabel: fail, removeLabel: fail };
   /** @type {string[]} */
   const lines = [];
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh, board: {}, log: (m) => lines.push(m), ws: {} }));
+  const routes = serve({ cfg: config, gh, board: {}, log: (m) => lines.push(m), ws: {} });
   const query = new URLSearchParams();
-  assert.deepEqual(await routes['POST /api/items/:n/retry']({ params: { n: 7 }, body: {}, query }),
+  assert.deepEqual(await routes['POST /api/items/:target/:n/retry']({ params: { target, n: 7 }, body: {}, query }),
     { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
-  assert.deepEqual(await routes['POST /api/issues/:n/approve']({ params: { n: 9 }, body: { stage: 'implement' }, query }),
+  assert.deepEqual(await routes['POST /api/issues/:target/:n/approve']({ params: { target, n: 9 }, body: { stage: 'implement' }, query }),
     { status: 502, body: { error: 'could not read GitHub: gh: no network' } });
   assert.deepEqual(lines, []);
 });
@@ -547,9 +567,9 @@ function historySetup({ fail = null, gone = new Map(), merged = null, autoMerged
   /** @type {string[]} */
   const logReads = [];
   const readLogFile = (file) => { logReads.push(file); return readLog(file); };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, readLogFile }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time, readLogFile });
   const list = async (q = '') => /** @type {any} */ (await routes['GET /api/history']({ params: {}, body: {}, query: new URLSearchParams(q) }));
-  const one = async (n, q = '') => /** @type {any} */ (await routes['GET /api/history/:issue']({ params: { issue: n }, body: {}, query: new URLSearchParams(q) }));
+  const one = async (n, q = '') => /** @type {any} */ (await routes['GET /api/history/:target/:issue']({ params: { target, issue: n }, body: {}, query: new URLSearchParams(q) }));
   return { list, one, calls, titleReads, reads, logReads, min, pr, later: (ms) => { time += ms; } };
 }
 
@@ -594,17 +614,6 @@ test('the history route lists every run, newest first, with its stage and outcom
   assert.equal(r.body.runs[2].usage.turns, 7);
   assert.ok(r.body.runs.every((x) => !('sessions' in x) && !('steps' in x)));
   assert.deepEqual(calls, { comments: 1, events: 0 });
-});
-
-test('the history route filters by stage and by outcome, and refuses a value that is not one', async () => {
-  const { list } = historySetup();
-  const keys = (r) => r.body.runs.map((x) => [x.issue, x.index]);
-  assert.deepEqual(keys(await list('stage=review')), [[7, 2]]);
-  assert.deepEqual(keys(await list('outcome=stopped')), [[9, 1]]);
-  assert.deepEqual(keys(await list('stage=implement&outcome=pull+request')), [[7, 1]]);
-  assert.deepEqual(keys(await list('stage=merge')), []);
-  assert.deepEqual(await list('stage=deploy'), { status: 400, body: { error: 'the stage must be implement, explore, review or merge' } });
-  assert.deepEqual(await list('outcome=merged'), { status: 400, body: { error: 'the outcome must be pull request, stopped, write-up, pushed, usage limit or unknown' } });
 });
 
 test('the history routes share one read of each gh list for 60 s', async () => {
@@ -798,7 +807,7 @@ function statsSetup({ fail = null, moreEvents = [] } = {}) {
     listAllIssueComments: async () => { calls.comments++; return comments; },
     listLabelEvents: async () => { calls.events++; return events; },
   };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => time });
   const stats = async (q = '') => /** @type {any} */ (await routes['GET /api/stats']({ params: {}, body: {}, query: new URLSearchParams(q) }));
   return { stats, calls, later: (ms) => { time += ms; } };
 }
@@ -884,7 +893,7 @@ test('the stats route answers 502 when gh fails, cut to 300 characters, and does
 test('the stats route answers with no run logs yet: no cost and no machine time', async () => {
   const cfg = { ...config, repo: 'me/web', runDir: tempDir('cockpit-stats-empty-') };
   const gh = { listAllPullRequests: async () => [], listAllIssueComments: async () => [], listLabelEvents: async () => [] };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => new Date(2026, 10, 4, 12).getTime() }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => new Date(2026, 10, 4, 12).getTime() });
   const r = /** @type {any} */ (await routes['GET /api/stats']({ params: {}, body: {}, query: new URLSearchParams('days=7') }));
   assert.equal(r.status, 200);
   assert.deepEqual([r.body.totals.costUsd, r.body.timeByWeek.map((w) => w.machineMs)], [0, [0, 0]]);
@@ -903,7 +912,7 @@ async function settingsSetup({ page = null, writeFile = undefined, target = {}, 
   const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir, local });
   /** @type {string[]} */
   const lines = [];
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, settings: { dir, file, layers }, writeFile }));
+  const routes = serve({ cfg, gh: {}, board: {}, log: (m) => lines.push(m), ws: {}, settings: { dir, file, layers }, writeFile });
   const call = async (key, { params = {}, body = {} } = {}) => /** @type {any} */ (await routes[key]({ params, body, query: new URLSearchParams() }));
   const saved = () => (existsSync(join(dir, 'local.web.json')) ? readFileSync(join(dir, 'local.web.json'), 'utf8') : null);
   return { cfg, dir, lines, saved, get: () => call('GET /api/settings'), patch: (body) => call('PATCH /api/settings', { body }),
@@ -932,7 +941,7 @@ test("a key set in the target's part of local.mjs shows local.mjs as its source,
   writeFileSync(join(dir, 'local.mjs'), "export default { owner: 'alex', targets: { web: { model: 'sonnet', confidenceThreshold: 80 } } };\n");
   writeFileSync(join(dir, 'local.web.json'), JSON.stringify({ confidenceThreshold: 90 }));
   const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file, layers } }));
+  const routes = serve({ cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file, layers } });
   const r = /** @type {any} */ (await routes['GET /api/settings']({ params: {}, body: {}, query: new URLSearchParams() }));
   assert.deepEqual(entry(r, 'model'), { key: 'model', value: 'sonnet', source: 'local', editable: true, applies: 'next session', fileValue: 'sonnet' });
   assert.deepEqual(entry(r, 'confidenceThreshold'), { key: 'confidenceThreshold', value: 90, source: 'page', editable: true, applies: 'next session', fileValue: 80 });
@@ -964,8 +973,8 @@ test('the settings route hides the values of env and leaves out the local block'
 });
 
 test('the settings route leaves out functions', async () => {
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: { ...config, hook: () => {} }, gh: {}, board: {}, log: () => {}, ws: {},
-    settings: { dir: tempDir('cockpit-settings-fn-'), file: config, layers: { default: {}, config, local: {}, target: {}, page: {} } } }));
+  const routes = serve({ cfg: { ...config, hook: () => {} }, gh: {}, board: {}, log: () => {}, ws: {},
+    settings: { dir: tempDir('cockpit-settings-fn-'), file: config, layers: { default: {}, config, local: {}, target: {}, page: {} } } });
   const r = /** @type {any} */ (await routes['GET /api/settings']({ params: {}, body: {}, query: new URLSearchParams() }));
   assert.equal(entry(r, 'hook'), undefined);
   assert.equal(entry(r, 'pollSec').value, config.pollSec);
@@ -1121,14 +1130,14 @@ test('a reset of a setting the page did not set is 404, and of one it may not ch
 
 test('the access route gives both links and the fingerprint with the home network', async () => {
   const access = () => ({ url: 'http://127.0.0.1:7777', lanUrl: 'https://192.168.1.20:7777', lanLink: 'https://192.168.1.20:7777/?t=tok', fingerprint: 'AB:CD' });
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access }));
+  const routes = serve({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access });
   assert.deepEqual(await routes['GET /api/access']({ params: {}, body: {}, query: new URLSearchParams() }),
     { status: 200, body: { local: 'http://127.0.0.1:7777', home: 'https://192.168.1.20:7777', homeLink: 'https://192.168.1.20:7777/?t=tok', fingerprint: 'AB:CD' } });
 });
 
 test('the access route gives the local link only without the home network', async () => {
   const access = () => ({ url: 'http://127.0.0.1:7777', lanUrl: null, lanLink: null, fingerprint: 'AB:CD' });
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access }));
+  const routes = serve({ cfg: config, gh: {}, board: {}, log: () => {}, ws: {}, access });
   assert.deepEqual(await routes['GET /api/access']({ params: {}, body: {}, query: new URLSearchParams() }),
     { status: 200, body: { local: 'http://127.0.0.1:7777', home: null, homeLink: null, fingerprint: null } });
 });
@@ -1162,20 +1171,20 @@ async function writesSetup(write = async () => {}) {
     listAllPullRequests: count('pull requests', []), listLabelEvents: count('label events', []),
     comment: write, addLabel: write, removeLabel: write,
   };
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => 1_000_000 }));
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {}, now: () => 1_000_000 });
   const call = (route, params = {}, body = {}) => /** @type {any} */ (routes[route]({ params, body, query: new URLSearchParams() }));
   const readAll = async () => {
-    for (const r of [await call('GET /api/inbox'), await call('GET /api/history'), await call('GET /api/history/:issue', { issue: 7 }), await call('GET /api/stats')])
+    for (const r of [await call('GET /api/inbox'), await call('GET /api/history'), await call('GET /api/history/:target/:issue', { target, issue: 7 }), await call('GET /api/stats')])
       assert.equal(r.status, 200);
   };
   return { call, readAll, reads };
 }
 
 for (const [what, route, params, body] of /** @type {[string, string, any, any][]} */ ([
-  ['a retry', 'POST /api/items/:n/retry', { n: 7 }, {}],
-  ['an approve', 'POST /api/issues/:n/approve', { n: 9 }, { stage: 'implement' }],
-  ['a backlog change', 'POST /api/issues/:n/backlog', { n: 9 }, { backlog: true }],
-  ['a setup approval', 'POST /api/items/:n/approve-setup', { n: 8 }, { sha: SHA }],
+  ['a retry', 'POST /api/items/:target/:n/retry', { target, n: 7 }, {}],
+  ['an approve', 'POST /api/issues/:target/:n/approve', { target, n: 9 }, { stage: 'implement' }],
+  ['a backlog change', 'POST /api/issues/:target/:n/backlog', { target, n: 9 }, { backlog: true }],
+  ['a setup approval', 'POST /api/items/:target/:n/approve-setup', { target, n: 8 }, { sha: SHA }],
 ])) {
   test(`after ${what}, the inbox, the history list, an issue's history and the stats read GitHub again within their time`, async () => {
     const { call, readAll, reads } = await writesSetup();
@@ -1192,10 +1201,10 @@ for (const [what, route, params, body] of /** @type {[string, string, any, any][
 }
 
 for (const [what, route, params, body] of /** @type {[string, string, any, any][]} */ ([
-  ['a retry', 'POST /api/items/:n/retry', { n: 7 }, {}],
-  ['an approve', 'POST /api/issues/:n/approve', { n: 9 }, { stage: 'implement' }],
-  ['a backlog change', 'POST /api/issues/:n/backlog', { n: 9 }, { backlog: true }],
-  ['a setup approval', 'POST /api/items/:n/approve-setup', { n: 8 }, { sha: SHA }],
+  ['a retry', 'POST /api/items/:target/:n/retry', { target, n: 7 }, {}],
+  ['an approve', 'POST /api/issues/:target/:n/approve', { target, n: 9 }, { stage: 'implement' }],
+  ['a backlog change', 'POST /api/issues/:target/:n/backlog', { target, n: 9 }, { backlog: true }],
+  ['a setup approval', 'POST /api/items/:target/:n/approve-setup', { target, n: 8 }, { sha: SHA }],
 ])) {
   for (const fails of [false, true]) {
     test(`reads made while ${what} is on GitHub are not kept once it ${fails ? 'failed' : 'is done'}`, async () => {
@@ -1232,7 +1241,7 @@ test('a refused write keeps the kept reads', async () => {
   const { call, readAll, reads } = await writesSetup();
   await readAll();
   const before = { ...reads };
-  assert.equal((await call('POST /api/issues/:n/backlog', { n: 9 }, { backlog: false })).status, 409);
+  assert.equal((await call('POST /api/issues/:target/:n/backlog', { target, n: 9 }, { backlog: false })).status, 409);
   await readAll();
   assert.equal(reads['all comments'], before['all comments']);
   assert.equal(reads['issue comments'], before['issue comments']);
@@ -1242,10 +1251,10 @@ test('a refused write keeps the kept reads', async () => {
  * The routes of one factory with two targets, web (me/web) and api (me/api), over one fake gh that answers by the repo it
  * is asked about. Each has #12 stopped, run at the same time from its log, with a pull request 30 (web) or 60 (api)
  * minutes after, and its own open issue (#30, #31). `writes` has each gh write as [repo, what, n]; `stops` each board's
- * stops as [target, n]. A repo in `failing` fails every read. The clock is Wednesday 4 November 2026, noon, local time.
- * @param {{ failing?: string[] }} [opts]
+ * stops as [target, n]. A repo in `failing` fails every read. `lines` has the factory's log lines. The clock is Wednesday 4 November 2026, noon, local time.
+ * @param {{ failing?: string[], stopFactory?: () => 'finish' | 'kill' }} [opts]
  */
-function twoTargets({ failing = [] } = {}) {
+function twoTargets({ failing = [], stopFactory = undefined } = {}) {
   const at = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m).getTime(), iso = (ms) => new Date(ms).toISOString();
   const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
   const cfgs = [['web', 'me/web', 30], ['api', 'me/api', 60]].map(([target, repo, toPr]) => {
@@ -1259,6 +1268,8 @@ function twoTargets({ failing = [] } = {}) {
   const writes = [];
   /** @type {any[][]} */
   const stops = [];
+  /** @type {string[]} */
+  const lines = [];
   const of = (cfg) => {
     if (failing.includes(cfg.repo)) throw new Error(`${cfg.repo} is down`);
     const stop = stopped('implement', 'It broke.', cfg.states.needsHuman);
@@ -1282,11 +1293,11 @@ function twoTargets({ failing = [] } = {}) {
     comment: write('comment'), addLabel: write('addLabel'), removeLabel: write('removeLabel'),
   };
   const now = () => at(4, 12);
-  const targets = cfgs.map((cfg) => ({ cfg: /** @type {any} */ (cfg), ...targetCockpit(/** @type {any} */ ({ cfg, gh, now, log: () => {}, ws: {},
+  const targets = cfgs.map((cfg) => ({ cfg: /** @type {any} */ (cfg), file: /** @type {any} */ (cfg), layers: NO_LAYERS, ...targetCockpit(/** @type {any} */ ({ cfg, gh, now, log: () => {}, ws: {},
     board: { stop: (n) => { stops.push([cfg.target, n]); return true; } } })) }));
-  const routes = cockpitTargets({ targets, now });
+  const routes = cockpitTargets({ targets, now, log: (m) => lines.push(m), stopFactory });
   const call = async (route, params = {}, body = {}, q = '') => /** @type {any} */ (await routes[route]({ params, body, query: new URLSearchParams(q) }));
-  return { routes, call, writes, stops };
+  return { routes, call, writes, stops, lines };
 }
 
 test('with two targets, a retry on #12 of one target posts only in its repo', async () => {
@@ -1319,6 +1330,34 @@ test('the item routes without a target are gone; the factory stop, settings and 
   for (const old of ['POST /api/runs/:issue/stop', 'POST /api/items/:n/retry', 'POST /api/issues/:n/approve', 'POST /api/issues/:n/backlog',
     'GET /api/items/:n/setup-diff', 'POST /api/items/:n/approve-setup', 'GET /api/history/:issue']) assert.equal(old in routes, false, old);
   for (const kept of ['POST /api/factory/stop', 'GET /api/access', 'GET /api/settings', 'PATCH /api/settings', 'DELETE /api/settings/:key']) assert.equal(kept in routes, true, kept);
+});
+
+test('with two targets, the factory stop runs once and is logged once', async () => {
+  let ran = 0;
+  const { call, lines } = twoTargets({ stopFactory: () => { ran++; return 'finish'; } });
+  assert.deepEqual(await call('POST /api/factory/stop'), { status: 200, body: { step: 'finish' } });
+  assert.equal(ran, 1);
+  assert.deepEqual(lines, ['cockpit: stop the factory']);
+});
+
+test('an unexpected error in a target reaches the server, which answers 500: no route turns it into a 502 or names the target failed', async () => {
+  const broken = () => { throw new TypeError('x is not a function'); };
+  const functions = ['inbox', 'history', 'issueHistory', 'stats', 'statsInput', 'setupDiff', 'act', 'stop', 'refusals'];
+  const cfg = /** @type {any} */ ({ ...config, repo: 'me/web' });
+  const works = targetCockpit(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} }));
+  assert.deepEqual(Object.keys(works).sort(), [...functions].sort());
+  const routes = cockpitTargets({ targets: [{ cfg, file: cfg, layers: NO_LAYERS, .../** @type {any} */ (Object.fromEntries(functions.map((f) => [f, broken]))) }], log: () => {} });
+  for (const [route, body = {}, q = ''] of /** @type {[string, any?, string?][]} */ ([['GET /api/inbox'], ['GET /api/history'], ['GET /api/stats'], ['GET /api/stats', {}, `target=${target}`],
+    ['GET /api/history/:target/:issue'], ['GET /api/items/:target/:n/setup-diff'], ['POST /api/items/:target/:n/retry'], ['POST /api/runs/:target/:issue/stop']])) {
+    await assert.rejects(async () => routes[route]({ params: { target, issue: 7, n: 7 }, body, query: new URLSearchParams(q) }), TypeError, `${route} ${q}`);
+  }
+});
+
+test('items GitHub gives that the cockpit cannot work with are not told as a failed read of GitHub', async () => {
+  const cfg = { ...config, repo: 'me/web', runDir: tempDir('cockpit-odd-') };
+  const gh = { listCandidates: async () => null, listOpenIssues: async () => [], listAllPullRequests: async () => null, listAllIssueComments: async () => [], listLabelEvents: async () => null };
+  const routes = serve({ cfg, gh, board: {}, log: () => {}, ws: {} });
+  for (const route of ['GET /api/inbox', 'GET /api/stats']) await assert.rejects(async () => routes[route]({ params: {}, body: {}, query: new URLSearchParams() }), TypeError, route);
 });
 
 test("the inbox lists both targets' items, each with its target and repo", async () => {
@@ -1385,7 +1424,7 @@ test('when GitHub fails for every target, the inbox, history and stats are a 502
 
 test('a bad query on the merged history is a 400, as with one target', async () => {
   const { call } = twoTargets();
-  assert.deepEqual((await call('GET /api/history', {}, {}, 'stage=nope')).status, 400);
+  assert.deepEqual((await call('GET /api/history', {}, {}, 'fresh=0')).status, 400);
 });
 
 // Two targets served by one factory: the settings page changes both. api sets its own model and command ceiling.
@@ -1396,7 +1435,7 @@ async function sharedSettings() {
   writeFileSync(join(dir, 'targets', 'web.mjs'), "export default { repo: 'me/web', baseBranch: 'main' };\n");
   writeFileSync(join(dir, 'targets', 'api.mjs'), "export default { repo: 'me/api', baseBranch: 'main', model: 'api-model', commandMaxMin: 40, sessionIdleMin: 50 };\n");
   const [web, api] = await Promise.all(['web', 'api'].map((n) => readSettings(n, { factoryRoot: dir })));
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg: web.cfg, gh: {}, board: {}, log: () => {}, ws: {}, settings: { dir, file: web.file, layers: web.layers, others: [api] } }));
+  const routes = cockpitTargets({ targets: [web, api].map(({ cfg, file, layers }) => ({ cfg, file, layers, ...targetCockpit(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} })) })), log: () => {}, dir });
   const call = async (route, req = {}) => /** @type {any} */ (await routes[route]({ params: {}, body: {}, query: new URLSearchParams(), ...req }));
   return { dir, web: web.cfg, api: api.cfg, patch: (body) => call('PATCH /api/settings', { body }), reset: (key) => call('DELETE /api/settings/:key', { params: { key } }) };
 }
@@ -1428,9 +1467,9 @@ async function targetsRoute(state = undefined) {
   const files = { web: { repo: 'me/web', baseBranch: 'main', setup: [['npm', ['ci']]], env: { TOKEN: 'secret-1' } }, paused: { repo: 'me/paused', baseBranch: 'dev', pollSec: 9 },
     broken: { repo: 'me/broken' }, idle: { repo: 'me/idle', baseBranch: 'main' } };
   for (const [name, fields] of Object.entries(files)) writeFileSync(join(dir, 'targets', `${name}.mjs`), `export default ${JSON.stringify(fields)};\n`);
-  const { cfg, layers } = await readSettings('web', { factoryRoot: dir });
+  const { cfg, file, layers } = await readSettings('web', { factoryRoot: dir });
   const deps = /** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} });
-  const routes = cockpitTargets({ targets: [{ cfg, layers, state, warnings: () => ['setup runs with the full network'], ...targetCockpit(deps) }],
+  const routes = cockpitTargets({ targets: [{ cfg, file, layers, state, warnings: () => ['setup runs with the full network'], ...targetCockpit(deps) }], log: () => {},
     others: await readOthers(['web'], { factoryRoot: dir }) });
   const { status, body } = /** @type {any} */ (await routes['GET /api/targets']({ params: {}, body: {}, query: new URLSearchParams() }));
   assert.equal(status, 200);
@@ -1475,8 +1514,8 @@ test("the refusals route gives the newest run's refused tool calls from its logs
   put(logPath(dir, 1, 'rework', 5000), `${JSON.stringify({ type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: 'b', message: 'No.' })}\n--- stderr ---\nkilled\n`);
   put(logPath(dir, 2, 'review', 6000), result(refused('Read', '/tmp/x/web.diff', 'r1'), refused('Read', '/tmp/x/web.diff', 'r2')));
   // No gh at all: the route reads only the logs.
-  const routes = cockpitRoutes(/** @type {any} */ ({ cfg, gh: {}, board: {}, log: () => {}, ws: {} }));
-  const call = async (issue) => /** @type {any} */ (await routes['GET /api/runs/:issue/refusals']({ params: { issue }, body: {}, query: new URLSearchParams() }));
+  const routes = serve({ cfg, gh: {}, board: {}, log: () => {}, ws: {} });
+  const call = async (issue) => /** @type {any} */ (await routes['GET /api/runs/:target/:issue/refusals']({ params: { target, issue }, body: {}, query: new URLSearchParams() }));
   const read = { stage: 'review', session: 'review', tool: 'Read', input: '/tmp/x/web.diff', reason: null };
   assert.deepEqual(await call(7), { status: 200, body: { refusals: [{ stage: 'review', session: 'rework', tool: 'Bash', input: '', reason: 'No.' }, read, read] } });
   assert.deepEqual(historyList(join(runDir, 'logs')).map((r) => r.usage.denials), [3, 1]);

@@ -258,7 +258,7 @@ test('GET /api/history and /api/history/<n> show a past run with its sessions, s
     const [, link] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
     const cookie = /** @type {string} */ ((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie')?.split(';')[0]);
 
-    const list = await fetch(new URL('/api/history?stage=implement', link), { headers: { cookie } });
+    const list = await fetch(new URL('/api/history', link), { headers: { cookie } });
     assert.equal(list.status, 200, await list.clone().text());
     const { runs } = await list.json();
     assert.deepEqual(runs.map((r) => [r.issue, r.index, r.stage, r.outcome.kind, r.sessionCount]), [[n, 1, 'implement', 'stopped', 2]]);
