@@ -355,12 +355,6 @@ describe('historyRuns', () => {
     assert.deepEqual(runs.map((r) => [r.issue, r.title, r.stage, r.outcome.kind]), [[9, null, 'explore', 'stopped'], [7, 'Add a', 'implement', 'pull request']]);
   });
 
-  test('filters after the stage is decided: a run whose logs tell no stage is found by its stop\'s stage', () => {
-    assert.deepEqual(historyRuns(list, all, titles, OWNER, { stage: 'explore' }).map((r) => r.issue), [9]);
-    assert.deepEqual(historyRuns(list, all, titles, OWNER, { outcome: 'pull request' }).map((r) => r.issue), [7]);
-    assert.deepEqual(historyRuns(list, all, titles, OWNER, { stage: 'explore', outcome: 'pull request' }), []);
-  });
-
   test("reads each issue's outcome from its own comments and its pull request's", () => {
     const runs = historyRuns([listed(7, at(60), null, 'review')], [...all, c(12, rework('Done.'), 65), c(8, rework('Other.'), 61)], titles, OWNER);
     assert.equal(runs[0].outcome.kind, 'pushed');

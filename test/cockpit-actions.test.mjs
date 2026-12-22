@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plan } from '../lib/cockpit-actions.mjs';
 import { config as cfg } from './fixtures/config.mjs';
-import { stopped, reasons } from '../lib/comments.mjs';
+import { stopped, reasons, approveSetup } from '../lib/comments.mjs';
+import { verifyBranch } from '../lib/verify.mjs';
+import { fakeWorkspace, fakeView } from './fakes/workspace.mjs';
 
 const NEEDS = cfg.states.needsHuman;
 const stopComment = (stage, reason) => ({ author: cfg.owner, body: stopped(stage, reason, NEEDS), at: '2026-11-01T01:00:00Z' });
 const item = ({ labels = [NEEDS], comments = [stopComment('implement', 'It broke.')] } = {}) =>
-  ({ number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels, headRef: null, comments });
+  ({ number: 7, kind: 'issue', title: 'Item 7', body: 'Body 7', labels, headRef: null, assignees: [cfg.owner], comments });
 const issue = (over = {}) => ({ number: 9, title: 'Issue 9', url: 'u', body: 'Do it.', labels: [], blockedBy: [],
   subIssues: { total: 0, completed: 0 }, pullRequests: [], priority: null, effort: null, ...over });
 
@@ -86,4 +88,31 @@ test('back to ready for an issue without the backlog label is refused', () => {
 test('backlog or back to ready for an issue that is not open is refused', () => {
   assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: true, open: [] }, undefined, cfg), { refuse: '#9 is not open' });
   assert.deepEqual(plan({ kind: 'backlog', number: 9, backlog: false, open: [] }, undefined, cfg), { refuse: '#9 is not open' });
+});
+
+const SHA = 'a'.repeat(40);
+// The stop before setup as lib/verify.mjs writes it.
+const { park } = await verifyBranch(fakeWorkspace({ againstBase: async () => fakeView({ changes: async () => [{ status: 'M', path: 'package.json' }] }),
+  headInfo: async () => ({ sha: SHA }) }), { ...cfg, protectedFiles: ['package.json'] }, '/w', { before: 'setup' });
+const setupStop = stopComment('implement', park);
+const planSetup = (it, sha = SHA) => plan({ kind: 'approve setup', number: 7, sha }, it, { ...cfg, repo: 'me/web', runDir: '/f/runs/web' });
+
+test('approve setup posts the approval, then removes needs-human', () => {
+  assert.deepEqual(planSetup(item({ comments: [setupStop] })), [{ comment: approveSetup(SHA) }, { remove: [NEEDS] }]);
+});
+
+test('approve setup for an item that does not wait for it is refused', () => {
+  const refused = { refuse: '#7 is not waiting for a setup approval' };
+  assert.deepEqual(planSetup(item()), refused);
+  assert.deepEqual(planSetup(item({ labels: [], comments: [setupStop] })), refused);
+  assert.deepEqual(planSetup(undefined), refused);
+});
+
+test('approve setup for another commit than the stop names is refused', () => {
+  assert.deepEqual(planSetup(item({ comments: [setupStop] }), 'b'.repeat(40)), { refuse: 'the branch moved; read the new diff first' });
+});
+
+test('approve setup that is already approved is refused', () => {
+  const approved = { author: cfg.owner, body: approveSetup(SHA), at: '2026-11-01T02:00:00Z' };
+  assert.deepEqual(planSetup(item({ comments: [setupStop, approved] })), { refuse: 'setup for aaaaaaa is already approved; retry #7 to run it' });
 });
