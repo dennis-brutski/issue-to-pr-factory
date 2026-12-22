@@ -10,63 +10,69 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { config } from '../../config.mjs';
 import { cockpitTargets, targetCockpit } from '../../lib/cockpit-api.mjs';
+import { cockpit } from '../../lib/cockpit.mjs';
 import { approveSetup, mergedByAutoMerge, pullRequest, reasons, rework, stopped } from '../../lib/comments.mjs';
+import { checksFailed, factoryStarted, runEnded, runStarted, sessionEnded, sessionStarted, step, targetLog, usageLine, warning } from '../../lib/log-lines.mjs';
 import { logPath } from '../../lib/sessions.mjs';
 import { type Config, DEFAULTS } from '../../lib/settings.mjs';
 import { fence, list } from '../../lib/text.mjs';
 import { WRITES } from '../../lib/web-auth.mjs';
 import { match, readJson } from '../../lib/web-routes.mjs';
 import { paths } from '../../lib/workspace.mjs';
-import type { Activity, CockpitState, Run } from '../src/types';
 
-// Two running runs (one in its second round after failed checks), one ended run and a warning, timed back from now.
-// With `repos` the state names the served targets, #219 is job-search's, and the warning is score-pad's, as in the prototype.
-function stateAt(now: number, repos = false): CockpitState {
-  const ago = (s: number) => now - s * 1000;
-  const run = (r: Partial<Run> & Pick<Run, 'issue' | 'stage' | 'title' | 'status' | 'startedAt'>): Run => ({
-    target: TARGET_NAME, session: null, step: null, lastStepAt: null, endedAt: null, end: null, costUsd: 0, tokensIn: 0, cachedIn: 0, tokensOut: 0,
-    denials: 0, sessions: 0, steps: [], activity: [], ...r,
-  });
-  return {
-    repo: repos ? `${SERVED.length} repos` : REPO, phase: 'running', poll: null, nextCheckAt: null,
-    ...(repos
-      ? { warnings: [SETUP_HOSTS_WARNING], targets: SERVED.map(({ target, repo }) => ({ target, repo })), warningTargets: [TARGET_NAME] }
-      : { warnings: ['heldOutDir is not set: pull requests are never auto-merged.'] }),
-    runs: [
-      run({
-        issue: 214, stage: 'implement', title: 'Keep the scores when the page reloads', status: 'running', startedAt: ago(1472),
-        session: 'fix', step: SCRIPT, lastStepAt: ago(12), costUsd: 1.84, tokensIn: 412_000, cachedIn: 380_000, tokensOut: 18_400, sessions: 4,
-        steps: [
-          { name: 'setup', kind: 'factory', at: ago(1472), failed: false }, { name: 'gate', kind: 'agent', at: ago(1440), failed: false },
-          { name: 'implement', kind: 'agent', at: ago(1380), failed: false }, { name: 'review', kind: 'agent', at: ago(700), failed: false },
-          { name: 'brakes', kind: 'factory', at: ago(420), failed: false }, { name: 'checks', kind: 'factory', at: ago(418), failed: true },
-          { name: 'fix', kind: 'agent', at: ago(233), failed: false },
-        ],
-        activity: [
-          { session: 'factory', text: 'checks', at: ago(418) }, { session: 'fix', text: '🧠 thinking', at: ago(230) },
-          { session: 'fix', text: '📖 test/storage.test.js', at: ago(200) }, { session: 'fix', text: '⚙ # Run the storage tests\nnode --test test/storage.test.js', at: ago(120) },
-          { session: 'fix', text: SCRIPT, at: ago(12) },
-        ],
-      }),
-      run({
-        ...(repos ? { target: JOB_SEARCH } : {}),
-        issue: 219, stage: 'review', title: 'Show the dealer for each hand', status: 'running', startedAt: ago(310),
-        session: 'rework', step: '📖 src/round.js', lastStepAt: ago(4), costUsd: 0.42, tokensIn: 96_000, cachedIn: 81_000, tokensOut: 3_100, sessions: 1,
-        steps: [{ name: 'setup', kind: 'factory', at: ago(310), failed: false }, { name: 'rework', kind: 'agent', at: ago(290), failed: false }],
-        activity: [{ session: 'rework', text: '🧠 thinking', at: ago(288) }, { session: 'rework', text: '📖 src/round.js', at: ago(4) }],
-      }),
-      run({
-        issue: 207, stage: 'implement', title: 'Sort players by score', status: 'done', startedAt: ago(5400), endedAt: ago(3900),
-        end: 'pull request #208', costUsd: 2.31, tokensIn: 530_000, cachedIn: 490_000, tokensOut: 21_000, sessions: 3,
-        steps: [
-          { name: 'setup', kind: 'factory', at: ago(5400), failed: false }, { name: 'gate', kind: 'agent', at: ago(5370), failed: false },
-          { name: 'implement', kind: 'agent', at: ago(5300), failed: false }, { name: 'review', kind: 'agent', at: ago(4500), failed: false },
-          { name: 'brakes', kind: 'factory', at: ago(4100), failed: false }, { name: 'checks', kind: 'factory', at: ago(4098), failed: false },
-          { name: 'push', kind: 'factory', at: ago(3920), failed: false }, { name: 'pull request', kind: 'factory', at: ago(3910), failed: false },
-        ],
-      }),
-    ],
+/**
+ * The factory's log so far, timed back from now: two running runs (one in its second round after failed checks), one
+ * ended run and a warning. With `repos` #219 is job-search's, and the warning is score-pad's, as in the prototype.
+ * @returns each line with how many seconds ago it was logged
+ */
+function logLines(repos: boolean): [number, string][] {
+  const lines: [number, string][] = [];
+  const log = (ago: number, line: string) => { lines.push([ago, line]); };
+  /** Logs lines about one target, each with its name in front. */
+  const on = (target: string, ago: number, line: string) => targetLog(target, (msg) => log(ago, msg))(line);
+  /** Logs one agent session from its start to its end, with what it used. */
+  const session = (issue: number, name: string, from: number, to: number, used: { tokensIn: number; cachedIn: number; tokensOut: number; costUsd: number }) => {
+    on(TARGET_NAME, from, sessionStarted(issue, name));
+    on(TARGET_NAME, to, sessionEnded(issue, name, usageLine(used)));
   };
+
+  log(5400, factoryStarted(`for ${repos ? SERVED.map((t) => t.target).join(', ') : TARGET_NAME}`));
+  if (repos) on(TARGET_NAME, 5400, warning(SETUP_HOSTS_WARNING));
+  else log(5400, warning('heldOutDir is not set: pull requests are never auto-merged.'));
+
+  const score = (ago: number, line: string) => on(TARGET_NAME, ago, line);
+  score(5400, runStarted(207, 'implement', { title: 'Sort players by score' }));
+  score(5400, step(207, 'factory', 'setup'));
+  session(207, 'gate', 5370, 5300, { tokensIn: 20_000, cachedIn: 10_000, tokensOut: 1_000, costUsd: 0.11 });
+  session(207, 'implement', 5300, 4500, { tokensIn: 360_000, cachedIn: 342_000, tokensOut: 12_000, costUsd: 1.4 });
+  session(207, 'review', 4500, 4100, { tokensIn: 150_000, cachedIn: 138_000, tokensOut: 8_000, costUsd: 0.8 });
+  score(4100, step(207, 'factory', 'brakes'));
+  score(4098, step(207, 'factory', 'checks'));
+  score(3920, step(207, 'factory', 'push'));
+  score(3910, step(207, 'factory', 'pull request'));
+  score(3900, runEnded(207, 'implement', 'done', pullUrl(208)));
+
+  score(1472, runStarted(214, 'implement', { title: 'Keep the scores when the page reloads' }));
+  score(1472, step(214, 'factory', 'setup'));
+  session(214, 'gate', 1440, 1380, { tokensIn: 12_000, cachedIn: 3_000, tokensOut: 1_200, costUsd: 0.12 });
+  session(214, 'implement', 1380, 700, { tokensIn: 300_000, cachedIn: 285_000, tokensOut: 9_200, costUsd: 1.12 });
+  session(214, 'review', 700, 420, { tokensIn: 100_000, cachedIn: 92_000, tokensOut: 8_000, costUsd: 0.6 });
+  score(420, step(214, 'factory', 'brakes'));
+  score(418, step(214, 'factory', 'checks'));
+  score(233, checksFailed(214));
+  score(233, sessionStarted(214, 'fix'));
+  score(230, step(214, 'fix', '🧠 thinking'));
+  score(200, step(214, 'fix', '📖 test/storage.test.js'));
+  score(120, step(214, 'fix', '⚙ # Run the storage tests\nnode --test test/storage.test.js'));
+  score(12, step(214, 'fix', SCRIPT));
+
+  const dealer = (ago: number, line: string) => on(repos ? JOB_SEARCH : TARGET_NAME, ago, line);
+  dealer(310, runStarted(219, 'review', { title: 'Show the dealer for each hand' }));
+  dealer(310, step(219, 'factory', 'setup'));
+  dealer(290, sessionStarted(219, 'rework'));
+  dealer(288, step(219, 'rework', '🧠 thinking'));
+  dealer(4, step(219, 'rework', '📖 src/round.js'));
+  return lines;
 }
 
 /** A command as the factory sends it: its description, then a script of 17 lines. */
@@ -384,8 +390,8 @@ export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, te
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
  *   `history: 'throw'` makes its route throw, as a broken route would; `repos` serves three targets, one of them halted,
  *   and knows a paused one
- * @returns the running server; each one starts from the same data. `addStep` makes a step the running step of a run, last in
- *   its activity, and sends the new state to each open live stream. `close` stops it and deletes its temp folder.
+ * @returns the running server; each one starts from the same data. `addStep` logs a step of a running run and
+ *   sends the new state to each open live stream; it throws when the issue does not run. `close` stops it and deletes its temp folder.
  */
 export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean }): Promise<FakeApi> {
   const { dist } = options;
@@ -399,23 +405,16 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: TARGET_NAME, runDir } as unknown as Config;
   const cfg = { ...file };
   const repos = options.repos ?? false;
-  // Steps added to a run since the start, by issue, and the open live streams that hear of them.
-  const added = new Map<number, Activity[]>();
-  const streams = new Set<ServerResponse>();
-  // Timed from the start, as the factory's own state keeps its times: a step the page picked is the same step in the next state.
-  const state = () => {
-    const at = stateAt(now, repos);
-    for (const [issue, steps] of added) {
-      const run = at.runs.find((r) => r.issue === issue);
-      const last = steps.at(-1);
-      if (run && last) Object.assign(run, { activity: [...run.activity, ...steps].slice(-50), step: last.text, lastStepAt: last.at });
-    }
-    return at;
-  };
+  const streams = new Set<ServerResponse>(); // the open live streams
+  // The factory's own state, fed its log lines as factory.mjs does.
+  const view = cockpit(repos
+    ? { repo: `${SERVED.length} repos`, repos: Object.fromEntries(SERVED.map((t) => [t.target, t.repo])) }
+    : { repo: REPO });
+  for (const [ago, line] of logLines(repos)) view.feed(line, now - ago * 1000);
   // One target's routes, over its fake GitHub; its board stops the runs of the state that are its own and running.
   const served = (its: Config, hub: GitHub, runs: string, settings: { file: Config; layers: typeof layers }) => targetCockpit({
     cfg: its, gh: fakeGh(hub, its), log: () => {}, settings: { dir, ...settings },
-    board: { stop: (issue) => state().runs.some((r) => r.issue === issue && r.status === 'running' && r.target === its.target) },
+    board: { stop: (issue) => view.state().runs.some((r) => r.issue === issue && r.status === 'running' && r.target === its.target) },
     ws: { paths: (n) => paths(runs, n), protectedDiff: async () => SETUP_DIFF },
     access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }),
   });
@@ -489,7 +488,7 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     if (url.pathname === '/api/events') {
       requests.push({ method: req.method ?? 'GET', path: url.pathname, query: url.search, contentType: null, body: null });
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+      res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
       streams.add(res);
       res.on('close', () => streams.delete(res));
       return; // kept open, as the factory does
@@ -509,9 +508,10 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     addStep: (issue, text) => {
-      const run = state().runs.find((r) => r.issue === issue);
-      added.set(issue, [...(added.get(issue) ?? []), { session: run?.session ?? 'implement', text, at: Date.now() }]);
-      for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
+      const run = view.state().runs.find((r) => r.issue === issue && r.status === 'running');
+      if (!run) throw new Error(`#${issue} does not run`);
+      targetLog(run.target ?? TARGET_NAME, (msg) => view.feed(msg, Date.now()))(step(issue, run.session ?? 'factory', text));
+      for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
     },
     close: () => new Promise<void>((done) => {
       server.close(() => {
