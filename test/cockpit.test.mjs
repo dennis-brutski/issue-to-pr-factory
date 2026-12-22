@@ -2,7 +2,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cockpit } from '../lib/cockpit.mjs';
 import { targetHalted, targetLeftOut } from '../lib/log-lines.mjs';
-import { step, stepPlan, itemStarted, itemEnded, itemOutput } from '../lib/log-lines.mjs';
+import { step, stepPlan, itemStarted, itemEnded, itemOutput, runEnded } from '../lib/log-lines.mjs';
+import { reasons } from '../lib/comments.mjs';
 
 const repo = 'o/r';
 const fresh = (lines = []) => {
@@ -564,6 +565,12 @@ describe('what a factory step runs now', () => {
     assert.deepEqual(detail(c, 0).output, []);
     assert.equal(detail(c), undefined);
     assert.equal(c.feed(itemStarted(12, 0), 9001), false, 'the running step is not the factory\'s');
+  });
+
+  test('a run that ends on a failed held-out check does not say which one', () => {
+    const c = checking({ heldOut: 1 });
+    c.feed(runEnded(12, 'implement', 'parked', reasons.heldOutFailed('node --test secret.mjs\nmore')), 2000);
+    assert.equal(run(c).end, "A held-out check failed. Its output is in the factory's terminal.");
   });
 
   test('a run that ends in the middle of a check keeps no output', () => {
