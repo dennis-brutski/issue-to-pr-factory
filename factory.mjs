@@ -15,7 +15,7 @@ import { runItem } from './lib/stages.mjs';
 import { runBoard } from './lib/runs.mjs';
 import { downloadImage } from './lib/images.mjs';
 import { slots } from './lib/slots.mjs';
-import { recover, tickTargets, housekeepTargets, noteCalls, freshRead, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
+import { recover, tickTargets, housekeepTargets, acquireLock, checkLock, stopRun, preflight, pollLine, loopState } from './lib/loop.mjs';
 import { driftWarnings, configuredPaths, firewallLine, pollText, portTakenWarning, setupNetworkWarning, staleBuildWarning } from './lib/startup.mjs';
 import { look, paint } from './lib/look.mjs';
 import { screen } from './lib/screen.mjs';
@@ -69,7 +69,7 @@ const repos = Object.fromEntries(read.targets.map((t) => [t.cfg.target, t.cfg.re
 // What the person does on the cockpit goes through their own gh login (`gh`). Without a bot both are the person's.
 // Each of its calls is noted, so the cockpit knows when the poll's last read of a target may be out of date.
 const state = loopState(); // the usage-limit wait, the issues that waited and each target's last read, kept between polls
-const botGh = noteCalls(gh.asBot(cfg.botGhDir), state);
+const botGh = state.reads.noteCalls(gh.asBot(cfg.botGhDir));
 // Read once: which version of the factory built each pull request.
 const head = await run('git', ['-C', factoryRoot, 'describe', '--tags', '--always', '--dirty']);
 const factoryCommit = head.code === 0 && head.stdout.trim() ? head.stdout.trim() : 'unknown';
@@ -233,9 +233,10 @@ async function startCockpit() {
     const dir = process.env.FACTORY_PAGE_DIR || factoryRoot;
     const others = await readOthers(Object.keys(repos), readOpts);
     const routes = cockpitTargets({ others, log, dir, access, stopFactory, targets: bundles.map((b) => ({ cfg: b.cfg, file: b.settings.file, layers: b.settings.layers, warnings: () => b.warnings, state: () => stateOf(b),
-      // The inbox takes the labelled items from the poll's last read of the target, while nothing the factory did since may have changed them
-      // and polls still read the target (freshRead).
-      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, ws: b.ws, snapshot: () => freshRead(state, b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }) }) })) });
+      // The inbox takes the labelled items from the poll's last read of the target while it still holds (lib/last-read.mjs). The
+      // cockpit's gh is not noted there, as its reads change nothing: it says itself when it writes.
+      ...targetCockpit({ cfg: b.cfg, gh, board: b.board, log: b.log, ws: b.ws,
+        poll: { fresh: () => state.reads.fresh(b.cfg.target, { halted: b.halted(), pollSec: b.cfg.pollSec }), changed: () => state.reads.changed(b.cfg.target) } }) })) });
     const start = (port) => startWeb({ port, state: view.state, dist: join(webDir, 'dist'), token, lan: home?.lan ?? undefined, routes, log });
     // Another factory, serving other targets, may have the port: this one takes a free port instead.
     web = await start(cfg.webPort).catch((e) => {

@@ -10,7 +10,7 @@ import { createServer } from 'node:net';
 import scorePad from './fixtures/web-app-target.mjs';
 import { runItem } from '../lib/stages.mjs';
 import { tempDir } from './fakes/tmp.mjs';
-import { reportMerged, clearClosedStops, tickTargets, housekeeping, housekeepTargets, noteCalls, freshRead } from '../lib/loop.mjs';
+import { reportMerged, clearClosedStops, tickTargets, housekeeping, housekeepTargets } from '../lib/loop.mjs';
 import { autoMergedOnPull, pullRequest } from '../lib/comments.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
@@ -853,7 +853,10 @@ describe('usage limit', () => {
   });
 
   test('loopState starts with no wait and no waiting issues', () => {
-    assert.deepEqual(loopState(), { pause: null, waiting: new Set(), others: new Set() });
+    const { reads, ...rest } = loopState();
+    assert.deepEqual(rest, { pause: null, waiting: new Set(), others: new Set(), turns: { count: 0, last: new Map() }, seen: new Map(), ended: new Map() });
+    assert.equal(reads.last('a'), null);
+    assert.equal(reads.isDown(), false);
   });
 
   test('the wait and the waiting issues are kept in the loop state, never in deps', async () => {
@@ -1529,47 +1532,6 @@ describe('one read per poll', () => {
     const state = loopState();
     await tickTargets(shared([]), [a.bundle], state);
     await settle([a]);
-    assert.deepEqual(state.snapshots?.get('a'), { at: NOW, snapshot: snap });
-  });
-});
-
-// The cockpit takes the labelled items from the poll's read only while nothing else the factory did may have changed them.
-describe('the read for the cockpit', () => {
-  const clock = { now: 1000 };
-  /** @type {any} */
-  const gh = { readRepo: async () => ({ items: [], pulls: [], openIssues: [] }), addLabel: async () => {}, comment: async () => { throw new Error('down'); }, notFound: () => false };
-  const a = { ...config, target: 'a' }, b = { ...config, target: 'b' };
-
-  test('a target\'s read stays good until another gh call for that target ends after it was asked for', async () => {
-    const state = loopState();
-    const noted = noteCalls(gh, state, () => clock.now);
-    await noted.addLabel(a, 1, 'x');
-    clock.now = 2000;
-    state.snapshots = new Map([['a', { at: 2000, snapshot: await noted.readRepo(a) }], ['b', { at: 2000, snapshot: await noted.readRepo(b) }]]);
-    assert.equal(freshRead(state, 'a')?.at, 2000);
-    clock.now = 3000;
-    await noted.addLabel(a, 1, 'x');
-    assert.equal(freshRead(state, 'a'), null);
-    assert.equal(freshRead(state, 'b')?.at, 2000);
-    await assert.rejects(noted.comment(b, 1, 'hi'), /down/);
-    assert.equal(freshRead(state, 'b'), null, 'a failed call may have changed something too');
-  });
-
-  test('a halted target, an outage and a read older than about one poll give no read', async () => {
-    const state = loopState();
-    state.snapshots = new Map([['a', { at: 1000, snapshot: await gh.readRepo(a) }]]);
-    const opts = { halted: false, pollSec: 300, now: 301_000 };
-    assert.equal(freshRead(state, 'a', opts)?.at, 1000);
-    assert.equal(freshRead(state, 'a', { ...opts, halted: true }), null);
-    assert.equal(freshRead(state, 'a', { ...opts, now: 1000 + 2 * 300_000 }), null);
-    state.outage = { tries: 1, skip: 0 };
-    assert.equal(freshRead(state, 'a', opts), null);
-  });
-
-  test('no read yet: nothing; a call without a target notes nothing', async () => {
-    const state = loopState();
-    assert.equal(freshRead(state, 'a'), null);
-    noteCalls(gh, state, () => clock.now).notFound(new Error('x'));
-    assert.equal(state.touched, undefined);
+    assert.deepEqual(state.reads.fresh('a'), { at: NOW, snapshot: snap });
   });
 });
