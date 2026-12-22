@@ -411,12 +411,11 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     ? { repo: `${SERVED.length} repos`, repos: Object.fromEntries(SERVED.map((t) => [t.target, t.repo])) }
     : { repo: REPO });
   for (const [ago, line] of logLines(repos)) view.feed(line, now - ago * 1000);
-  // One target's routes, over its fake GitHub; its board stops the runs of the state that are its own and running.
-  const served = (its: Config, hub: GitHub, runs: string, settings: { file: Config; layers: typeof layers }) => targetCockpit({
-    cfg: its, gh: fakeGh(hub, its), log: () => {}, settings: { dir, ...settings },
+  // One target's answers, over its fake GitHub; its board stops the runs of the state that are its own and running.
+  const served = (its: Config, hub: GitHub, runs: string) => targetCockpit({
+    cfg: its, gh: fakeGh(hub, its), log: () => {},
     board: { stop: (issue) => view.state().runs.some((r) => r.issue === issue && r.status === 'running' && r.target === its.target) },
     ws: { paths: (n) => paths(runs, n), protectedDiff: async () => SETUP_DIFF },
-    access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }),
   });
   // Another target's settings: the same files as score-pad's, with its own name, repo and runs folder.
   const other = (target: string, repo: string) => {
@@ -425,20 +424,20 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     const otherFile = { ...DEFAULTS, ...config, ...LOCAL, ...its, target, runDir: join(dir, 'runs', target) } as unknown as Config;
     return { cfg: { ...otherFile }, file: otherFile, layers: otherLayers };
   };
-  // As factory.mjs builds them: each target's routes, behind the routes that name the target.
-  const targets: Parameters<typeof cockpitTargets>[0]['targets'] = [{ cfg, layers, ...(repos ? { warnings: () => [SETUP_HOSTS_WARNING] } : {}), ...served(cfg, gitHubAt(now, cfg), runDir, { file, layers }) }];
+  // As factory.mjs builds them: each target's answers with its settings, behind the one route table.
+  const targets: Parameters<typeof cockpitTargets>[0]['targets'] = [{ cfg, file, layers, ...(repos ? { warnings: () => [SETUP_HOSTS_WARNING] } : {}), ...served(cfg, gitHubAt(now, cfg), runDir) }];
   const others: Parameters<typeof cockpitTargets>[0]['others'] = [];
   if (repos) {
     const job = other(JOB_SEARCH, SERVED[1].repo);
     writeJobSearchLogs(join(job.cfg.runDir, 'logs'), now);
-    targets.push({ cfg: job.cfg, layers: job.layers, ...served(job.cfg, jobSearchAt(now, job.cfg), job.cfg.runDir, job) });
+    targets.push({ ...job, ...served(job.cfg, jobSearchAt(now, job.cfg), job.cfg.runDir) });
     const halted = other(SERVED[2].target, SERVED[2].repo);
-    targets.push({ cfg: halted.cfg, layers: halted.layers, state: () => ({ state: 'halted', error: HALTED }),
-      ...served(halted.cfg, emptyGitHub(), halted.cfg.runDir, halted) });
+    targets.push({ ...halted, state: () => ({ state: 'halted', error: HALTED }),
+      ...served(halted.cfg, emptyGitHub(), halted.cfg.runDir) });
     const paused = other(PAUSED.target, PAUSED.repo);
     others.push({ target: PAUSED.target, paused: true, settings: { ...paused, warnings: [] }, error: null });
   }
-  const routes = cockpitTargets({ targets, others });
+  const routes = cockpitTargets({ targets, others, log: () => {}, dir, access: () => ({ url: 'http://127.0.0.1:7777/', lanUrl: null, lanLink: null, fingerprint: null }) });
   if (options.history === 'hang') routes['GET /api/history'] = () => new Promise(() => {});
   if (options.history === 'throw') routes['GET /api/history'] = async () => { throw new Error('the history broke'); };
 

@@ -157,8 +157,8 @@ test('a param that is not in the path goes into the query string, and one left u
   answers(200, '{}');
   await call('GET /api/stats', { days: 7, fresh: 1 });
   await call('GET /api/history/:target/:issue', { target: 'score-pad', issue: 8, fresh: undefined });
-  await call('GET /api/history', { stage: 'review', outcome: 'merged' });
-  expect(sent.map((s) => s.url)).toEqual(['/api/stats?days=7&fresh=1', '/api/history/score-pad/8', '/api/history?stage=review&outcome=merged']);
+  await call('GET /api/stats', { days: 30, target: 'score-pad' });
+  expect(sent.map((s) => s.url)).toEqual(['/api/stats?days=7&fresh=1', '/api/history/score-pad/8', '/api/stats?days=30&target=score-pad']);
 });
 
 test('pathOf builds the path call() asks, for a key of the kept reads', () => {
