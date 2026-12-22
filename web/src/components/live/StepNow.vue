@@ -91,5 +91,5 @@ const usual = computed(() => {
 .now-u{flex:none;white-space:nowrap;font-size:var(--t-sm);color:var(--text-2)}.now-u.over{color:var(--wait)}
 .now-p{position:absolute;left:0;bottom:0;height:3px;background:var(--run)}.now-p.over{background:var(--wait)}
 /* A narrow bar keeps the time whole: smaller words, and past the usual time no chip. */
-@container (max-width:26rem){.now-u{font-size:var(--t-xs)}.now.late :deep(.chip){display:none}}
+@container (max-width:24rem){.now-u{font-size:var(--t-xs)}.now.late :deep(.chip){display:none}}
 </style>

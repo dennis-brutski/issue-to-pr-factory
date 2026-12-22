@@ -256,6 +256,23 @@ for (const [width, hash, below] of [[1440, '#/run/219', '.bottom'], [2560, '#/li
   });
 }
 
+// Past the usual time the bar says more: only a narrow one gives up its chip for that.
+for (const [width, chip] of [[390, false], [1440, false], [2560, true], [3840, true]] as const) {
+  test(`past the usual time the bar ${chip ? 'keeps' : 'drops'} its factory chip at ${width}px`, async () => {
+    const fake = await startFakeApi({ dist: DIST, scene: 'longer' });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fake.base}/#/run/219`);
+      const bar = page.locator('.now', { has: page.locator('[data-usual]', { hasText: 'longer than usual' }) });
+      await bar.waitFor(WAIT);
+      assert.equal(await bar.locator('.chip').isVisible(), chip);
+      assert.ok(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the bar should fit');
+    } finally {
+      await fake.close();
+    }
+  });
+}
+
 test('a click on an older activity row keeps the step area on it, and Back to now follows again, at 1440px', async () => {
   await open('#/live');
   const area = page.locator('.readout .sa');
