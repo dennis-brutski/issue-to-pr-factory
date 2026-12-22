@@ -72,7 +72,7 @@ defineProps<{ view: StepView | null; sentence: string }>();
       </div>
       <div
         v-if="view.live.next"
-        class="fs-r"
+        class="fs-r fs-next"
         data-next
       >
         <span
@@ -82,8 +82,11 @@ defineProps<{ view: StepView | null; sentence: string }>();
         ><span class="fs-ring" /></span>
         <span
           class="mono fs-n"
-          :title="view.live.next"
-        >{{ view.live.next }}</span>
+          :title="view.live.next.name + view.live.next.more"
+        >{{ view.live.next.name }}</span><span
+          v-if="view.live.next.more"
+          class="mono fs-more"
+        >{{ view.live.next.more }}</span>
       </div>
     </template>
     <template v-else>
@@ -124,7 +127,7 @@ defineProps<{ view: StepView | null; sentence: string }>();
 </template>
 
 <style scoped>
-.fs{flex:1;min-height:0;overflow:hidden auto;padding:.55rem .75rem;display:flex;flex-direction:column;gap:.3rem;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
+.fs{flex:1;min-height:0;overflow:hidden auto;padding:.4rem .75rem;display:flex;flex-direction:column;gap:.15rem;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
 .fs-p{margin:0;overflow-wrap:anywhere}
 .fs-r{display:flex;align-items:flex-start;gap:.6rem;min-width:0;flex:none;color:var(--text-3)}
 .fs-i{width:1rem;height:1.5em;flex:none;display:grid;place-items:center}
@@ -133,6 +136,8 @@ defineProps<{ view: StepView | null; sentence: string }>();
 .fs-ring{width:.55rem;height:.55rem;border-radius:50%;border:1.5px solid var(--text-3)}
 .fs-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fs-n.wrap{white-space:normal;overflow-wrap:anywhere;color:var(--text-2)}
+/* The count of what comes later stays whole; the name before it is cut. */
+.fs-next .fs-n{flex:0 1 auto}.fs-more{flex:none;margin-left:-.6rem;white-space:pre}
 .now-r .fs-n{color:var(--text);font-weight:500}
 .fs-t{flex:none;font-size:var(--t-xs);line-height:calc(1.5*var(--t-sm))}
 .fs-w{flex:none}.fail .fs-w{font-weight:600}

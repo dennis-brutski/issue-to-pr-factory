@@ -28,10 +28,10 @@ const THEMES = ['light', 'dark'] as const;
 // A screen whose prototype needs a demo control clicked first names it in `click`: the prototype opens on Settings,
 // where the controls are, clicks it, then goes to the screen.
 // A screen shot while /api/history never answers says `hang`; one shot against the fake that serves several targets says
-// `repos`. `open` names what is clicked on the page once it is ready, `then` what is clicked on the prototype once it is on
+// `repos`; one shot against the fake with a run in its checks says `checks`. `open` names what is clicked on the page once it is ready, `then` what is clicked on the prototype once it is on
 // the screen, in order.
 type Screen = {
-  path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string; hang?: true; repos?: true; open?: string;
+  path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string; hang?: true; repos?: true; checks?: true; open?: string;
   then?: string[];
 };
 // The prototype's screens with a halted repo.
@@ -41,6 +41,8 @@ const halted = (width: number) => (width < 640 ? [] : ['[data-halted]']);
 const SCREENS: Screen[] = [
   { path: '/', hash: '', suffix: '', ready: liveReady },
   { path: '/#/run/214', hash: '#/run/score-pad/412', suffix: '-run', ready: () => ['.sa .code li'] },
+  // A run in its checks: what runs now, its newest output and how long the step usually takes, beside the prototype's run in its checks.
+  { path: '/#/run/219', hash: '#/run/score-pad/412', suffix: '-checks', ready: () => ['.sa [data-running]'], checks: true },
   { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
   { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
   {
@@ -69,6 +71,7 @@ const SCREENS: Screen[] = [
 const hanging = await startFakeApi({ dist: DIST, history: 'hang' });
 const answering = await startFakeApi({ dist: DIST });
 const several = await startFakeApi({ dist: DIST, repos: true });
+const checking = await startFakeApi({ dist: DIST, scene: 'checks' });
 // Chromium cannot nest its own sandbox inside the factory's agent sandbox.
 const browser = await chromium.launch({ args: process.env.PW_CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
 try {
@@ -78,7 +81,7 @@ try {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
       const page = await context.newPage();
       for (const screen of SCREENS) {
-        const fake = screen.hang ? hanging : screen.repos ? several : answering;
+        const fake = screen.hang ? hanging : screen.repos ? several : screen.checks ? checking : answering;
         await openReady(page, fake.base + screen.path, screen.ready(width));
         if (screen.open) await page.locator(screen.open).click();
         await page.evaluate(() => document.fonts.ready);
@@ -103,4 +106,5 @@ try {
   await hanging.close();
   await answering.close();
   await several.close();
+  await checking.close();
 }

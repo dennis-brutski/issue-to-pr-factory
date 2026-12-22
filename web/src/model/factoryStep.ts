@@ -50,7 +50,7 @@ export type StepView = {
   /** What the step or its running entry is about, or that it has no output yet. */
   note: string | null;
   /** While it runs: the finished ones folded into one line, the running one, its newest output, and what comes next. */
-  live: { done: { names: string; time: string } | null; running: { name: string; time: string } | null; output: string[]; next: string | null } | null;
+  live: { done: { names: string; time: string } | null; running: { name: string; time: string } | null; output: string[]; next: { name: string; more: string } | null } | null;
   /** Once it is over: every one of them. */
   list: ListedItem[];
 };
@@ -92,7 +92,6 @@ export function stepView(name: string, detail: StepDetail, now: number, running:
   const after = items.slice(at + 1);
   const started = item.startedAt !== null;
   const next = started ? after : items.slice(at);
-  const nextText = kind === 'files' ? plural(next.length, 'more file') : next.length > 1 ? `${next[0].name}, then ${next.length - 1} more` : next[0]?.name;
   return {
     title: item.heldOut ? 'Held-out checks' : `${unit} ${at + 1} of ${items.filter((i) => !i.heldOut).length}`,
     count: item.heldOut ? plural(item.heldOut, word) : '',
@@ -101,7 +100,9 @@ export function stepView(name: string, detail: StepDetail, now: number, running:
       done: before.length ? { names: before.map((i) => i.name).join(', '), time: time(before.reduce((ms, i) => ms + took(i), 0)) } : null,
       running: item.startedAt !== null ? { name: item.name, time: time(Math.floor(Math.max(0, now - item.startedAt) / 1000) * 1000) } : null,
       output: detail.output,
-      next: next.length ? nextText : null,
+      next: !next.length ? null
+        : kind === 'files' ? { name: plural(next.length, 'more file'), more: '' }
+          : { name: next[0].name, more: next.length > 1 ? `, then ${next.length - 1} more` : '' },
     },
     list: [],
   };

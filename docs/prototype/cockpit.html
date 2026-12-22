@@ -149,12 +149,16 @@ a{color:inherit}
 .readout{--step-area:240px;width:clamp(21rem,32%,30rem);flex:none;border-left:1px solid var(--line);padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
 /* the running step in one line, and the step area: one step's full text in a box of fixed height */
 .steps{display:flex;flex-direction:column;gap:.6rem;min-width:0}
-.now{height:36px;flex:none;display:flex;align-items:center;gap:.55rem;min-width:0;padding:0 .75rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
+.now{container-type:inline-size;position:relative;overflow:hidden;height:36px;flex:none;display:flex;align-items:center;gap:.55rem;min-width:0;padding:0 .75rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
 .now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
 .now>b,.now>.chip{flex:none;white-space:nowrap}
 .now-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2);font-size:var(--t-sm)}
+.now-u{flex:none;white-space:nowrap;font-size:var(--t-sm);color:var(--text-2)}.now-u.over{color:var(--wait)}
+.now-p{position:absolute;left:0;bottom:0;height:3px;background:var(--run)}.now-p.over{background:var(--wait)}
+/* A narrow bar keeps the time whole: smaller words, and past the usual time no chip. */
+@container (max-width:26rem){.now-u{font-size:var(--t-xs)}.now.late>.chip{display:none}}
 .now-t{font-size:var(--t-lg);font-weight:500;color:var(--run);line-height:1;flex:none}.now.parked .now-t{color:var(--wait)}
-.sa{height:var(--step-area,220px);flex:none;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--bg);overflow:hidden}
+.sa{height:var(--step-area,max(220px,11.5rem));flex:none;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--bg);overflow:hidden}
 .sa.following{border-color:color-mix(in srgb,var(--run) 45%,transparent)}
 .sa-h{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
 .sa-h>.ico{color:var(--text-3);flex:none}
@@ -165,6 +169,18 @@ a{color:inherit}
 .sa-newer{font-size:var(--t-sm);white-space:nowrap;flex:none}
 .sa .sa-back{flex:none;background:transparent;border-color:color-mix(in srgb,var(--run) 35%,transparent);color:var(--run)}
 .sa .sa-back:hover{background:var(--run-bg)}
+/* a factory step in the step area: the finished commands, the running one with its newest output, and what comes next */
+.fs{flex:1;min-height:0;overflow:hidden auto;padding:.4rem .75rem;display:flex;flex-direction:column;gap:.15rem;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
+.fs-p{margin:0;overflow-wrap:anywhere}
+.fs-r{display:flex;align-items:flex-start;gap:.6rem;min-width:0;flex:none;color:var(--text-3)}
+.fs-i{width:1rem;height:1.5em;flex:none;display:grid;place-items:center}.fs-i.ok{color:var(--done)}
+.fs-dot{width:.55rem;height:.55rem;border-radius:50%;background:var(--run)}.fs-ring{width:.55rem;height:.55rem;border-radius:50%;border:1.5px solid var(--text-3)}
+.fs-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fs-r.now-r .fs-n{color:var(--text);font-weight:500}
+.fs-next .fs-n{flex:0 1 auto}.fs-more{flex:none;margin-left:-.6rem;white-space:pre}
+.fs-t{flex:none;font-size:var(--t-xs);line-height:calc(1.5*var(--t-sm))}
+.fs-o{flex:1;min-height:0;container-type:size;overflow:hidden;margin-left:.45rem;padding-left:1.1rem;border-left:1px solid var(--line-2)}
+.fs-l{list-style:none;margin:0;padding:0;max-height:100%;max-height:round(down,100cqh,1.5em);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;font-size:var(--t-xs);line-height:1.5}
+.fs-l li{flex:none;height:1.5em;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .cmd{font-size:var(--t-sm);line-height:1.5;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .code{list-style:none;counter-reset:line;margin:0;padding:.5rem 0;flex:1;min-height:0;overflow:auto;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
 .code li{counter-increment:line;display:block;width:max-content;min-width:100%;min-height:1.5em;padding-right:.8rem;white-space:pre}
@@ -589,6 +605,9 @@ S.feeds['412'] = [
   ['fix', 'Bash', 'git commit -m "Add a sort order to the score list"', '240 ms'], ['factory', 'brakes', 'diff is safe · no protected files', '2 s'],
   ['factory', 'checks', 'npm test', '', 'run', ago(42)]
 ].map(feedRow);
+// what that step runs: seconds for a finished command, `at` for the running one; `usual`: how long the step usually takes, in seconds
+S.feeds['412'].at(-1).runs = { usual: 75, items: [{ name: 'npm run lint', s: 8 }, { name: 'npm run typecheck', s: 14 }, { name: 'npm test', at: ago(20) }, { name: 'npm run e2e' }, { name: 'npm run build' }],
+  output: ['a new list starts empty', 'adds a score to the round', 'sorts by name', 'sorts by score, highest first', 'keeps the order of equal scores', 'a removed player leaves the list', 'the sort order survives a reload'].map((t, i) => `✔ ${t} (${(i * .37 + .4).toFixed(2)}ms)`) };
 S.feeds['415'] = [['review', 'Read', 'src/round.js', '40 ms'], ['review', 'Read', 'test/round.test.js', '35 ms'], ['fix', 'Grep', '"dealer"', '90 ms'], ['fix', 'Read', 'src/round.js', '31 ms'], ['fix', 'Bash', SCRIPT, '', 'run', ago(31)]].map(feedRow);
 S.feeds['418'] = [['factory', 'held-out checks', 'npm test -- held-out', '1m12s'], ['factory', 'tests on the base', 'new tests fail on master ✔', '58 s'], ['factory', 'push', 'factory/issue-418', '4 s'], ['factory', 'pull request', 'gh pr create', '', 'run', ago(6)]].map(feedRow);
 function feedRow(a) { return { session: a[0], tool: a[1], arg: a[2], dur: a[3] || '', st: a[4] || 'done', at: a[5] || 0 }; }
@@ -628,7 +647,7 @@ function advance(run) {
   const s = steps[i];
   s.status = 'done'; s.durS = (Date.now() - s.startedAt) / 1000; delete s.sub;
   const f = S.feeds[run.id]; const fr = f && f.find(x => x.st === 'run');
-  if (fr) { fr.st = 'done'; fr.dur = durFmt(s.durS); }
+  if (fr) { fr.st = 'done'; fr.dur = durFmt(s.durS); if (fr.runs) fr.runs.items.forEach(x => { if (x.at) { x.s = (Date.now() - x.at) / 1000; delete x.at; } }); }
   run.lastStepAt = Date.now();
   const n = steps[i + 1];
   if (!n) return finish(run);
@@ -691,6 +710,8 @@ function simTick() {
 function tick() {
   const t = clock();
   document.querySelectorAll('[data-since]').forEach(el => { el.textContent = clockFmt((t - +el.dataset.since) / 1000); });
+  document.querySelectorAll('[data-took]').forEach(el => { el.textContent = spaced(Math.floor((t - +el.dataset.took) / 1000)); });
+  document.querySelectorAll('[data-line]').forEach(el => { el.style.width = Math.min(100, (t - +el.dataset.line) / 10 / +el.dataset.usual) + '%'; });
   document.querySelectorAll('[data-rel]').forEach(el => { el.textContent = relFmt(+el.dataset.rel); });
   document.querySelectorAll('[data-until]').forEach(el => { el.textContent = clockFmt((+el.dataset.until - t) / 1000); });
   document.querySelectorAll('[data-gauge]').forEach(el => {
@@ -745,9 +766,28 @@ function idleH(run, w = '11rem') {
 function cmdOf(text) { const m = /^# (.*)\n([^]*)$/.exec(text); return m ? { title: m[1], lines: m[2].split('\n') } : { title: '', lines: String(text).split('\n') }; }
 // the lines a closed command shows: at most max, stopping after one that opens a heredoc
 function closedLines(lines, max) { const l = lines.slice(0, max), h = l.findIndex(x => /(?<!<)<<(?!<)/.test(x)); return h < 0 ? l : l.slice(0, h + 1); }
+// what a factory step with nothing to list does, in a sentence
+const FACTORY_SAYS = { setup: "Runs the target's setup commands.", brakes: 'Looks at what the branch changed, and stops it if it may not be pushed.', checks: "Runs the target's checks on the branch.",
+  'held-out checks': 'Tests the agents never see. Their names and output stay off this page.', 'tests on the base': 'Runs the new and changed tests on the old code. A test that passes there does not prove the change.',
+  push: "Pushes the checked commit to the issue's branch on GitHub. If GitHub has a problem, it tries up to 3 times.", 'pull request': 'Opens the pull request on GitHub.', 'auto-merge': 'Decides whether GitHub may merge the pull request by itself.' };
+const spaced = s => durFmt(s).replace(/m(?=\d)/, 'm ');
+// a factory step in the step area: what it runs now, else every command it ran, else its sentence
+function factoryStepH(a) {
+  const r = a.runs, row = (cls, icon, label, name, time) => `<div class="fs-r ${cls}"><span class="fs-i${label === 'finished' ? ' ok' : ''}" role="img" aria-label="${label}">${icon}</span><span class="mono fs-n" title="${esc(name)}">${esc(name)}</span><span class="mono fs-t">${time}</span></div>`;
+  const ring = '<span class="fs-ring"></span>', dot = '<span class="fs-dot"></span>';
+  if (!r) return `<div class="fs"><p class="fs-p">${esc(FACTORY_SAYS[a.tool] || a.arg)}</p></div>`;
+  const i = r.items.findIndex(x => x.at);
+  if (a.st !== 'run' || i < 0) return `<div class="fs">${r.items.map(x => row('', ic('check'), 'finished', x.name, x.s ? spaced(x.s) : '')).join('')}</div>`;
+  const before = r.items.slice(0, i), after = r.items.slice(i + 1), now = r.items[i];
+  return `<div class="fs">${before.length ? row('', ic('check'), 'finished', before.map(x => x.name).join(', '), spaced(before.reduce((n, x) => n + x.s, 0))) : ''}${row('now-r', dot, 'running', now.name, `<span data-took="${now.at}">${spaced(Math.floor((clock() - now.at) / 1000))}</span>`)}
+    <div class="fs-o">${r.output.length ? `<ul class="mono fs-l" aria-label="Newest output">${r.output.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="fs-p">No output yet.</p>'}</div>${after.length ? `<div class="fs-r fs-next"><span class="fs-i" role="img" aria-label="next">${ring}</span><span class="mono fs-n">${esc(after[0].name)}</span>${after.length > 1 ? `<span class="mono fs-more">, then ${after.length - 1} more</span>` : ''}</div>` : ''}</div>`;
+}
 // a feed row's full text, as the step area shows it: a command's description and every line, a path, or "thinking"
 function stepTextOf(a) {
-  if (a.session === 'factory') return { tool: 'factory', title: a.tool, lines: ('$ ' + a.arg).split('\n') };
+  if (a.session === 'factory') {
+    const i = a.runs && a.st === 'run' ? a.runs.items.findIndex(x => x.at) : -1;
+    return { tool: 'factory', title: i >= 0 ? `Check ${i + 1} of ${a.runs.items.length}` : a.tool[0].toUpperCase() + a.tool.slice(1), lines: [a.arg] };
+  }
   if (a.tool === 'Bash') { const { title, lines } = cmdOf(a.arg); return { tool: 'Bash', title, lines }; }
   return { tool: a.tool, title: a.arg, lines: [a.arg] };
 }
@@ -757,17 +797,21 @@ function shownRow(id) { const f = S.feeds[id] || [], p = S.picked[id]; if (p && 
 // the running step in one line: its stage, kind, what it does and its time
 function nowBarH(run) {
   const s = curStep(run), pk = parked(), r = runRowOf(run.id), t = r ? stepTextOf(r) : { title: s.detail || s.name, lines: [] };
-  return `<div class="now${pk ? ' parked' : ''}">${pk ? ic('pause', 'color:var(--wait);flex:none') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span><span class="now-title">${esc(pk ? parkWord() : t.title || t.lines[0] || '')}</span><span class="mono now-t" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span></div>`;
+  const usual = r && r.st === 'run' && r.runs && r.runs.usual, spent = stepTime(s), over = usual && spent > usual;
+  const time = usual ? `<span class="now-u${over ? ' over' : ''}">${over ? `longer than usual (${spaced(usual)})` : `usually ${spaced(usual)}`}</span>` : '';
+  const line = usual ? `<span class="now-p${over ? ' over' : ''}" style="width:${Math.min(100, 100 * spent / usual)}%" data-line="${s.startedAt}" data-usual="${usual}" aria-hidden="true"></span>` : '';
+  return `<div class="now${pk ? ' parked' : ''}${over ? ' late' : ''}">${pk ? ic('pause', 'color:var(--wait);flex:none') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span><span class="now-title">${esc(pk ? parkWord() : s.kind === 'factory' ? '' : t.title || t.lines[0] || '')}</span>${time}<span class="mono now-t" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span>${line}</div>`;
 }
 // the step area: a fixed height; it follows the running step, or stays on the one the reader picked
 function stepAreaH(run, phone) {
   const f = S.feeds[run.id] || [], a = shownRow(run.id);
   if (!a) return '';
   const t = stepTextOf(a), i = f.indexOf(a), newer = f.length - 1 - i, follow = !S.picked[run.id];
-  const meta = [a.session === 'factory' ? 'factory' : a.tool, `${t.lines.length} line${t.lines.length === 1 ? '' : 's'}`, a.st === 'run' ? '' : a.dur, `step ${i + 1}`, phone && !follow ? `${newer} newer` : ''].filter(Boolean).join(' · ');
+  const fac = a.session === 'factory';
+  const meta = [fac ? 'factory' : a.tool, fac ? '' : `${t.lines.length} line${t.lines.length === 1 ? '' : 's'}`, a.st === 'run' ? '' : a.dur, `step ${i + 1}`, phone && !follow ? `${newer} newer` : ''].filter(Boolean).join(' · ');
   const right = follow ? `<span class="sa-follow"><span class="dot run"></span>Following now</span>`
     : `${phone ? '' : `<span class="dim sa-newer">${newer} newer step${newer === 1 ? '' : 's'}</span>`}<button class="btn sa-back" type="button" data-act="follow" data-id="${run.id}">${ic('chevD')}Back to now</button>`;
-  return `<section class="sa${follow ? ' following' : ''}" aria-label="Step" data-sa="${run.id}"><div class="sa-h">${ic(a.session === 'factory' ? 'factory' : a.tool === 'thinking' ? 'agent' : a.tool)}<div class="sa-t"><div class="sa-title">${esc(t.title || t.lines[0])}</div><div class="mono faint sa-meta">${esc(meta)}</div></div>${right}</div><ol class="mono code" tabindex="0" aria-label="Full text of the step">${t.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ol></section>`;
+  return `<section class="sa${follow ? ' following' : ''}" aria-label="Step" data-sa="${run.id}"><div class="sa-h">${ic(a.session === 'factory' ? 'factory' : a.tool === 'thinking' ? 'agent' : a.tool)}<div class="sa-t"><div class="sa-title">${esc(t.title || t.lines[0])}</div><div class="mono faint sa-meta">${esc(meta)}</div></div>${right}</div>${fac ? factoryStepH(a) : `<ol class="mono code" tabindex="0" aria-label="Full text of the step">${t.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}</section>`;
 }
 const stepsH = (run, phone) => `<div class="steps" data-steps="${run.id}"${phone ? ' data-phone' : ''}>${nowBarH(run)}${stepAreaH(run, phone)}</div>`;
 function paintSteps(id) { const run = runById(id); if (run && curStep(run)) document.querySelectorAll(`[data-steps="${id}"]`).forEach(el => { el.outerHTML = stepsH(run, el.hasAttribute('data-phone')); }); }
@@ -1304,7 +1348,7 @@ function checkDiffRead(el) {
 }
 document.addEventListener('scroll', e => { if (e.target.dataset && e.target.dataset.diffscroll) checkDiffRead(e.target); }, true);
 // a reader who scrolls, selects or clicks in the step area keeps it on its step; Esc there follows the run again
-const stay = e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (!sa || !e.target.closest('.code')) return; const id = sa.dataset.sa; if (!S.picked[id]) { S.picked[id] = runRowOf(id); const r = runById(id); sa.querySelector('.sa-h').outerHTML = new DOMParser().parseFromString(stepAreaH(r, !!sa.closest('[data-phone]')), 'text/html').querySelector('.sa-h').outerHTML; sa.classList.remove('following'); } };
+const stay = e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (!sa || !e.target.closest('.code,.fs')) return; const id = sa.dataset.sa; if (!S.picked[id]) { S.picked[id] = runRowOf(id); const r = runById(id); sa.querySelector('.sa-h').outerHTML = new DOMParser().parseFromString(stepAreaH(r, !!sa.closest('[data-phone]')), 'text/html').querySelector('.sa-h').outerHTML; sa.classList.remove('following'); } };
 ['pointerdown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, stay, { passive: true }));
 document.addEventListener('keydown', e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (sa && e.key === 'Escape' && S.picked[sa.dataset.sa]) { delete S.picked[sa.dataset.sa]; render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (S.confirm || S.warnOpen || S.repoOpen)) { S.confirm = null; S.warnOpen = false; S.repoOpen = false; render(); } });

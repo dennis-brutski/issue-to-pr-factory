@@ -307,3 +307,33 @@ test("the activity of each run has its setup line, as the factory's own state do
 test('a step for an issue that does not run is an error, not a step nobody sees', () => {
   expect(() => api.addStep(207, '⚙ npm test')).toThrow('#207 does not run');
 });
+
+test('a finished checks step says what it ran and which one failed', async () => {
+  const { runs } = await liveState(api.base);
+  const checks = runs[0].activity.find((a) => a.text === 'checks');
+  expect(checks?.detail?.items.map((i) => [i.name, i.ok])).toEqual([['npm test', true], ['npm run e2e', false]]);
+});
+
+test.each([
+  ['checks', 'checks', 'npm run typecheck'], ['quiet', 'checks and held-out checks', 'bash tool/check.sh'], ['longer', 'checks and held-out checks', 'bash tool/check.sh'],
+  ['held-out', 'checks and held-out checks', '2 held-out checks'], ['base', 'tests on the base', 'test/checks.test.mjs'], ['push', 'push', undefined],
+] as const)('the scene %s has #219 in the step %s, running %s', async (scene, step, running) => {
+  const fake = await startFakeApi({ dist, scene });
+  try {
+    const run = (await liveState(fake.base)).runs.find((r) => r.issue === 219);
+    expect(run?.step).toBe(step);
+    expect(run?.activity.at(-1)?.detail?.items.find((i) => i.startedAt !== null && i.endedAt === null)?.name).toBe(running);
+  } finally {
+    await fake.close();
+  }
+});
+
+test('a line of output added to a running check is in its step', async () => {
+  const fake = await startFakeApi({ dist, scene: 'quiet' });
+  try {
+    fake.addOutput(219, 'ok 1');
+    expect((await liveState(fake.base)).runs.find((r) => r.issue === 219)?.activity.at(-1)?.detail?.output).toEqual(['ok 1']);
+  } finally {
+    await fake.close();
+  }
+});

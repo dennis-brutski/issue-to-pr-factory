@@ -224,6 +224,38 @@ for (const [width, hash, below] of [[1440, '#/live', '.bottom'], [2560, '#/live'
   });
 }
 
+// A factory step on a desk, the run cards and a phone's run page: what runs now, its newest output, and the usual time in the bar.
+for (const [width, hash, below] of [[1440, '#/run/219', '.bottom'], [2560, '#/live', '.rc .uline'], [390, '#/run/219', 'details.act']] as const) {
+  test(`check output moves nothing, shows whole lines only and never widens the page, and the bar fits, at ${width}px`, async () => {
+    const fake = await startFakeApi({ dist: DIST, scene: 'longer' });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fake.base}/${hash}`);
+      const area = page.locator('.sa', { has: page.locator('[data-running]') });
+      await area.getByText('No output yet.').waitFor(WAIT);
+      const place = async () => {
+        const [a, b] = await Promise.all([area.boundingBox(), page.locator(below).last().boundingBox()]);
+        assert.ok(a && b);
+        return { area: [a.width, a.height], below: [b.y, b.width] };
+      };
+      const before = await place();
+      for (let i = 1; i <= 25; i++) fake.addOutput(219, `${i} ${'long '.repeat(38)}`);
+      await area.locator('[data-output] li', { hasText: /^25 / }).waitFor(WAIT);
+      assert.deepEqual(await place(), before);
+      const box = await area.locator('[data-output]').evaluate((el) => {
+        const line = el.lastElementChild as HTMLElement;
+        const bar = (el.closest('.sa') as HTMLElement).previousElementSibling as HTMLElement;
+        return { lines: el.getBoundingClientRect().height / line.getBoundingClientRect().height, newest: el.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom,
+          bar: bar.scrollWidth - bar.clientWidth, page: document.documentElement.scrollWidth - innerWidth };
+      });
+      assert.ok(box.lines >= 2 && Math.abs(box.lines - Math.round(box.lines)) < 0.05 && Math.abs(box.newest) < 1, `whole lines, the newest last: ${JSON.stringify(box)}`);
+      assert.ok(box.bar <= 0 && box.page <= 0, `nothing should be wider than its box: ${JSON.stringify(box)}`);
+    } finally {
+      await fake.close();
+    }
+  });
+}
+
 test('a click on an older activity row keeps the step area on it, and Back to now follows again, at 1440px', async () => {
   await open('#/live');
   const area = page.locator('.readout .sa');

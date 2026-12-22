@@ -38,7 +38,7 @@ const usual = computed(() => {
 <template>
   <div
     v-if="step.current"
-    :class="['now', store.halted && 'parked']"
+    :class="['now', store.halted && 'parked', usual?.over && 'late']"
   >
     <AppIcon
       v-if="store.halted"
@@ -81,7 +81,7 @@ const usual = computed(() => {
 </template>
 
 <style scoped>
-.now{position:relative;overflow:hidden;height:36px;flex:none;display:flex;align-items:center;gap:.55rem;min-width:0;padding:0 .75rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
+.now{container-type:inline-size;position:relative;overflow:hidden;height:36px;flex:none;display:flex;align-items:center;gap:.55rem;min-width:0;padding:0 .75rem;border-radius:var(--r-md);background:var(--run-bg);border:1px solid color-mix(in srgb,var(--run) 30%,transparent)}
 .now.parked{background:var(--wait-bg);border-color:color-mix(in srgb,var(--wait) 30%,transparent)}
 .pause{color:var(--wait);flex:none}
 .now-n{white-space:nowrap;flex:none}
@@ -90,4 +90,6 @@ const usual = computed(() => {
 .now-t{font-size:var(--t-lg);font-weight:500;color:var(--run);line-height:1;flex:none}.now-t.parked{color:var(--wait)}
 .now-u{flex:none;white-space:nowrap;font-size:var(--t-sm);color:var(--text-2)}.now-u.over{color:var(--wait)}
 .now-p{position:absolute;left:0;bottom:0;height:3px;background:var(--run)}.now-p.over{background:var(--wait)}
+/* A narrow bar keeps the time whole: smaller words, and past the usual time no chip. */
+@container (max-width:26rem){.now-u{font-size:var(--t-xs)}.now.late :deep(.chip){display:none}}
 </style>
