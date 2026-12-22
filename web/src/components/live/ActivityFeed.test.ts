@@ -104,12 +104,12 @@ test('every row is a button that picks its step', async () => {
   expect(feed.emitted('pick')).toEqual([[a]]);
 });
 
-test('the picked row is pressed and marked; with none picked, the running row is', async () => {
+test('the marked row is pressed and marked, the running one too when it is the one', async () => {
   const a = line('📖 a', NOW - 5000);
-  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], running: true, picked: null } });
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], running: true, marked: 1 } });
   expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['false', 'true']);
   expect(feed.findAll('.fr-on')).toHaveLength(1);
-  await feed.setProps({ picked: { ...a } });
+  await feed.setProps({ marked: 0 });
   expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['true', 'false']);
   expect(feed.findAll('.fr')[0].classes()).toContain('fr-on');
   expect(feed.findAll('.fr')[1].classes()).toEqual(expect.arrayContaining(['fr-run']));
@@ -118,15 +118,15 @@ test('the picked row is pressed and marked; with none picked, the running row is
 
 test('with no step area to pick into, rows are plain: no button, none pressed or marked', () => {
   const a = line('📖 a', NOW - 5000);
-  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], picked: { ...a }, pickable: false } });
+  const feed = mount(ActivityFeed, { props: { activity: [a, line('📖 b', NOW - 2000)], marked: 0, pickable: false } });
   const rows = feed.findAll('.fr');
   expect(rows.map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
   expect(rows.map((r) => r.attributes('aria-pressed'))).toEqual([undefined, undefined]);
   expect(feed.findAll('.fr-on')).toHaveLength(0);
 });
 
-test('while the agent thinks, the row marked with none picked is the step before the thinking', () => {
-  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW - 5000), line('🧠 thinking', NOW - 2000)], running: true, picked: null } });
+test('while the agent thinks, the step before the thinking can be the marked row', () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', NOW - 5000), line('🧠 thinking', NOW - 2000)], running: true, marked: 0 } });
   expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['true', undefined]);
   expect(feed.findAll('.fr-on')).toHaveLength(1);
   expect(feed.findAll('.fr')[0].classes()).toContain('fr-on');
@@ -138,4 +138,9 @@ test('a thinking row cannot be picked: it is no button and sends no pick', async
   expect(rows.map((r) => r.element.tagName)).toEqual(['DIV', 'BUTTON']);
   await rows[0].trigger('click');
   expect(feed.emitted('pick')).toBeUndefined();
+});
+
+test('with a limit, the marked row is still the one at that place in the whole activity', () => {
+  const feed = mount(ActivityFeed, { props: { activity: [line('📖 a', 1), line('📖 b', 2), line('📖 c', 3)], limit: 2, marked: 1 } });
+  expect(feed.findAll('.fr').map((r) => r.attributes('aria-pressed'))).toEqual(['true', 'false']);
 });

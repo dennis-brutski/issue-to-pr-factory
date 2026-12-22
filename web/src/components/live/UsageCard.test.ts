@@ -43,6 +43,12 @@ test('another run shown does not flash its numbers', async () => {
   expect(card.findAll('.flash')).toHaveLength(0);
 });
 
+test('another run with the same number from another target does not flash its numbers', async () => {
+  const card = mount(UsageCard, { props: { run: makeRun({ issue: 12, target: 'score-pad', costUsd: 1, tokensIn: 10 }) } });
+  await card.setProps({ run: makeRun({ issue: 12, target: 'job-search', costUsd: 2, tokensIn: 20 }) });
+  expect(card.findAll('.flash')).toHaveLength(0);
+});
+
 test('after switching runs, a change of the same run flashes again', async () => {
   const card = mount(UsageCard, { props: { run: makeRun({ issue: 1, costUsd: 1 }) } });
   await card.setProps({ run: makeRun({ issue: 2, costUsd: 2 }) });

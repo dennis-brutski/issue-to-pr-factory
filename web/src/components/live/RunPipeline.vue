@@ -6,6 +6,7 @@ import BaseButton from '../base/BaseButton.vue';
 import { useNow } from '../../composables/useNow';
 import { duration } from '../../model/format';
 import { type Round, roundSeconds, rounds } from '../../model/rounds';
+import { runKey } from '../../stores/cockpit';
 import type { Run } from '../../types';
 import PipelineNode from './PipelineNode.vue';
 import RoundFold from './RoundFold.vue';
@@ -15,7 +16,7 @@ const props = withDefaults(defineProps<{ run: Run; compact?: boolean }>(), { com
 const now = useNow();
 /** The old rounds the owner unfolded, by index. */
 const open = ref(new Set<number>());
-watch(() => props.run.issue, () => { open.value = new Set(); });
+watch(() => runKey(props.run), () => { open.value = new Set(); });
 
 const all = computed(() => rounds(props.run, now.value));
 

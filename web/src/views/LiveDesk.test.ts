@@ -62,7 +62,8 @@ test('selecting another run in the route shows it', async () => {
 test('a 120-character title has the ellipsis class, a 120-character step shows in full', async () => {
   const long = 'x'.repeat(120);
   const { desk } = await mountDesk([
-    makeRun({ title: long, step: long, steps: [{ name: 'checks', kind: 'factory', at: NOW - 5000, failed: false }] }),
+    makeRun({ title: long, step: long, steps: [{ name: 'checks', kind: 'factory', at: NOW - 5000, failed: false }],
+      activity: [{ session: 'factory', text: long, at: NOW - 5000 }] }),
   ]);
   expect(desk.find('h1').text()).toBe(long);
   expect(desk.find('h1').classes()).toContain('ell');
@@ -73,7 +74,7 @@ test('a step picked on one run does not stay when another run is shown', async (
   const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW - 9000, failed: false }];
   const activity = [{ session: 'implement', text: '📖 old.ts', at: NOW - 9000 }, { session: 'implement', text: '⚙ a <<E\nb\nE', at: NOW - 1000 }];
   const { desk, router } = await mountDesk([
-    makeRun({ issue: 12, steps, step: '⚙ npm test' }), makeRun({ issue: 13, steps, session: 'implement', step: activity[1].text, activity }),
+    makeRun({ issue: 12, steps, step: '⚙ npm test', activity: [{ session: 'implement', text: '⚙ npm test', at: NOW - 500 }] }), makeRun({ issue: 13, steps, session: 'implement', step: activity[1].text, activity }),
   ], '/live?run=13');
   await desk.findAll('.bottom .fr')[0].trigger('click');
   expect(desk.find('.readout .sa .code li').text()).toBe('old.ts');

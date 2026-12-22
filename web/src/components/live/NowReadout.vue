@@ -3,22 +3,22 @@
 import { computed } from 'vue';
 import BasePill from '../base/BasePill.vue';
 import StatusDot from '../base/StatusDot.vue';
-import type { Activity, Run } from '../../types';
+import type { LiveStep } from '../../composables/useLiveStep';
+import type { Run } from '../../types';
 import StepArea from './StepArea.vue';
 import StepNow from './StepNow.vue';
 
-// `picked`: the step the reader chose in the activity list or the step area, null while the area follows the run.
-const props = withDefaults(defineProps<{ run: Run; picked?: Activity | null }>(), { picked: null });
-const emit = defineEmits<{ 'update:picked': [step: Activity | null] }>();
+const props = defineProps<{ run: Run; step: LiveStep }>();
 
-/** The step that runs now: the run's last one, while it runs. */
-const step = computed(() => (props.run.status === 'running' ? props.run.steps.at(-1) : undefined));
-const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run.session ?? step.value.name}` : 'factory step'));
+const foot = computed(() => {
+  const now = props.step.current;
+  return now?.kind === 'agent' ? `session ${props.run.session ?? now.name}` : 'factory step';
+});
 </script>
 
 <template>
   <div
-    v-if="step"
+    v-if="step.current"
     class="readout"
   >
     <div class="row">
@@ -32,12 +32,11 @@ const foot = computed(() => (step.value?.kind === 'agent' ? `session ${props.run
         <StatusDot tone="run" />running
       </BasePill>
     </div>
-    <StepNow :run="run" />
-    <StepArea
+    <StepNow
       :run="run"
-      :picked="picked"
-      @update:picked="emit('update:picked', $event)"
+      :step="step"
     />
+    <StepArea :step="step" />
   </div>
 </template>
 

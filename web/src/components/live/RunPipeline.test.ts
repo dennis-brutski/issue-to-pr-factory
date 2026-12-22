@@ -56,6 +56,15 @@ test('clicking a fold opens its round, and its fold button folds it again', asyn
   expect(p.findAll('.fold')).toHaveLength(3);
 });
 
+test('another run with the same number from another target starts with its old rounds folded', async () => {
+  const p = mount(RunPipeline, { props: { run: run(fourRounds(), { target: 'score-pad' }) } });
+  await p.findAll('.fold')[1].trigger('click');
+  await p.setProps({ run: run(fourRounds(), { target: 'score-pad' }) });
+  expect(p.findAll('.fold')).toHaveLength(2);
+  await p.setProps({ run: run(fourRounds(), { target: 'job-search' }) });
+  expect(p.findAll('.fold')).toHaveLength(3);
+});
+
 test('two rounds do not fold', () => {
   const t = NOW - 500_000;
   const p = mount(RunPipeline, { props: { run: run([step('implement', t, 'agent'), step('checks', t + 1000, 'factory', true), step('implement', t + 2000, 'agent')]) } });
