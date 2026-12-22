@@ -1,6 +1,6 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useLiveStep } from '../../composables/useLiveStep';
 import type { Run } from '../../types';
 import { makeRun, NOW } from './fixtures';
@@ -117,4 +117,116 @@ test('without past runs the bar has no usual time and no line', () => {
   expect(r.find('[data-usual]').exists()).toBe(false);
   expect(r.find('[data-progress]').exists()).toBe(false);
   expect(r.find('[data-step-time]').text()).toBe('0:18');
+});
+
+/** Room for the panel in a card 1,000 pixels wide: 21rem is 336 pixels here, 70% is 700, and the normal width is 336. */
+function layOut() {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    // As the stylesheet does it: the saved width within its limits, or the normal one.
+    const saved = parseFloat(this.style.getPropertyValue('--now-width'));
+    return new DOMRect(0, 0, Number.isNaN(saved) ? 336 : Math.min(700, Math.max(336, saved)), 400);
+  });
+}
+/** A shown readout with its line, and what the line says its width is. */
+function showLine() {
+  layOut();
+  const run = makeRun({ steps: [{ name: 'implement', kind: 'agent', at: NOW, failed: false }], step: '📖 a.ts', activity: [line('📖 a.ts', NOW)] });
+  const { r } = show(run);
+  const divider = r.find('[role=separator]');
+  return { r, divider, width: () => Number(divider.attributes('aria-valuenow')) };
+}
+const at = (clientX: number) => ({ clientX, button: 0, pointerId: 1 });
+
+describe('the line beside the panel', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  test('is a focusable separator with a name, its orientation and its values', async () => {
+    const { r, divider, width } = showLine();
+    await r.vm.$nextTick();
+    expect(divider.attributes()).toMatchObject({
+      tabindex: '0', 'aria-label': 'Width of the Now panel', 'aria-orientation': 'vertical', 'aria-valuemin': '336', 'aria-valuemax': '700',
+    });
+    expect(width()).toBe(336);
+    expect(r.find('.readout').attributes('style')).toBeUndefined();
+  });
+
+  test('dragged left makes the panel wider by the distance, dragged right narrower, and stores it', async () => {
+    const { r, divider, width } = showLine();
+    await divider.trigger('pointerdown', at(600));
+    await divider.trigger('pointermove', at(500));
+    expect(width()).toBe(436);
+    expect(divider.classes()).toContain('dragging');
+    await divider.trigger('pointermove', at(540));
+    expect(width()).toBe(396);
+    await divider.trigger('pointerup', at(540));
+    expect(divider.classes()).not.toContain('dragging');
+    await divider.trigger('pointermove', at(300));
+    expect(width()).toBe(396);
+    expect(r.find('.readout').attributes('style')).toContain('--now-width: 396px');
+    expect(localStorage.getItem('cockpit-now-width')).toBe('396');
+  });
+
+  test('dragged past a limit stops there', async () => {
+    const { divider, width } = showLine();
+    await divider.trigger('pointerdown', at(600));
+    await divider.trigger('pointermove', at(0));
+    expect(width()).toBe(700);
+    expect(localStorage.getItem('cockpit-now-width')).toBe('700');
+    await divider.trigger('pointermove', at(900));
+    expect(width()).toBe(336);
+    expect(localStorage.getItem('cockpit-now-width')).toBe('336');
+  });
+
+  test('pressed without a move, or with another button, changes nothing', async () => {
+    const { divider } = showLine();
+    await divider.trigger('pointerdown', at(600));
+    await divider.trigger('pointermove', at(600));
+    await divider.trigger('pointerup', at(600));
+    await divider.trigger('pointerdown', { ...at(600), button: 2 });
+    await divider.trigger('pointermove', at(500));
+    expect(localStorage.getItem('cockpit-now-width')).toBe(null);
+  });
+
+  test('moves with the left and right arrow keys, up to the limits', async () => {
+    const { divider, width } = showLine();
+    await divider.trigger('keydown', { key: 'ArrowRight' });
+    expect(localStorage.getItem('cockpit-now-width')).toBe(null);
+    await divider.trigger('keydown', { key: 'ArrowLeft' });
+    await divider.trigger('keydown', { key: 'ArrowLeft' });
+    expect(width()).toBe(368);
+    await divider.trigger('keydown', { key: 'ArrowRight' });
+    expect(width()).toBe(352);
+    for (let i = 0; i < 40; i++) await divider.trigger('keydown', { key: 'ArrowLeft' });
+    expect(width()).toBe(700);
+  });
+
+  test('leaves Alt+← to the browser, which goes back a page', async () => {
+    const { divider } = showLine();
+    await divider.trigger('keydown', { key: 'ArrowLeft', altKey: true });
+    expect(localStorage.getItem('cockpit-now-width')).toBe(null);
+  });
+
+  test('a double-click goes back to the normal width and forgets the saved one', async () => {
+    localStorage.setItem('cockpit-now-width', '500');
+    const { r, divider, width } = showLine();
+    await r.vm.$nextTick();
+    expect(width()).toBe(500);
+    await divider.trigger('dblclick');
+    expect(width()).toBe(336);
+    expect(r.find('.readout').attributes('style') ?? '').not.toContain('--now-width');
+    expect(localStorage.getItem('cockpit-now-width')).toBe(null);
+  });
+
+  test('a saved width too large for the card counts as the largest one, and narrows from there', async () => {
+    localStorage.setItem('cockpit-now-width', '5000');
+    const { r, divider, width } = showLine();
+    await r.vm.$nextTick();
+    expect(width()).toBe(700);
+    await divider.trigger('keydown', { key: 'ArrowRight' });
+    expect(width()).toBe(684);
+  });
 });

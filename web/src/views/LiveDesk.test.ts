@@ -281,3 +281,37 @@ test('when the shown run ends, its activity rows are plain and the picked step i
   expect(desk.findAll('.bottom .fr').map((r) => r.element.tagName)).toEqual(['DIV', 'DIV']);
   expect(desk.findAll('.bottom .fr-on')).toHaveLength(0);
 });
+
+test('resizing the Now panel keeps the picked step, and a new step or another run keeps the width', async () => {
+  const steps = [{ name: 'implement', kind: 'agent' as const, at: NOW - 9000, failed: false }];
+  const activity = [{ session: 'implement', text: '📖 old.ts', at: NOW - 9000 }, { session: 'implement', text: '📖 a.ts', at: NOW - 1000 }];
+  const shown = makeRun({ issue: 13, steps, session: 'implement', step: '📖 a.ts', activity });
+  const other = makeRun({ issue: 12, steps, session: 'implement', step: '📖 b.ts', activity: [{ session: 'implement', text: '📖 b.ts', at: NOW - 500 }] });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  try {
+    const { desk, router } = await mountDesk([shown, other], '/live?run=13');
+    const width = () => (desk.find('.readout').element as HTMLElement).style.getPropertyValue('--now-width');
+    await desk.findAll('.bottom .fr')[0].trigger('click');
+    const divider = desk.find('.readout [role=separator]');
+    await divider.trigger('pointerdown', { clientX: 900, button: 0, pointerId: 1 });
+    await divider.trigger('pointermove', { clientX: 400, button: 0, pointerId: 1 });
+    await divider.trigger('pointerup', { clientX: 400, button: 0, pointerId: 1 });
+    await divider.trigger('keydown', { key: 'ArrowLeft' });
+    const set = width();
+    expect(set).toMatch(/^\d+px$/);
+    expect(desk.find('.readout .sa .code li').text()).toBe('old.ts');
+
+    const more = { ...shown, step: '📖 new.ts', activity: [...activity, { session: 'implement', text: '📖 new.ts', at: NOW }] };
+    useCockpitStore().receive({ repo: 'acme/score-pad', phase: 'running', warnings: [], poll: null, nextCheckAt: null, runs: [more, other] });
+    await desk.vm.$nextTick();
+    expect(desk.find('.readout .sa .code li').text()).toBe('old.ts');
+    expect(width()).toBe(set);
+
+    await router.push('/live?run=12');
+    expect(desk.find('.readout .sa .code li').text()).toBe('b.ts');
+    expect(width()).toBe(set);
+  } finally {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  }
+});
