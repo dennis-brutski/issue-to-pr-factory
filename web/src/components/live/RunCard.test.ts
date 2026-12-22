@@ -211,3 +211,19 @@ test('an ended run has plain activity rows, and a step picked while it ran is no
   expect(card.findAll('.fr-on')).toHaveLength(0);
   expect(card.findComponent(ActivityFeed).props('marked')).toBe(-1);
 });
+
+test('a click on a pipeline step opens it in the step area; an activity row and the pipeline let go of each other', async () => {
+  const card = mountCard(makeRun({
+    steps: [{ name: 'brakes', kind: 'factory', at: NOW - 60_000, failed: false }, { name: 'fix', kind: 'agent', at: NOW - 12_000, failed: false }],
+    session: 'fix', step: '📖 b.ts', lastStepAt: NOW - 1000, activity: [line('📖 a.ts', NOW - 9000), line('📖 b.ts', NOW - 1000)],
+  }));
+  await card.find('button.nd').trigger('click');
+  expect(card.find('.sa [data-title]').text()).toBe('brakes');
+  expect(card.findAll('.fr-on')).toHaveLength(0);
+  await card.findAll('.fr')[0].trigger('click');
+  expect(card.findAll('.nd.on')).toHaveLength(0);
+  expect(card.find('.sa .code li').text()).toBe('a.ts');
+  await card.find('button.nd').trigger('click');
+  expect(card.findAll('.nd.on')).toHaveLength(1);
+  expect(card.findAll('.fr-on')).toHaveLength(0);
+});

@@ -34,7 +34,7 @@ While the factory runs one of its own steps, the card says what runs now and how
 
 On a desk, drag the line beside the **Now** panel to make it wider or narrower, or focus the line and press ← or →; a double-click gives the normal width back, and the browser remembers the width for every run.
 
-Pick a finished factory step in the activity to see all its commands or files with their times, and which one failed. Its output is not kept.
+Click any step of the pipeline to see what it did, while the run goes on. A finished session shows what it used and what it decided, with the words of its history: the gate's confidence, the review's findings. A finished factory step shows all its commands or files and which one failed, or what it does in a sentence; its output is not kept. A step still to come says what it will do. The opened step stays as it is while the run moves on, and the **Now** bar above it goes on. **Back to now**, Esc or a click on the running step goes back to the run. On a phone, tap an old round to see its steps. A line of the activity can be picked in the same way.
 
 Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
 

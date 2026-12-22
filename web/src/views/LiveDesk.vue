@@ -112,7 +112,10 @@ if (!settings.settings) void settings.load();
         <IdleReadout :run="run" />
       </div>
       <div class="hero-b">
-        <RunPipeline :run="run" />
+        <RunPipeline
+          :run="run"
+          :step="step"
+        />
         <NowReadout
           :key="runKey(run)"
           :run="run"
@@ -144,6 +147,7 @@ if (!settings.settings) void settings.load();
           :marked="step.index"
           :pickable="!!step.current"
           @pick="step.pick"
+          @keydown.esc="step.follow()"
         />
       </BaseCard>
       <UsageCard :run="run" />

@@ -4,11 +4,14 @@ import { computed } from 'vue';
 import AppIcon from '../base/AppIcon.vue';
 import BaseChip from '../base/BaseChip.vue';
 import StatusDot from '../base/StatusDot.vue';
-import { clock, duration, kindTitle } from '../../model/format';
-import type { ShownStep } from '../../model/rounds';
+import type { LiveStep } from '../../composables/useLiveStep';
+import { kindTitle } from '../../model/format';
+import { spokenStep, type ShownStep, stepTime } from '../../model/rounds';
 
 // `parked`: the factory is halted, so the running step waits rather than runs.
-const props = withDefaults(defineProps<{ steps: ShownStep[]; parked?: boolean }>(), { parked: false });
+// `live`: what decides the step on screen; while a run goes on, its steps are buttons that open them.
+const props = defineProps<{ steps: ShownStep[]; parked?: boolean; live: LiveStep }>();
+defineEmits<{ open: [step: ShownStep] }>();
 
 /** The last step that has started, running or ended: the steps still to come are listed apart, under it. */
 const at = computed(() => props.steps.findLastIndex((s) => s.status !== 'next'));
@@ -16,7 +19,9 @@ const before = computed(() => (at.value < 0 ? props.steps : props.steps.slice(0,
 const after = computed(() => (at.value < 0 ? [] : props.steps.slice(at.value + 1)));
 
 const tone = (s: ShownStep) => (s.status === 'running' ? (props.parked ? 'wait' : 'run') : s.status === 'failed' ? 'fail' : s.status === 'next' ? 'next' : '');
-const time = (s: ShownStep) => (s.status === 'running' ? clock(s.seconds ?? 0) : s.status === 'next' ? '' : duration(s.seconds ?? 0));
+/** What a row's button says; a row is one while the run goes on. */
+const row = (s: ShownStep) => (props.live.current
+  ? { type: 'button', 'aria-label': spokenStep(s), 'aria-pressed': props.live.isOpen(s) } : {});
 </script>
 
 <template>
@@ -26,33 +31,40 @@ const time = (s: ShownStep) => (s.status === 'running' ? clock(s.seconds ?? 0) :
       :key="i"
       :class="['vr', s.status === 'running' && 'cur']"
     >
-      <span :class="['vs', s.kind === 'agent' ? 'a' : 'f', tone(s)]">
-        <StatusDot
-          v-if="tone(s) === 'run'"
-          live
-        />
-        <AppIcon
-          v-else-if="tone(s) === 'wait'"
-          name="pause"
-        />
-        <AppIcon
-          v-else-if="tone(s) === 'fail'"
-          name="x"
-        />
-        <AppIcon
-          v-else-if="tone(s) === ''"
-          name="check"
-        />
-      </span>
-      <span :class="['name', s.status]"><span data-name>{{ s.name }}</span><BaseChip
-        v-if="s.status !== 'next'"
-        :kind="s.kind === 'factory' ? 'factory' : 'default'"
-        :title="kindTitle(s.kind)"
-      >{{ s.kind }}</BaseChip></span>
-      <span
-        :class="['mono', 'time', s.status]"
-        data-time
-      >{{ time(s) }}</span>
+      <component
+        :is="live.current ? 'button' : 'div'"
+        v-bind="row(s)"
+        :class="['vb', live.isOpen(s) && 'on']"
+        @click="live.current && $emit('open', s)"
+      >
+        <span :class="['vs', s.kind === 'agent' ? 'a' : 'f', tone(s)]">
+          <StatusDot
+            v-if="tone(s) === 'run'"
+            live
+          />
+          <AppIcon
+            v-else-if="tone(s) === 'wait'"
+            name="pause"
+          />
+          <AppIcon
+            v-else-if="tone(s) === 'fail'"
+            name="x"
+          />
+          <AppIcon
+            v-else-if="tone(s) === ''"
+            name="check"
+          />
+        </span>
+        <span :class="['name', s.status]"><span data-name>{{ s.name }}</span><BaseChip
+          v-if="s.status !== 'next'"
+          :kind="s.kind === 'factory' ? 'factory' : 'default'"
+          :title="kindTitle(s.kind)"
+        >{{ s.kind }}</BaseChip></span>
+        <span
+          :class="['mono', 'time', s.status]"
+          data-time
+        >{{ stepTime(s) }}</span>
+      </component>
     </li>
   </ol>
   <ol
@@ -64,12 +76,19 @@ const time = (s: ShownStep) => (s.status === 'running' ? clock(s.seconds ?? 0) :
       :key="i"
       class="vr"
     >
-      <span :class="['vs', s.kind === 'agent' ? 'a' : 'f', tone(s)]" />
-      <span :class="['name', s.status]"><span data-name>{{ s.name }}</span></span>
-      <span
-        :class="['mono', 'time', s.status]"
-        data-time
-      >{{ time(s) }}</span>
+      <component
+        :is="live.current ? 'button' : 'div'"
+        v-bind="row(s)"
+        :class="['vb', live.isOpen(s) && 'on']"
+        @click="live.current && $emit('open', s)"
+      >
+        <span :class="['vs', s.kind === 'agent' ? 'a' : 'f', tone(s)]" />
+        <span :class="['name', s.status]"><span data-name>{{ s.name }}</span></span>
+        <span
+          :class="['mono', 'time', s.status]"
+          data-time
+        >{{ stepTime(s) }}</span>
+      </component>
     </li>
   </ol>
 </template>
@@ -77,8 +96,13 @@ const time = (s: ShownStep) => (s.status === 'running' ? clock(s.seconds ?? 0) :
 <style scoped>
 .vl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .vl.later{opacity:.8}
-.vr{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.75rem;align-items:center;position:relative;padding:.4rem 0;min-height:2.95rem}
-.vr::before{content:"";position:absolute;left:1rem;top:-.45rem;height:.9rem;width:2px;background:var(--line-2);transform:translateX(-50%)}
+.vr{position:relative}
+/* A row reaches a little past the list on both sides, so an opened one has room around its step. */
+.vb{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.75rem;align-items:center;width:calc(100% + 1rem);min-height:max(44px,2.95rem);margin:0 -.5rem;padding:.4rem .5rem;border:0;border-radius:var(--r-md);background:none;color:inherit;text-align:left}
+button.vb{cursor:pointer}
+button.vb:focus-visible{outline-offset:-2px}
+.vb.on{background:var(--run-bg);box-shadow:inset 0 0 0 2px var(--run)}
+.vr::before{content:"";z-index:1;pointer-events:none;position:absolute;left:1rem;top:-.45rem;height:.9rem;width:2px;background:var(--line-2);transform:translateX(-50%)}
 .vr:first-child::before{display:none}
 .vr.cur::before{background:repeating-linear-gradient(180deg,var(--run) 0 .3rem,transparent .3rem .5rem);background-size:2px .5rem;animation:flowv .9s linear infinite}
 .vs{width:2rem;height:2rem;display:grid;place-items:center;border:2px solid var(--done);color:var(--done);background:var(--done-bg);font-size:.85rem;position:relative;z-index:1}

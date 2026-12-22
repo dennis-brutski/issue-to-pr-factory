@@ -315,3 +315,13 @@ test('resizing the Now panel keeps the picked step, and a new step or another ru
     localStorage.clear();
   }
 });
+
+test('a click on a pipeline step opens it in the readout, and Esc in the activity goes back to the run', async () => {
+  const steps = [{ name: 'brakes', kind: 'factory' as const, at: NOW - 60_000, failed: false }, { name: 'fix', kind: 'agent' as const, at: NOW - 9000, failed: false }];
+  const { desk } = await mountDesk([makeRun({ steps, session: 'fix', step: '📖 a.ts', activity: [{ session: 'fix', text: '📖 a.ts', at: NOW - 1000 }] })]);
+  await desk.find('button.nd').trigger('click');
+  expect(desk.find('.readout .sa [data-title]').text()).toBe('brakes');
+  expect(desk.find('button.nd').attributes('aria-pressed')).toBe('true');
+  await desk.find('.bottom .fr').trigger('keydown', { key: 'Escape' });
+  expect(desk.find('.readout [data-follow]').exists()).toBe(true);
+});

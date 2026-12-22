@@ -28,10 +28,10 @@ const THEMES = ['light', 'dark'] as const;
 // A screen whose prototype needs a demo control clicked first names it in `click`: the prototype opens on Settings,
 // where the controls are, clicks it, then goes to the screen.
 // A screen shot while /api/history never answers says `hang`; one shot against the fake that serves several targets says
-// `repos`; one shot against the fake with a run in its checks says `checks`. `open` names what is clicked on the page once it is ready, `then` what is clicked on the prototype once it is on
+// `repos`; one shot against the fake with a run in its checks says `checks`; one shot against the fake that has a running run's logs says `logs`. `open` names what is clicked on the page once it is ready, in order, `then` what is clicked on the prototype once it is on
 // the screen, in order.
 type Screen = {
-  path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string; hang?: true; repos?: true; checks?: true; open?: string;
+  path: string; hash: string; suffix: string; ready: (width: number) => string[]; click?: string; hang?: true; repos?: true; checks?: true; logs?: true; open?: (width: number) => string[];
   then?: string[];
 };
 // The prototype's screens with a halted repo.
@@ -43,6 +43,11 @@ const SCREENS: Screen[] = [
   { path: '/#/run/214', hash: '#/run/score-pad/412', suffix: '-run', ready: () => ['.sa .code li'] },
   // A run in its checks: what runs now, its newest output and how long the step usually takes, beside the prototype's run in its checks.
   { path: '/#/run/219', hash: '#/run/score-pad/412', suffix: '-checks', ready: () => ['.sa [data-running]'], checks: true },
+  // A finished step opened on Live, beside the prototype's; on a phone the page's round is folded first.
+  {
+    path: '/#/run/214', hash: '#/run/score-pad/412', suffix: '-opened', ready: () => ['.sa .code li'], logs: true,
+    open: (w) => [...(w < 640 ? ['button.fold'] : []), 'button[aria-label^="review, "]'], then: ['[data-act="open"][data-v="5"]'],
+  },
   { path: '/#/stats', hash: '#/stats', suffix: '-stats', ready: () => ['.tile'] },
   { path: '/#/inbox', hash: '#/inbox', suffix: '-inbox', ready: () => ['.ic .df-b'] },
   {
@@ -60,7 +65,7 @@ const SCREENS: Screen[] = [
   // The picker's list open, with each target's counts.
   {
     path: '/', hash: '', suffix: '-repos-picker', ready: (w) => [...liveReady(w), ...halted(w)], repos: true, click: HALT,
-    open: 'button.rpick', then: ['[data-act="rpick"]'],
+    open: () => ['button.rpick'], then: ['[data-act="rpick"]'],
   },
   // Live narrowed to score-pad: the picker names it, and the page says it shows that repo only.
   {
@@ -72,6 +77,7 @@ const hanging = await startFakeApi({ dist: DIST, history: 'hang' });
 const answering = await startFakeApi({ dist: DIST });
 const several = await startFakeApi({ dist: DIST, repos: true });
 const checking = await startFakeApi({ dist: DIST, scene: 'checks' });
+const logged = await startFakeApi({ dist: DIST, liveLogs: true });
 // Chromium cannot nest its own sandbox inside the factory's agent sandbox.
 const browser = await chromium.launch({ args: process.env.PW_CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
 try {
@@ -81,9 +87,10 @@ try {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
       const page = await context.newPage();
       for (const screen of SCREENS) {
-        const fake = screen.hang ? hanging : screen.repos ? several : screen.checks ? checking : answering;
+        const fake = screen.hang ? hanging : screen.repos ? several : screen.checks ? checking : screen.logs ? logged : answering;
         await openReady(page, fake.base + screen.path, screen.ready(width));
-        if (screen.open) await page.locator(screen.open).click();
+        for (const open of screen.open?.(width) ?? []) await page.locator(open).first().click();
+        if (screen.logs) await page.waitForSelector('.sa.opened dt');
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: join(OUT, `page${screen.suffix}-${width}-${theme}.png`) });
         if (screen.click) {
@@ -107,4 +114,5 @@ try {
   await answering.close();
   await several.close();
   await checking.close();
+  await logged.close();
 }

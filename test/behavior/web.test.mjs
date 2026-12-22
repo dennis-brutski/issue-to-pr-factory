@@ -296,6 +296,26 @@ test('GET /api/runs/<target>/<n>/refusals lists the refused tool calls the run c
   } finally { w.close(); }
 });
 
+test('GET /api/runs/<target>/<n>/steps gives what the sessions decided and the steps that ran, and needs the cookie', async () => {
+  const w = await world({ settings: { webPort: 0 } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), { session: 'implement', output: { status: 'incomplete', summary: 'x', detail: 'not yet' } }]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    await w.until(settled(w, n, 'agent:needs-human'), 20000, 'the park');
+    const { link, cookie } = await enter(f);
+    const url = new URL(`/api/runs/demo/${n}/steps`, link);
+    assert.equal((await fetch(url)).status, 401);
+    const res = await fetch(url, { headers: { cookie } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { sessions, steps } = await res.json();
+    assert.deepEqual(sessions.map((s) => [s.name, s.confidence, s.output?.detail ?? null]), [['gate', 90, null], ['implement', null, 'not yet']]);
+    assert.deepEqual(steps.map((s) => s.step), ['setup']);
+    f.signal('SIGINT'); await f.exited;
+  } finally { w.close(); }
+});
+
 test('GET /api/settings and /api/access answer from the running factory: its settings without secrets, and its address', async () => {
   const w = await world({ settings: { webPort: 0, pollSec: 3600, env: { SOME_TOKEN: 'hidden-value' } } });
   try {

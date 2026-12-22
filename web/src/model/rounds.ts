@@ -1,5 +1,6 @@
 // A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
 import type { Run, RunStep } from '../types';
+import { clock, duration } from './format';
 
 export type ShownStep = {
   name: string;
@@ -8,6 +9,19 @@ export type ShownStep = {
   startedAt: number | null;
   seconds: number | null;
 };
+
+/** A step's time as shown: a clock while it runs, '' while it is still to come. */
+export const stepTime = ({ status, seconds }: ShownStep): string =>
+  (status === 'next' || seconds == null ? '' : status === 'running' ? clock(seconds) : duration(seconds));
+
+/** Who runs a step, in words. */
+export const stepWho = (step: ShownStep): string => (step.kind === 'agent' ? 'agent session' : 'factory step');
+
+/** How a step stands, in words. */
+export const stepState = (step: ShownStep): string => (step.status === 'next' ? 'still to come' : step.status);
+
+/** A step's button for a screen reader: its name, kind, state and time. */
+export const spokenStep = (step: ShownStep): string => [step.name, stepWho(step), stepState(step), stepTime(step)].filter(Boolean).join(', ');
 
 export type Round = { steps: ShownStep[]; loop: string | null };
 

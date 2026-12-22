@@ -8,10 +8,12 @@ import BaseCard from '../components/base/BaseCard.vue';
 import BaseChip from '../components/base/BaseChip.vue';
 import IssueTag from '../components/base/IssueTag.vue';
 import RepoTag from '../components/base/RepoTag.vue';
+import DecisionList from '../components/base/DecisionList.vue';
 import MarkdownText from '../components/base/MarkdownText.vue';
 import MoreDetails from '../components/base/MoreDetails.vue';
 import RefreshStatus from '../components/base/RefreshStatus.vue';
 import RefusalList from '../components/base/RefusalList.vue';
+import UsageLine from '../components/base/UsageLine.vue';
 import HistoryRunSkeleton from '../components/history/HistoryRunSkeleton.vue';
 import { useCached } from '../composables/useCached';
 import { useNow } from '../composables/useNow';
@@ -277,28 +279,16 @@ const FITS = 12;
                     class="wait small"
                   >⏸ {{ outcome.note }}</span>
                 </div>
-                <div
+                <UsageLine
                   v-if="r.detail"
-                  class="tm"
-                >
-                  {{ r.detail }}
-                </div>
+                  :text="r.detail"
+                />
                 <MoreDetails
                   v-if="r.decisions.length"
                   class="decisions"
                   label="Decisions"
                 >
-                  <dl class="pairs">
-                    <template
-                      v-for="d in r.decisions"
-                      :key="d.key"
-                    >
-                      <dt>{{ d.key }}</dt>
-                      <dd>
-                        <MarkdownText :text="d.text" />
-                      </dd>
-                    </template>
-                  </dl>
+                  <DecisionList :decisions="r.decisions" />
                 </MoreDetails>
               </div>
               <span class="td">{{ duration(r.ms / 1000) }}</span>
@@ -449,7 +439,6 @@ button.denied{display:block;width:100%;text-align:left;padding:0;border:0;backgr
 .vs.a{border-radius:50%}.vs.f{border-radius:.35rem}
 .vs.wait{border-color:var(--wait);color:var(--wait);background:var(--wait-bg)}.vs.fail{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}
 .tn{font-weight:500;display:flex;gap:.5rem;align-items:center;padding-top:.2rem;flex-wrap:wrap}
-.tm{font-size:var(--t-xs);color:var(--text-3);font-family:var(--f-mono);margin-top:.15rem}
 .td{font-family:var(--f-mono);font-size:var(--t-xs);color:var(--text-2);padding-top:.35rem}
 .ownerwait{padding:.75rem .9rem;border-radius:var(--r-md);border:1px dashed var(--wait);background:repeating-linear-gradient(135deg,var(--hatch) 0 6px,transparent 6px 12px);display:flex;flex-direction:column;gap:.2rem}
 .lanes{position:relative;padding:0 1.1rem 0 5rem}
@@ -463,8 +452,5 @@ button.denied{display:block;width:100%;text-align:left;padding:0;border:0;backgr
 .gap{height:.9rem}
 .outc{padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.5rem}
 .decisions{margin-top:.3rem}
-dl.pairs{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .8rem}
-dl.pairs dt{font-weight:600;color:var(--text)}
-dl.pairs dd{margin:0}
 @media (max-width:1100px){.split{grid-template-columns:1fr}}
 </style>

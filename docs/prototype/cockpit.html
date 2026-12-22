@@ -127,6 +127,12 @@ a{color:inherit}
 .trk{display:flex;align-items:flex-start;grid-column:2}
 .nd{--sz:2.25rem;position:relative;width:var(--nw,6.25rem);flex:none;display:flex;flex-direction:column;align-items:center;text-align:center;gap:.28rem}
 .nd .shape{width:var(--sz);height:var(--sz);display:grid;place-items:center;border:2px solid var(--line-2);background:var(--surface);color:var(--text-3);font-size:1rem;position:relative;z-index:1}
+.nd::before{pointer-events:none}
+button.nd{margin:0;padding:0;border:0;background:none;color:inherit;cursor:pointer;isolation:isolate;border-radius:var(--r-md)}
+button.nd:hover .nd-name{text-decoration:underline;text-underline-offset:.2em}
+button.nd::after{content:"";position:absolute;inset:-.4rem 0;z-index:-1;border-radius:var(--r-md)}
+button.nd:focus-visible{outline:none}button.nd:focus-visible::after{outline:2px solid var(--focus);outline-offset:1px}
+.nd.on::after{background:var(--run-bg);border:2px solid var(--run)}
 .nd.agent .shape{border-radius:50%}.nd.factory .shape{border-radius:.4rem}
 .nd.st-done .shape{border-color:var(--done);color:var(--done);background:var(--done-bg)}
 .nd.st-failed .shape{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}
@@ -160,6 +166,16 @@ a{color:inherit}
 .now-t{font-size:var(--t-lg);font-weight:500;color:var(--run);line-height:1;flex:none}.now.parked .now-t{color:var(--wait)}
 .sa{height:var(--step-area,max(220px,11.5rem));flex:none;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--bg);overflow:hidden}
 .sa.following{border-color:color-mix(in srgb,var(--run) 45%,transparent)}
+.sa.opened{height:auto;min-height:var(--step-area,max(220px,11.5rem));max-height:480px}
+.sa-h.one{flex-wrap:nowrap}.one .sa-t{flex:1 1 0}
+.sa-m{width:1.6rem;height:1.6rem;flex:none;display:grid;place-items:center;border:2px solid var(--done);color:var(--done);background:var(--done-bg);font-size:.8rem}
+.sa-m.agent{border-radius:50%}.sa-m.factory{border-radius:.35rem}
+.sa-m.failed{border-color:var(--fail);color:var(--fail);background:var(--fail-bg)}.sa-m.next{border-color:var(--line-2);border-style:dashed;background:transparent}
+.sa-n{display:flex;align-items:center;gap:.5rem;min-width:0}
+.op{flex:1 1 auto;min-height:0;overflow:hidden auto;padding:.5rem .75rem .7rem;font-size:var(--t-sm);line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.op p{margin:0}.op .fs{padding:0;overflow:visible}
+.op dl{margin:.5rem 0 0;display:grid;gap:.1rem}.op dt{font-weight:600;color:var(--text)}.op dd{margin:0}.op dd+dt{margin-top:.55rem}
+.op-u{font-size:var(--t-xs);color:var(--text-3);font-family:var(--f-mono);margin-top:.15rem}
 .sa-h{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;padding:.5rem .75rem;border-bottom:1px solid var(--line);background:var(--surface);flex:none;min-width:0}
 .sa-h>.ico{color:var(--text-3);flex:none}
 .sa-t{flex:1 1 12rem;min-width:0}
@@ -372,8 +388,11 @@ tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface-2)}tbody tr:last
 .pcard.alive{box-shadow:var(--glow)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
 .vl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.vr{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.75rem;align-items:center;position:relative;padding:.4rem 0;min-height:2.95rem}
-.vr::before{content:"";position:absolute;left:1rem;top:-.45rem;height:.9rem;width:2px;background:var(--line-2);transform:translateX(-50%)}
+.vr{position:relative}
+.vb{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.75rem;align-items:center;width:calc(100% + 1rem);min-height:max(44px,2.95rem);margin:0 -.5rem;padding:.4rem .5rem;border:0;border-radius:var(--r-md);background:none;color:inherit;text-align:left;cursor:pointer}
+.vb:focus-visible{outline-offset:-2px}.vb.on{background:var(--run-bg);box-shadow:inset 0 0 0 2px var(--run)}
+.phone .fold[aria-expanded=true]>.ico{transform:rotate(180deg)}.phone .sa{scroll-margin-top:calc(36px + 1.5rem)}
+.vr::before{content:"";z-index:1;pointer-events:none;position:absolute;left:1rem;top:-.45rem;height:.9rem;width:2px;background:var(--line-2);transform:translateX(-50%)}
 .vr:first-child::before{display:none}
 .vr.cur::before{background:repeating-linear-gradient(180deg,var(--run) 0 .3rem,transparent .3rem .5rem);background-size:2px .5rem;animation:flowv .9s linear infinite}
 .vr .vs{width:2rem;height:2rem}
@@ -512,7 +531,7 @@ const S = {
   route: '', selected: '412', confirm: null, warnOpen: false, repo: 'all', repoOpen: false,
   inboxFilter: 'all', answers: {}, answerOpen: { 401: true },
   hist: { q: '', stage: 'all', outcome: 'all' }, statsDays: 30,
-  expanded: {}, picked: {}, qrUntil: 0, nextPoll: Date.now() + 72000, usageUntil: Date.now() + (1 * 3600 + 52 * 60 + 10) * 1000,
+  expanded: {}, picked: {}, opened: {}, qrUntil: 0, nextPoll: Date.now() + 72000, usageUntil: Date.now() + (1 * 3600 + 52 * 60 + 10) * 1000,
   warnings: [['score-pad', 'setupHosts is not set: setup has the full network']],
   // every file in targets/; one factory serves all that are not paused
   repos: [
@@ -727,7 +746,7 @@ function nodeH(s, run) {
   const st = s.status === 'running' && parked() ? 'waiting' : s.status;
   const inner = st === 'done' ? ic('check') : st === 'failed' ? ic('x') : st === 'waiting' ? ic('pause') : st === 'running' ? '<span class="live"></span>' : '';
   const dur = st === 'running' ? `<span data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span>` : st === 'waiting' ? 'parked' : s.status === 'next' ? '' : durFmt(s.durS);
-  return `<div class="nd ${s.kind} st-${st}"><div class="shape">${inner}</div><div class="nd-name">${esc(s.name)}</div><div class="nd-dur mono">${dur}</div>${s.note ? `<div class="nd-note">${esc(s.note)}</div>` : ''}<span class="sr">${s.kind === 'agent' ? 'agent session' : 'factory step'}, ${st === 'next' ? 'still to come' : st}</span></div>`;
+  return `<button type="button" class="nd ${s.kind} st-${st}${isOpen(run, s) ? ' on' : ''}" ${openAttrs(run, s)}><span class="shape">${inner}</span><span class="nd-name">${esc(s.name)}</span><span class="nd-dur mono">${dur}</span>${s.note ? `<span class="nd-note">${esc(s.note)}</span>` : ''}</button>`;
 }
 function miniH(steps) { return `<span class="mini" aria-hidden="true">${steps.map(s => `<span class="${s.kind === 'agent' ? 'a' : 'f'}${s.status === 'failed' ? ' x' : s.status === 'running' ? ' r' : s.status === 'next' ? ' n' : ''}"></span>`).join('')}</span>`; }
 function roundSum(r) { const d = r.steps.reduce((a, s) => a + (s.status === 'next' ? 0 : stepTime(s)), 0); const f = r.steps.find(s => s.status === 'failed'); return { d, f }; }
@@ -802,8 +821,26 @@ function nowBarH(run) {
   const line = usual ? `<span class="now-p${over ? ' over' : ''}" style="width:${Math.min(100, 100 * spent / usual)}%" data-line="${s.startedAt}" data-usual="${usual}" aria-hidden="true"></span>` : '';
   return `<div class="now${pk ? ' parked' : ''}${over ? ' late' : ''}">${pk ? ic('pause', 'color:var(--wait);flex:none') : '<span class="live"></span>'}<b>${esc(s.name)}</b><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span><span class="now-title">${esc(pk ? parkWord() : s.kind === 'factory' ? '' : t.title || t.lines[0] || '')}</span>${time}<span class="mono now-t" data-since="${s.startedAt}">${clockFmt(stepTime(s))}</span>${line}</div>`;
 }
-// the step area: a fixed height; it follows the running step, or stays on the one the reader picked
+// the pipeline step the reader opened, by its place in the run, as it was when it was opened
+const isOpen = (run, s) => !!S.opened[run.id] && S.opened[run.id].i === allSteps(run).indexOf(s);
+const openAttrs = (run, s) => `data-act="open" data-id="${run.id}" data-v="${allSteps(run).indexOf(s)}" aria-pressed="${isOpen(run, s)}" aria-label="${esc([s.name, s.kind === 'agent' ? 'agent session' : 'factory step', s.status === 'next' ? 'still to come' : s.status, s.status === 'next' ? '' : s.status === 'running' ? clockFmt(stepTime(s)) : durFmt(s.durS)].filter(Boolean).join(', '))}"`;
+// what each session decided, and what one still to come will do
+const WORK = [['status', 'complete'], ['summary', 'The score list has a sort order, by player or by total.'], ['detail', ''], ['test changes', 'none']];
+const DECIDED = { gate: [['difficulty', 'normal'], ['files', 'src/score-list.js, test/score-list.test.js'], ['missing', 'none'], ['questions', 'none']], implement: WORK, rework: WORK,
+  fix: [['status', 'complete'], ['summary', 'Fixed: two players with the same total kept no order, so the list changed on each reload. Equal totals now sort by name. A new case in test/score-list.test.js failed before the fix and passes now.'], ['test changes', 'none']],
+  review: [['verdict', 'findings'], ['findings', 'src/round.js: the dealer moves on when a round is undone, so the next round starts with the wrong player. Undo two rounds and add one to see it. Fix: read the dealer from the list of rounds. Add a case to test/round.test.js that undoes a round.'], ['test concerns', 'none']] };
+const SESSION_SAYS = { gate: 'Read the issue and the code, and judged whether it can be built as written. Changes no file.', implement: 'Built the issue on the branch, test-first, and committed.', review: "Reviewed the branch's diff against the base. Changes no file.", fix: 'Fixed what the review or a failed check found.' };
+function openedH(run) {
+  const s = S.opened[run.id], said = `<p>${esc((s.kind === 'agent' ? SESSION_SAYS : FACTORY_SAYS)[s.name] || s.name)}</p>`;
+  const row = (name, bad) => `<div class="fs-r"><span class="fs-i${bad ? '' : ' ok'}"${bad ? ' style="color:var(--fail)"' : ''}>${ic(bad ? 'x' : 'check')}</span><span class="mono fs-n">${esc(name)}</span>${bad ? '<b style="color:var(--fail)">failed</b>' : ''}</div>`;
+  const body = s.status === 'next' ? said : s.kind === 'agent' ? `${s.name === 'gate' ? '<span class="faint">confidence 88</span>' : ''}<div class="op-u">33 turns · ${durFmt(s.durS)} · 329k in (66% cached) · 8.8k out · ≈ $0.79</div><dl>${DECIDED[s.name].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`
+    : s.name === 'checks' ? `<div class="fs">${row('npm run lint')}${row('npm run typecheck')}${row('npm test', s.status === 'failed')}</div>` : said;
+  const state = s.status === 'next' ? 'Still to come' : `${s.status === 'failed' ? 'failed' : 'finished'} · ${durFmt(s.durS)}`;
+  return `<section class="sa opened" aria-label="Step" data-sa="${run.id}"><div class="sa-h one"><span class="sa-m ${s.kind} ${s.status}" aria-hidden="true">${s.status === 'next' ? '' : ic(s.status === 'failed' ? 'x' : 'check')}</span><div class="sa-t"><div class="sa-n"><span class="sa-title">${esc(s.name)}</span><span class="chip${s.kind === 'factory' ? ' chip-fac' : ''}">${s.kind}</span></div><div class="mono faint sa-meta">${state}</div></div><button class="btn sa-back" type="button" data-act="follow" data-id="${run.id}">${ic('chevD')}Back to now</button></div><div class="op" tabindex="0" role="group" aria-label="What the step did" data-keep-scroll="op-${run.id}">${body}</div></section>`;
+}
+// the step area: a fixed height, or an opened step's, up to 480px; it follows the running step, or stays on the one the reader picked
 function stepAreaH(run, phone) {
+  if (S.opened[run.id]) return openedH(run);
   const f = S.feeds[run.id] || [], a = shownRow(run.id);
   if (!a) return '';
   const t = stepTextOf(a), i = f.indexOf(a), newer = f.length - 1 - i, follow = !S.picked[run.id];
@@ -814,7 +851,7 @@ function stepAreaH(run, phone) {
   return `<section class="sa${follow ? ' following' : ''}" aria-label="Step" data-sa="${run.id}"><div class="sa-h">${ic(a.session === 'factory' ? 'factory' : a.tool === 'thinking' ? 'agent' : a.tool)}<div class="sa-t"><div class="sa-title">${esc(t.title || t.lines[0])}</div><div class="mono faint sa-meta">${esc(meta)}</div></div>${right}</div>${fac ? factoryStepH(a) : `<ol class="mono code" tabindex="0" aria-label="Full text of the step">${t.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}</section>`;
 }
 const stepsH = (run, phone) => `<div class="steps" data-steps="${run.id}"${phone ? ' data-phone' : ''}>${nowBarH(run)}${stepAreaH(run, phone)}</div>`;
-function paintSteps(id) { const run = runById(id); if (run && curStep(run)) document.querySelectorAll(`[data-steps="${id}"]`).forEach(el => { el.outerHTML = stepsH(run, el.hasAttribute('data-phone')); }); }
+function paintSteps(id) { const run = runById(id); if (run && curStep(run)) document.querySelectorAll(`[data-steps="${id}"]`).forEach(el => { if (S.opened[id]) el.querySelector('.now').outerHTML = nowBarH(run); else el.outerHTML = stepsH(run, el.hasAttribute('data-phone')); }); }
 function readoutH(run) {
   const s = curStep(run);
   if (!s) return '';
@@ -825,7 +862,7 @@ function readoutH(run) {
   </div>`;
 }
 function feedRowH(a, chips, id, i) {
-  const run = a.st === 'run', warn = a.st === 'warn', on = S.picked[id] ? S.picked[id] === a : run;
+  const run = a.st === 'run', warn = a.st === 'warn', on = S.opened[id] ? false : S.picked[id] ? S.picked[id] === a : run;
   const slow = run && a.at && (clock() - a.at) / 1000 > 120;
   const cls = 'fr' + (chips ? ' chips' : '') + (run ? ' fr-run' : '') + (on ? ' fr-on' : '') + (warn || slow ? ' fr-warn' : '') + (a.isNew ? ' new' : '');
   a.isNew = false;
@@ -1024,11 +1061,11 @@ function runPhoneH(run) {
   const vs = x => { const st = x.status === 'running' && pk ? 'wait' : x.status === 'running' ? 'run' : x.status === 'failed' ? 'fail' : x.status === 'next' ? 'next' : ''; return `<span class="vs ${x.kind === 'agent' ? 'a' : 'f'} ${st}">${st === 'run' ? '<span class="live"></span>' : st === 'wait' ? ic('pause') : st === 'fail' ? ic('x') : st === 'next' ? '' : ic('check')}</span>`; };
   const idx = last.steps.findIndex(x => x.status === 'running');
   const before = idx < 0 ? last.steps : last.steps.slice(0, idx + 1), after = idx < 0 ? [] : last.steps.slice(idx + 1);
-  const li = x => `<li class="vr${x.status === 'running' ? ' cur' : ''}">${vs(x)}<span style="font-weight:${x.status === 'next' ? 400 : 500};display:flex;gap:.5rem;align-items:center;${x.status === 'running' ? 'color:var(--run)' : x.status === 'next' ? 'color:var(--text-3)' : ''}">${esc(x.name)}${x.status !== 'next' ? ` <span class="chip${x.kind === 'factory' ? ' chip-fac' : ''}">${x.kind}</span>` : ''}</span><span class="mono" style="font-size:var(--t-xs);color:${x.status === 'running' ? 'var(--run)' : 'var(--text-3)'}">${x.status === 'running' ? `<span data-since="${x.startedAt}">${clockFmt(stepTime(x))}</span>` : x.status === 'next' ? '' : durFmt(x.durS)}</span></li>`;
+  const li = x => `<li class="vr${x.status === 'running' ? ' cur' : ''}"><button type="button" class="vb${isOpen(run, x) ? ' on' : ''}" ${openAttrs(run, x)}>${vs(x)}<span style="font-weight:${x.status === 'next' ? 400 : 500};display:flex;gap:.5rem;align-items:center;${x.status === 'running' ? 'color:var(--run)' : x.status === 'next' ? 'color:var(--text-3)' : ''}">${esc(x.name)}${x.status !== 'next' ? ` <span class="chip${x.kind === 'factory' ? ' chip-fac' : ''}">${x.kind}</span>` : ''}</span><span class="mono" style="font-size:var(--t-xs);color:${x.status === 'running' ? 'var(--run)' : 'var(--text-3)'}">${x.status === 'running' ? `<span data-since="${x.startedAt}">${clockFmt(stepTime(x))}</span>` : x.status === 'next' ? '' : durFmt(x.durS)}</span></button></li>`;
   return `<div style="display:flex;align-items:center;gap:.5rem"><a class="btn btn-ghost btn-icon" href="#/live" aria-label="Back to Live" style="min-height:2.95rem;width:2.95rem">${ic('back', 'font-size:1.3rem')}</a>${repoH(run.repo)}${tagH(run.issue, run.tc)}<span class="chip chip-run">${run.stage}</span><span style="flex:1"></span><span style="position:relative">${stopBtnH(run)}</span></div>
     <div><h1 style="margin:0;font-size:1.375rem;font-weight:600;line-height:1.25">${esc(run.title)}</h1><div style="margin-top:.55rem">${phasesH(run)}</div></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:1.25rem;align-items:end"><div><div class="lbl">Elapsed</div><div class="mono" style="font-size:2rem;font-weight:500;line-height:1;margin-top:.3rem" data-since="${run.startedAt}">${clockFmt((clock() - run.startedAt) / 1000)}</div></div>${idleH(run, '100%')}</div>
-    <div>${prev.map((r, i) => { const { d, f } = roundSum(r); return `<div class="fold" style="margin-bottom:.5rem;min-height:2.95rem;cursor:default"><span class="lbl">Round ${i + 1}</span>${miniH(r.steps)}<span style="flex:1"></span><span class="mono faint" style="font-size:var(--t-xs)">${durFmt(d)}${f ? ' · ✖ ' + esc(f.name) : ''}</span></div>`; }).join('')}
+    <div>${prev.map((r, i) => { const { d, f } = roundSum(r), key = run.id + ':' + i, open = !!S.expanded[key]; return `<button type="button" class="fold" data-act="expand" data-key="${key}" aria-expanded="${open}" style="margin-bottom:.5rem;min-height:2.95rem"><span class="lbl">Round ${i + 1}</span>${miniH(r.steps)}<span style="flex:1"></span><span class="mono faint" style="font-size:var(--t-xs)">${durFmt(d)}${f ? ' · ✖ ' + esc(f.name) : ''}</span>${ic('chevD')}</button>${open ? `<ol class="vl" style="margin-bottom:.5rem">${r.steps.map(li).join('')}</ol>` : ''}`; }).join('')}
       ${last.loop ? `<div class="faint" style="display:flex;align-items:center;gap:.4rem;margin:.5rem 0 .35rem;font-size:var(--t-xs)">${ic('loop', 'color:var(--fail)')}<span class="lbl" style="color:var(--text)">Round ${run.rounds.length}</span>${esc(last.loop)}</div>` : ''}
       <ol class="vl">${before.map(li).join('')}</ol>
       <ol class="vl" style="opacity:.8">${after.map(li).join('')}</ol></div>
@@ -1290,8 +1327,15 @@ document.addEventListener('click', e => {
   else if (a === 'repo') { S.repo = b.dataset.v; S.repoOpen = false; render(); }
   else if (a === 'demo-halt') { const r = repoOf('issue-to-pr-factory'); if (r.halted) return toast('issue-to-pr-factory is already halted.'); r.halted = 'git fetch failed: could not resolve host github.com.'; S.queue = S.queue.filter(q => q.repo !== r.name); S.runs.filter(x => x.repo === r.name).forEach(x => stopRun(x.id, 'parked: issue-to-pr-factory halted')); render(); }
   else if (a === 'warn') { S.warnOpen = !S.warnOpen; render(); }
-  else if (a === 'pick') { S.picked[id] = (S.feeds[id] || [])[+b.dataset.v]; render(); }
-  else if (a === 'follow') { delete S.picked[id]; render(); }
+  else if (a === 'open') {
+    const run = runById(id), s = allSteps(run)[+b.dataset.v];
+    delete S.picked[id]; delete S.opened[id];
+    if (s.status !== 'running') S.opened[id] = { ...s, i: +b.dataset.v };
+    render();
+    if (layout() === 'phone') document.querySelector(`[data-sa="${id}"]`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  else if (a === 'pick') { delete S.opened[id]; S.picked[id] = (S.feeds[id] || [])[+b.dataset.v]; render(); }
+  else if (a === 'follow') { delete S.picked[id]; delete S.opened[id]; render(); }
   else if (a === 'expand') { S.expanded[b.dataset.key] = !S.expanded[b.dataset.key]; render(); }
   else if (a === 'ifilter') { S.inboxFilter = b.dataset.v; render(); }
   else if (a === 'answer') { const n = b.dataset.issue; S.answerOpen[n] = !S.answerOpen[n]; render(); if (S.answerOpen[n]) { let t = document.getElementById('ans-' + n); if (!t) { location.hash = '#/inbox'; setTimeout(() => { const x = document.getElementById('ans-' + n); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 50); } else t.focus(); } }
@@ -1350,7 +1394,7 @@ document.addEventListener('scroll', e => { if (e.target.dataset && e.target.data
 // a reader who scrolls, selects or clicks in the step area keeps it on its step; Esc there follows the run again
 const stay = e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (!sa || !e.target.closest('.code,.fs')) return; const id = sa.dataset.sa; if (!S.picked[id]) { S.picked[id] = runRowOf(id); const r = runById(id); sa.querySelector('.sa-h').outerHTML = new DOMParser().parseFromString(stepAreaH(r, !!sa.closest('[data-phone]')), 'text/html').querySelector('.sa-h').outerHTML; sa.classList.remove('following'); } };
 ['pointerdown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, stay, { passive: true }));
-document.addEventListener('keydown', e => { const sa = e.target.closest && e.target.closest('[data-sa]'); if (sa && e.key === 'Escape' && S.picked[sa.dataset.sa]) { delete S.picked[sa.dataset.sa]; render(); } });
+document.addEventListener('keydown', e => { const sa = e.target.closest && e.target.closest('[data-sa]'); const nd = e.target.closest && e.target.closest('[data-act="open"]'), id = sa ? sa.dataset.sa : nd && nd.dataset.id; if (id && e.key === 'Escape' && (S.picked[id] || S.opened[id])) { delete S.picked[id]; delete S.opened[id]; render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (S.confirm || S.warnOpen || S.repoOpen)) { S.confirm = null; S.warnOpen = false; S.repoOpen = false; render(); } });
 // QR hides when the page loses focus
 addEventListener('blur', () => { if (S.qrUntil) { S.qrUntil = 0; render(); } });

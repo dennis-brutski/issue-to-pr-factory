@@ -363,6 +363,41 @@ function writeLogs(logs: string, now: number) {
   for (const { n, k, day } of pastDays(now)) session(n, 1, 'implement', day - 3 * 3_600_000, (20 + 5 * k) * 60_000, 0.8 + 0.55 * k);
 }
 
+/**
+ * The logs of #214, the run in its fix session on Live, as they are while it goes on: its gate, implement and review with
+ * what they decided, its failed checks, and a review of an earlier run two days ago. Timed as `logLines` times the run.
+ */
+function writeLiveLogs(logs: string, now: number) {
+  const dir = join(logs, 'issue-214');
+  const start = (s: number) => new Date(now - s * 1000).toISOString();
+  mkdirSync(dir, { recursive: true });
+  const session = (seq: number, name: string, ago: number, seconds: number, used: { input: number; cached: number; out: number; cost: number }, output: Record<string, unknown>) =>
+    writeFileSync(logPath(dir, seq, name, now - ago * 1000), `${JSON.stringify({
+      type: 'result', num_turns: 33, duration_ms: seconds * 1000, total_cost_usd: used.cost, structured_output: output,
+      usage: { input_tokens: used.input - used.cached, cache_read_input_tokens: used.cached, output_tokens: used.out },
+    })}\n--- stderr ---\n`);
+  session(1, 'review', 172_000, 200, { input: 90_000, cached: 80_000, out: 5_000, cost: 0.5 }, { verdict: 'clean', findings: [], test_concerns: [] });
+  session(1, 'gate', 1440, 58, { input: 12_000, cached: 3_000, out: 1_200, cost: 0.12 }, {
+    confidence: 88, questions: [], difficulty: 'normal', files: ['src/storage.js', 'src/round.js', 'test/storage.test.js'], contradictions: [], missing: [],
+    scores: { clarity: 3, size: 3, checkable: 3 },
+    claims: Array.from({ length: 9 }, (_, i) => ({ claim: `Round ${i + 1} is drawn from the list of rounds in src/round.js, and nothing else keeps its scores.`, verdict: 'holds',
+      evidence: `src/round.js:${20 + i * 7} reads rounds[${i}] when the table is drawn.` })),
+  });
+  session(2, 'implement', 1380, 678, { input: 300_000, cached: 285_000, out: 9_200, cost: 1.12 }, {
+    status: 'complete', summary: 'The scores are saved after each round and read back when the page loads.', detail: '', test_changes: [],
+  });
+  session(3, 'review', 700, 279, { input: 100_000, cached: 92_000, out: 8_000, cost: 0.6 }, {
+    verdict: 'findings', test_concerns: [],
+    findings: ['`src/storage.js`: a page that was open before the update has scores without `rounds`, and `load()` gives them back as they are. '
+      + 'The table then fails on `rounds.length` and stays empty. Fix: fill in the missing lists in `load()`, and add a case to `test/storage.test.js` that loads scores without them.'],
+  });
+  writeFileSync(join(dir, 'steps.jsonl'), [
+    { step: 'setup', start: start(172_100), ms: 20_000, ok: true, stage: 'implement' },
+    { step: 'setup', start: start(1472), ms: 31_000, ok: true, stage: 'implement' },
+    { step: 'checks', start: start(418), ms: 185_000, ok: false, commands: ['npm test', 'npm run e2e'], heldOut: 0, failed: 'npm run e2e' },
+  ].map((s) => `${JSON.stringify(s)}\n`).join(''));
+}
+
 /** The fake GitHub's reads and writes, as lib/github.mjs answers them; a write changes what the next read gives. */
 function fakeGh(hub: GitHub, cfg: Config) {
   const { issues, comments, events, pulls, merges } = hub;
@@ -427,18 +462,20 @@ export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, te
  * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
  *   `history: 'throw'` makes its route throw, as a broken route would; `repos` serves three targets, one of them halted,
- *   and knows a paused one; `scene` puts #219 in one of the factory's own steps
+ *   and knows a paused one; `scene` puts #219 in one of the factory's own steps; `liveLogs` keeps the logs of #214's run so
+ *   far, so its steps can be opened on Live (they then count in History and Stats too)
  * @returns the running server; each one starts from the same data. `addStep` logs a step of a running run and
  *   sends the new state to each open live stream; it throws when the issue does not run. `addOutput` does the same with a
  *   line of its running check. `close` stops it and deletes its temp folder.
  */
-export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean; scene?: Scene }): Promise<FakeApi> {
+export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean; scene?: Scene; liveLogs?: boolean }): Promise<FakeApi> {
   const { dist } = options;
   const requests: Got[] = [];
   const now = Date.now();
   const dir = mkdtempSync(join(tmpdir(), 'cockpit-fake-'));
   const runDir = join(dir, 'runs', 'score-pad');
   writeLogs(join(runDir, 'logs'), now);
+  if (options.liveLogs) writeLiveLogs(join(runDir, 'logs'), now);
   const layers = { default: DEFAULTS, config, local: LOCAL, target: TARGET, page: {} };
   // config.mjs's empty setup and checks type them as lists of nothing, so the target's commands need the cast.
   const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: TARGET_NAME, runDir } as unknown as Config;

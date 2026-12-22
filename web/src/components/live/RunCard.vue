@@ -73,6 +73,7 @@ const listed = ref(false);
     </div>
     <RunPipeline
       :run="run"
+      :step="step"
       compact
     />
     <div
@@ -118,6 +119,7 @@ const listed = ref(false);
       :marked="step.index"
       :pickable="!!step.current"
       @pick="step.pick"
+      @keydown.esc="step.follow()"
     />
   </BaseCard>
 </template>

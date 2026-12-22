@@ -125,7 +125,7 @@ const STEPS: Record<string, { name: string; title: (s: Step) => string; detail?:
   'auto-merge': { name: 'auto-merge', title: () => "Whether the pull request was handed to GitHub's auto-merge, and why not." },
 };
 
-// The hover of an agent session, by its session name (prompts/<name>.md).
+// What an agent session does, by its session name (prompts/<name>.md): its hover, and Live's words for one still to come.
 const SESSIONS: Record<string, string> = {
   gate: 'Read the issue and the code, and judged whether it can be built as written. Changes no file.',
   implement: 'Built the issue on the branch, test-first, and committed.',
@@ -135,6 +135,13 @@ const SESSIONS: Record<string, string> = {
   merge: 'Resolved the conflicts of merging the base branch into this branch.',
   explore: 'Investigated the issue and wrote up what it found. Changes no file.',
 };
+
+/**
+ * What an agent session does, in a sentence.
+ * @param name the session's name
+ * @returns '' for one it does not know
+ */
+export const sessionSentence = (name: string): string => (Object.hasOwn(SESSIONS, name) ? SESSIONS[name] : '');
 
 const stepRow = (s: Step) => {
   const known = Object.hasOwn(STEPS, s.step) ? STEPS[s.step] : undefined;
@@ -150,14 +157,14 @@ const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
 
 /**
  * A run's sessions, steps and waits, in time order; a step and a session at the same time keep the step first.
- * @param run the run
+ * @param run the run, or some of its sessions, steps and waits
  * @param now in epoch milliseconds: the end of a wait still open
  * @returns the rows
  */
-export function timelineOf(run: IssueRun, now = Date.now()): TimelineRow[] {
+export function timelineOf(run: Pick<IssueRun, 'sessions' | 'steps' | 'waits'>, now = Date.now()): TimelineRow[] {
   const rows: TimelineRow[] = [
     ...run.steps.map((s) => ({ kind: 'factory' as const, ...stepRow(s), at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, note: '', decisions: [] })),
-    ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, title: Object.hasOwn(SESSIONS, s.name) ? SESSIONS[s.name] : '', at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
+    ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, title: sessionSentence(s.name), at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
       detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}`, decisions: decisionsOf(s.output ?? null) })),
     ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', title: '', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,
       detail: w.to === null ? 'still waiting' : '', note: '', decisions: [] })),

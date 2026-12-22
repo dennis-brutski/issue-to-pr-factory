@@ -1,6 +1,6 @@
 <!-- prototype: runPhoneH, liveConnectingH -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from '../components/base/AppIcon.vue';
 import BaseCard from '../components/base/BaseCard.vue';
@@ -16,7 +16,9 @@ import StepNow from '../components/live/StepNow.vue';
 import StopButton from '../components/live/StopButton.vue';
 import VerticalSteps from '../components/live/VerticalSteps.vue';
 import { useLiveStep } from '../composables/useLiveStep';
+import { useMedia } from '../composables/useMedia';
 import { useNow } from '../composables/useNow';
+import { useOpenRounds } from '../composables/useOpenRounds';
 import { useRepoLink } from '../composables/useRepoLink';
 import { askedRun, useShownRun } from '../composables/useShownRun';
 import { clock, duration } from '../model/format';
@@ -34,6 +36,17 @@ const since = (ms: number) => clock(((run.value?.endedAt ?? now.value) - ms) / 1
 
 const listed = ref(false);
 const step = useLiveStep(run);
+const open = useOpenRounds(run);
+const area = ref<InstanceType<typeof StepArea> | null>(null);
+const still = useMedia('(prefers-reduced-motion: reduce)');
+/** Opens a step and brings the step area, which is under the list, into view. Its round stays unfolded when a new one starts. */
+async function show(s: ShownStep, round: number) {
+  open.keep(round);
+  step.open(s);
+  await nextTick();
+  const el: unknown = area.value?.$el;
+  if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start', behavior: still.value ? 'auto' : 'smooth' });
+}
 
 const asked = computed(() => askedRun(route));
 const running = computed(() => run.value?.status === 'running');
@@ -116,26 +129,46 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         </div>
       </div>
     </div>
-    <div>
-      <div
+    <div @keydown.esc="step.follow()">
+      <template
         v-for="(r, i) in old"
         :key="i"
-        class="fold"
       >
-        <span class="lbl">Round {{ i + 1 }}</span>
-        <span
-          class="mini"
-          aria-hidden="true"
+        <button
+          type="button"
+          class="fold"
+          :aria-expanded="open.has(i)"
+          @click="open.toggle(i)"
         >
+          <span class="lbl">Round {{ i + 1 }}</span>
           <span
-            v-for="(s, j) in r.steps"
-            :key="j"
-            :class="mini(s)"
+            class="mini"
+            aria-hidden="true"
+          >
+            <span
+              v-for="(s, j) in r.steps"
+              :key="j"
+              :class="mini(s)"
+            />
+          </span>
+          <span class="grow" />
+          <span class="mono faint fold-t">{{ duration(roundSeconds(r)) }}<template v-if="failedStep(r.steps)"> · ✖ {{ failedStep(r.steps)?.name }}</template></span>
+          <AppIcon
+            name="chevD"
+            class="fold-i"
           />
-        </span>
-        <span class="grow" />
-        <span class="mono faint fold-t">{{ duration(roundSeconds(r)) }}<template v-if="failedStep(r.steps)"> · ✖ {{ failedStep(r.steps)?.name }}</template></span>
-      </div>
+        </button>
+        <div
+          v-if="open.has(i)"
+          class="unfolded"
+        >
+          <VerticalSteps
+            :steps="r.steps"
+            :live="step"
+            @open="(s) => show(s, i)"
+          />
+        </div>
+      </template>
       <div
         v-if="last?.loop"
         class="faint loop"
@@ -149,6 +182,8 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         v-if="last"
         :steps="last.steps"
         :parked="store.halted"
+        :live="step"
+        @open="(s) => show(s, all.length - 1)"
       />
     </div>
     <template v-if="step.current">
@@ -158,6 +193,8 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
       />
       <StepArea
         :key="runKey(run)"
+        ref="area"
+        class="area"
         :step="step"
         phone
       />
@@ -177,6 +214,7 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
         :marked="step.index"
         :pickable="!!step.current"
         @pick="step.pick"
+        @keydown.esc="step.follow()"
       />
     </BaseCard>
     <BaseCard
@@ -249,7 +287,11 @@ const mini = (s: ShownStep) => [s.kind === 'agent' ? 'a' : 'f', { failed: 'x', r
 .times{display:grid;grid-template-columns:auto 1fr;gap:1.25rem;align-items:end}
 .big{font-size:2rem;font-weight:500;line-height:1;margin-top:.3rem}
 .idle{font-size:var(--t-lg);font-weight:500;margin-top:.3rem}
-.fold{display:flex;align-items:center;gap:.75rem;padding:.4rem .7rem;border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--t-sm);color:var(--text-2);background:var(--surface-2);margin-bottom:.5rem;min-height:2.95rem}
+.fold{display:flex;align-items:center;gap:.75rem;padding:.4rem .7rem;border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--t-sm);color:var(--text-2);background:var(--surface-2);margin:0 0 .5rem;min-height:2.95rem;width:100%;text-align:left;cursor:pointer}
+.fold-i{transition:transform var(--d-fast)}.fold[aria-expanded=true] .fold-i{transform:rotate(180deg)}
+.unfolded{margin-bottom:.5rem}
+/* Scrolled into view, the step area leaves room for the Now bar above it. */
+.area{scroll-margin-top:calc(36px + 1.5rem)}
 .fold-t{font-size:var(--t-xs)}
 .mini{display:flex;align-items:center;gap:.25rem}
 .mini span{width:.6rem;height:.6rem;border:1.5px solid var(--done)}
