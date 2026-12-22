@@ -5,7 +5,7 @@ import type { Inbox, Queued, Ready, Setup, Stopped } from '../../types';
 export const SHA = 'a1b2c3d'.padEnd(40, '0');
 
 /** The target every entry is in, unless a test says otherwise, and its repo. */
-export const TARGET = { target: 'score-pad', repo: 'acme/score-pad' };
+const TARGET = { target: 'score-pad', repo: 'acme/score-pad' };
 
 /** A stopped issue whose check failed. @param over the fields to change @returns the entry */
 export function makeStopped(over: Partial<Stopped> = {}): Stopped {
