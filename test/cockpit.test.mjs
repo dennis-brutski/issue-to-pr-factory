@@ -2,6 +2,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cockpit } from '../lib/cockpit.mjs';
 import { targetHalted, targetLeftOut } from '../lib/log-lines.mjs';
+import { step, stepPlan, itemStarted, itemEnded, itemOutput, runEnded } from '../lib/log-lines.mjs';
+import { reasons } from '../lib/comments.mjs';
 
 const repo = 'o/r';
 const fresh = (lines = []) => {
@@ -497,5 +499,103 @@ describe('a target in front of the line (one factory, several targets)', () => {
     for (const line of ['warning: local.mjs reads process.argv', 'api warning: setup runs with the full network', 'cli warning: not served']) c.feed(line, 1);
     assert.deepEqual(c.state().targets, [{ target: 'web', repo: 'me/web' }, { target: 'api', repo: 'me/api' }]);
     assert.deepEqual(c.state().warningTargets, [null, 'api', null]);
+  });
+});
+
+describe('what a factory step runs now', () => {
+  const activity = (c) => run(c).activity;
+  const detail = (c, i = -1) => activity(c).at(i).detail;
+  // A run in its checks, with three commands.
+  const checking = (more = {}) => fresh([
+    ['#12 implement started', 1], [step(12, 'factory', 'checks'), 1000],
+    [stepPlan(12, { kind: 'checks', items: ['npm test', 'npm run lint', 'npm run typecheck'], ...more }), 1000],
+  ]);
+  const item = (name, startedAt = null, endedAt = null, ok = null) => ({ name, startedAt, endedAt, ok });
+
+  test('names the running check while it runs, and the finished ones with their times', () => {
+    const c = checking({ usualMs: 130_000 });
+    assert.deepEqual(detail(c), { kind: 'checks', items: [item('npm test'), item('npm run lint'), item('npm run typecheck')], output: [], usualMs: 130_000 });
+    for (const [line, at] of /** @type {[string, number][]} */ ([[itemStarted(12, 0), 1000], [itemEnded(12, 0, true), 5000], [itemStarted(12, 1), 5000]])) assert.equal(c.feed(line, at), true);
+    assert.deepEqual(detail(c).items, [item('npm test', 1000, 5000, true), item('npm run lint', 5000), item('npm run typecheck')]);
+    assert.deepEqual([run(c).step, run(c).lastStepAt, activity(c).length], ['checks', 1000, 1], 'the step and its clock stay');
+  });
+
+  test('a line of output is there before its check ends; the newest 20 are kept, for the running command only', () => {
+    const c = checking();
+    c.feed(itemStarted(12, 0), 1000);
+    assert.equal(c.feed(itemOutput(12, 'line 1'), 1001), true);
+    assert.deepEqual(detail(c).output, ['line 1']);
+    for (let i = 2; i <= 25; i++) c.feed(itemOutput(12, `line ${i}`), 1001);
+    assert.deepEqual(detail(c).output, Array.from({ length: 20 }, (_, i) => `line ${i + 6}`));
+    assert.equal(c.feed(itemOutput(12, ' \x1b[0m'), 1002), false, 'an empty line says nothing');
+    c.feed(itemEnded(12, 0, true), 2000);
+    assert.deepEqual(detail(c).output, []);
+    assert.equal(c.feed(itemOutput(12, 'late'), 2001), false);
+    assert.deepEqual(detail(c).output, []);
+  });
+
+  test('output that reads like a log line changes nothing but the output', () => {
+    const c = checking();
+    c.feed(itemStarted(12, 0), 1000);
+    const without = (s) => ({ ...s, runs: s.runs.map((r) => ({ ...r, activity: r.activity.map((a) => ({ ...a, detail: { ...a.detail, output: [] } })) })) });
+    const before = c.state();
+    const texts = ['#12 implement done', 'warning: x', 'stopped', '3 running', '#12 factory step: push', itemEnded(12, 0, false)];
+    for (const t of texts) c.feed(itemOutput(12, t), 2000);
+    assert.deepEqual(without(c.state()), without(before));
+    assert.deepEqual(detail(c).output, texts);
+  });
+
+  test('the held-out checks are one entry with their count', () => {
+    const two = detail(checking({ heldOut: 2 })).items, one = detail(checking({ heldOut: 1 })).items;
+    assert.deepEqual(two.at(-1), { ...item('2 held-out checks'), heldOut: 2 });
+    assert.equal(two.length, 4);
+    assert.equal(one.at(-1).name, '1 held-out check');
+  });
+
+  test('a finished step keeps its commands, their times and which one failed; its lines do not count towards the activity', () => {
+    const c = checking();
+    for (let i = 0; i < 3; i++) {
+      c.feed(itemStarted(12, i), 1000 * i);
+      for (let j = 0; j < 60; j++) c.feed(itemOutput(12, `o${j}`), 1000 * i);
+      c.feed(itemEnded(12, i, i < 2), 1000 * i + 500);
+    }
+    c.feed('#12 fix step: ⚙ npm test', 9000);
+    assert.equal(activity(c).length, 2);
+    assert.deepEqual(detail(c, 0).items.map((x) => [x.name, x.endedAt - x.startedAt, x.ok]), [['npm test', 500, true], ['npm run lint', 500, true], ['npm run typecheck', 500, false]]);
+    assert.deepEqual(detail(c, 0).output, []);
+    assert.equal(detail(c), undefined);
+    assert.equal(c.feed(itemStarted(12, 0), 9001), false, 'the running step is not the factory\'s');
+  });
+
+  test('a run that ends on a failed held-out check does not say which one', () => {
+    const c = checking({ heldOut: 1 });
+    c.feed(runEnded(12, 'implement', 'parked', reasons.heldOutFailed('node --test secret.mjs\nmore')), 2000);
+    assert.equal(run(c).end, "A held-out check failed. Its output is in the factory's terminal.");
+  });
+
+  test('a run that ends in the middle of a check keeps no output', () => {
+    const c = checking();
+    c.feed(itemStarted(12, 0), 1000);
+    c.feed(itemOutput(12, 'x'), 1000);
+    c.feed('#12 implement parked: no', 2000);
+    assert.deepEqual(detail(c).output, []);
+  });
+
+  test('details for no plan, an unknown entry or no run change nothing', () => {
+    const c = fresh([['#12 implement started', 1]]);
+    for (const line of [stepPlan(12, { kind: 'checks', items: ['a'] }), itemStarted(12, 0)]) assert.equal(c.feed(line, 1), false);
+    c.feed('#12 factory step: checks', 2);
+    for (const line of [itemStarted(12, 0), itemOutput(12, 'x'), itemStarted(9, 0)]) assert.equal(c.feed(line, 1), false);
+    assert.equal(checking().feed(itemStarted(12, 7), 1), false);
+  });
+
+  test('state() gives a copy', () => {
+    const c = checking();
+    c.feed(itemStarted(12, 0), 1000);
+    const first = c.state();
+    first.runs[0].activity[0].detail.items[0].name = 'x';
+    first.runs[0].activity[0].detail.output.push('x');
+    assert.equal(detail(c).items[0].name, 'npm test');
+    assert.deepEqual(detail(c).output, []);
   });
 });

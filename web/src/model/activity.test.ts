@@ -78,8 +78,10 @@ describe('stepText', () => {
     expect(at('🧠 thinking')).toEqual({ tool: 'thinking', title: 'thinking', lines: ['thinking'] });
   });
 
-  it('gives a factory step a $', () => {
-    expect(at('npm test', 'factory')).toEqual({ tool: 'factory', title: 'npm test', lines: ['$ npm test'] });
+  it('gives a factory step a sentence that says what it does; one it does not know keeps its text', () => {
+    expect(at('push', 'factory')).toEqual({ tool: 'factory', title: 'Push',
+      lines: ["Pushes the checked commit to the issue's branch on GitHub. If GitHub has a problem, it tries up to 3 times."] });
+    expect(at('npm test', 'factory')).toEqual({ tool: 'factory', title: 'npm test', lines: ['npm test'] });
   });
 });
 

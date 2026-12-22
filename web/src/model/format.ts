@@ -36,6 +36,14 @@ export function duration(seconds: number): string {
 }
 
 /**
+ * How long something took, with a space between its parts, like `2m 10s`.
+ *
+ * @param {number} seconds
+ * @returns {string}
+ */
+export const spacedDuration = (seconds: number): string => duration(seconds).replace(/m(?=\d)/, 'm ');
+
+/**
  * A token count, like `812`, `1.5k`, `195k` or `1.3M`.
  *
  * @param {number} n

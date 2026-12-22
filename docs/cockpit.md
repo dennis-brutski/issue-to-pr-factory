@@ -23,7 +23,18 @@ One factory can serve several targets. Then:
 
 ## Live
 
-One card per running issue: the steps of its stage in rounds, the step it is on now (a command with what it does; **Show all N lines** opens a long script), how long it has been quiet against the idle limit, what it has cost so far (counted when a session ends), and its latest activity. When tool calls of the agents were refused, **N denied** opens the list: the tool, its path or command, how often, in which session, and why. **Stop** stops that run. Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
+One card per running issue: the steps of its stage in rounds, the step it is on now (a command with what it does; **Show all N lines** opens a long script), how long it has been quiet against the idle limit, what it has cost so far (counted when a session ends), and its latest activity. When tool calls of the agents were refused, **N denied** opens the list: the tool, its path or command, how often, in which session, and why. **Stop** stops that run.
+
+While the factory runs one of its own steps, the card says what runs now and how long it usually takes:
+
+- **Setup and checks** show which command runs ("Check 3 of 7") and for how long, its newest output, the finished commands with their total time, and what comes next. Only what a command prints on stdout shows, so one that prints nothing until it ends says "No output yet."
+- **Held-out checks** are one entry with their count. Their names and output stay off this page.
+- **Usually 2m 10s** is the median of the last 5 setups or check runs that passed in this target; for checks, only runs of the same commands with as many held-out checks. A line under the step's name fills up to it. Past it, the card says "longer than usual". Without such a run there is no time and no line.
+- **Tests on the base** shows which test file runs on the old code and how many are left. The other steps say in a sentence what they do.
+
+Pick a finished factory step in the activity to see all its commands or files with their times, and which one failed. Its output is not kept.
+
+Under the cards, **Waits for you** lists what is in the inbox. When nothing runs but the queue has issues, Live says what they wait for: the next poll, other issues, or the usage limit. On a phone, which has no rail, Live shows how many are queued.
 
 ![Live with all repos: the picker, a halted target and a warning in the header; two running issues of two repos side by side, each with its repo tag, steps in rounds, the current step, cost and activity; and under them three stopped issues that wait for you](img/cockpit-live.png)
 

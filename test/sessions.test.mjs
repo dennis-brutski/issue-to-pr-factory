@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { logPath, issueTotals, readSessions, readLog } from '../lib/sessions.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 import { issueLog, issueLogs } from '../lib/sessions.mjs';
+import { usualMs } from '../lib/sessions.mjs';
 
 const result = (extra = {}) => JSON.stringify({ type: 'result', num_turns: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 }, total_cost_usd: 0.25, permission_denials: [], terminal_reason: 'completed', ...extra });
 const write = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -143,5 +144,49 @@ describe('issueLog', () => {
     const all = issueLogs(logs).sort((a, b) => a.issue - b.issue);
     assert.deepEqual(all.map((l) => [l.issue, l.log.sessions.length, l.log.steps.length]), [[3, 1, 0], [4, 0, 1]]);
     assert.equal(issueLogs(join(logs, 'missing')), null);
+  });
+});
+
+describe('usualMs: how long a step usually takes', () => {
+  const at = (n) => new Date(Date.UTC(2026, 10, 1) + n * 60_000).toISOString();
+  // A target's logs folder: [issue, minute, ms, more fields] for each check run.
+  const logsOf = (...runs) => {
+    const logs = join(tempDir('usual-'), 'logs'), files = new Map();
+    for (const [issue, n, ms, more = {}] of runs) {
+      files.set(issue, `${files.get(issue) ?? ''}${JSON.stringify({ step: 'checks', start: at(n), ms, ok: true, commands: ['npm test'], heldOut: 0, ...more })}\n`);
+    }
+    for (const [issue, text] of files) write(join(logs, `issue-${issue}`, 'steps.jsonl'), text);
+    return logs;
+  };
+  const checks = { commands: ['npm test'], heldOut: 0 };
+
+  test('the median of the last 5 over all issues, by when they started', () => {
+    const logs = logsOf([1, 1, 900_000], [1, 9, 50], [2, 2, 10], [2, 3, 20], [3, 4, 30], [3, 5, 40]);
+    assert.equal(usualMs(logs, 'checks', checks), 30);
+  });
+
+  test('with 1 to 4 runs it uses those: the middle one, or halfway between the two in the middle', () => {
+    assert.equal(usualMs(logsOf([1, 1, 70]), 'checks', checks), 70);
+    assert.equal(usualMs(logsOf([1, 1, 10], [1, 2, 21], [2, 3, 40], [2, 4, 90]), 'checks', checks), 31);
+  });
+
+  test('failed runs, other steps, other commands and another held-out count are left out', () => {
+    const logs = logsOf([1, 1, 70], [1, 2, 1, { ok: false }], [1, 3, 2, { commands: ['npm test', 'npm run lint'] }], [2, 4, 3, { heldOut: 2 }],
+      [2, 5, 4, { step: 'testFiles' }], [2, 6, 5, { commands: undefined }], [2, 7, null]);
+    assert.equal(usualMs(logs, 'checks', checks), 70);
+    assert.equal(usualMs(logs, 'checks', { commands: ['npm test'], heldOut: 2 }), 3);
+  });
+
+  test('setup needs no commands', () => {
+    assert.equal(usualMs(logsOf([1, 1, 70, { step: 'setup', commands: undefined, heldOut: undefined, stage: 'review' }]), 'setup'), 70);
+  });
+
+  test('null without such a run, without a logs folder, and when it cannot be read', () => {
+    assert.equal(usualMs(logsOf([1, 1, 70]), 'setup'), null);
+    assert.equal(usualMs(join(tempDir('usual-none-'), 'logs'), 'checks', checks), null);
+    const file = join(tempDir('usual-file-'), 'logs');
+    write(file, 'not a folder');
+    assert.equal(usualMs(file, 'checks', checks), null);
+    assert.equal(usualMs(/** @type {any} */ (undefined), 'checks', checks), null);
   });
 });

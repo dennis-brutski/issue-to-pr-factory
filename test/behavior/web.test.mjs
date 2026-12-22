@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world } from './world.mjs';
+import { tempDir } from '../fakes/tmp.mjs';
 import { gate, clean, implement, settled, ok, factoryComments, polls } from './steps.mjs';
 
 const LINK = /cockpit: (http:\/\/127\.0\.0\.1:\d+\/\?t=([0-9a-f]{64}))/;
@@ -638,5 +639,39 @@ test('POST /api/factory/stop with no run going: the last state on the event stre
     assert.equal(await f.exited, 0, f.output());
     await reading;
     assert.equal(JSON.parse(got[got.length - 1]).phase, 'stopped', got.map((d) => JSON.parse(d).phase).join(' '));
+  } finally { w.close(); }
+});
+
+test('while the checks run, the page gets the running one and its output; of the held-out ones only their count, and the terminal none of it', async () => {
+  const home = tempDir('factory-home-'), held = join(home, 'held-out');
+  mkdirSync(held);
+  // Reads like a log line that ends the run; then time for the page to get it before the check ends.
+  const slow = 'echo "#1 implement done"; sleep 1.5';
+  const marker = 'HELD-OUT-MARKER';
+  const w = await world({ home, settings: { webPort: 0, checks: [['sh', ['-c', slow]], ['node', ['--version']]],
+    heldOutDir: held, heldOutChecks: [['sh', ['-c', `echo ${marker}`]], ['sh', ['-c', `echo ${marker} >&2`]]] } });
+  try {
+    const n = w.issue({ labels: ['agent:implement'] });
+    w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    const f = w.start();
+    await w.until(() => LINK.test(f.output()), 20000, 'the cockpit line');
+    const [, link, token] = /** @type {RegExpMatchArray} */ (LINK.exec(f.output()));
+    const stream = await fetch(new URL('/api/events', link), { headers: { cookie: `cockpit-${new URL(link).port}=${token}` } });
+    /** @type {string[]} */
+    const got = [];
+    const reading = collect(stream, got);
+    await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
+    f.signal('SIGINT'); await f.exited;
+    await reading;
+    const details = got.flatMap((d) => JSON.parse(d).runs.flatMap((r) => r.activity)).filter((a) => a.text === 'checks and held-out checks' && a.detail).map((a) => a.detail);
+    const during = details.find((d) => d.output.length);
+    assert.deepEqual(during?.output, ['#1 implement done'], 'the output, before its check ended');
+    assert.deepEqual(during?.items.map((i) => [i.name, i.startedAt !== null, i.ok]), [[`sh -c ${slow}`, true, null], ['node --version', false, null], ['2 held-out checks', false, null]]);
+    const last = details.at(-1);
+    assert.deepEqual(last?.items.map((i) => i.ok), [true, true, true]);
+    assert.equal(last?.items[2].heldOut, 2);
+    assert.ok(last.items[0].endedAt - last.items[0].startedAt >= 1000, 'the finished check has its time');
+    for (const d of got) assert.ok(!d.includes(marker), 'a state holds a held-out command or its output');
+    assert.doesNotMatch(f.output(), /factory detail|HELD-OUT-MARKER|│ ✔ implement done$/m);
   } finally { w.close(); }
 });

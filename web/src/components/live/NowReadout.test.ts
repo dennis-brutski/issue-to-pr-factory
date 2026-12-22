@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useLiveStep } from '../../composables/useLiveStep';
@@ -13,6 +13,8 @@ function show(run: Run) {
 }
 const line = (text: string, at: number, session = 'implement') => ({ session, text, at });
 
+enableAutoUnmount(afterEach);
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -23,13 +25,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('a factory step shows its command with $ and the time since the last step', () => {
+test('a factory step shows what it does and the time since the last step', () => {
   const run = makeRun({ steps: [{ name: 'checks', kind: 'factory', at: NOW - 90_000, failed: false }], step: 'npm test', lastStepAt: NOW - 12_000,
     activity: [line('npm test', NOW - 12_000, 'factory')] });
   const { r } = show(run);
   expect(r.find('.now b').text()).toBe('checks');
   expect(r.find('.chip').classes()).toContain('chip-fac');
-  expect(r.findAll('.sa .code li').map((l) => l.text())).toEqual(['$ npm test']);
+  expect(r.find('.sa [data-sentence]').text()).toBe('npm test');
   expect(r.find('[data-step-time]').text()).toBe('0:12');
   expect(r.find('.ro-foot').text()).toBe('factory step');
 });
@@ -82,4 +84,37 @@ test('the running pill and the step kind explain themselves on hover', () => {
   const { r } = show(run);
   expect(r.find('.pill').attributes('title')).toBe('The run is going');
   expect(r.find('.chip').attributes('title')).toBe('A step an agent session runs');
+});
+
+/** A run in its checks for `seconds`, which usually take `usualMs`. */
+const checking = (seconds: number, usualMs: number | null) => makeRun({
+  steps: [{ name: 'checks and held-out checks', kind: 'factory', at: NOW - seconds * 1000, failed: false }], step: 'checks and held-out checks', lastStepAt: NOW - seconds * 1000,
+  activity: [{ ...line('checks and held-out checks', NOW - seconds * 1000, 'factory'), detail: { kind: 'checks', items: [], output: [], usualMs } }],
+});
+
+test('the bar says checks for checks with held-out ones, how long they usually take, and has a line that grows', async () => {
+  const { r } = show(checking(65, 130_000));
+  expect(r.find('.now b').text()).toBe('checks');
+  expect(r.find('[data-now-title]').text()).toBe('');
+  expect(r.find('[data-usual]').text()).toBe('usually 2m 10s');
+  expect(r.find('[data-usual]').classes()).not.toContain('over');
+  expect(r.find('[data-progress]').attributes('style')).toContain('width: 50%');
+  vi.advanceTimersByTime(13_000);
+  await r.vm.$nextTick();
+  expect(r.find('[data-progress]').attributes('style')).toContain('width: 60%');
+});
+
+test('past the usual time the bar says so in the waiting colour, with a full line', () => {
+  const { r } = show(checking(140, 130_000));
+  expect(r.find('[data-usual]').text()).toBe('longer than usual (2m 10s)');
+  expect(r.find('[data-usual]').classes()).toContain('over');
+  expect(r.find('[data-progress]').attributes('style')).toContain('width: 100%');
+  expect(r.find('[data-progress]').classes()).toContain('over');
+});
+
+test('without past runs the bar has no usual time and no line', () => {
+  const { r } = show(checking(18, null));
+  expect(r.find('[data-usual]').exists()).toBe(false);
+  expect(r.find('[data-progress]').exists()).toBe(false);
+  expect(r.find('[data-step-time]').text()).toBe('0:18');
 });

@@ -12,7 +12,9 @@ import { config } from '../../config.mjs';
 import { cockpitTargets, targetCockpit } from '../../lib/cockpit-api.mjs';
 import { cockpit } from '../../lib/cockpit.mjs';
 import { approveSetup, mergedByAutoMerge, pullRequest, reasons, rework, stopped } from '../../lib/comments.mjs';
-import { checksFailed, factoryStarted, runEnded, runStarted, sessionEnded, sessionStarted, step, targetLog, usageLine, warning } from '../../lib/log-lines.mjs';
+import {
+  checksFailed, factoryStarted, itemEnded, itemOutput, itemStarted, runEnded, runStarted, sessionEnded, sessionStarted, step, stepPlan, targetLog, usageLine, warning,
+} from '../../lib/log-lines.mjs';
 import { logPath } from '../../lib/sessions.mjs';
 import { type Config, DEFAULTS } from '../../lib/settings.mjs';
 import { fence, list } from '../../lib/text.mjs';
@@ -20,12 +22,39 @@ import { WRITES } from '../../lib/web-auth.mjs';
 import { match, readJson } from '../../lib/web-routes.mjs';
 import { paths } from '../../lib/workspace.mjs';
 
+/** The factory steps #219 can be in: running checks, one with no output yet, one that takes longer than usual, the held-out ones, tests on the base, a push. */
+export type Scene = 'checks' | 'quiet' | 'longer' | 'held-out' | 'base' | 'push';
+
+/** The log lines of #219's factory step in a scene, each with how many seconds ago it was logged. */
+function sceneLines(scene: Scene): [number, string][] {
+  const n = 219;
+  const plan = (ago: number, name: string, ...rest: [number, string][]): [number, string][] => [[ago, step(n, 'factory', name)], ...rest];
+  /** Items that ran one after the other, from `starts` seconds ago; the last one still runs. */
+  const ran = (...starts: number[]) => starts.flatMap((ago, i): [number, string][] => [...(i ? [[ago, itemEnded(n, i - 1, true)] as [number, string]] : []), [ago, itemStarted(n, i)]]);
+  const HELD = 'checks and held-out checks';
+  const one: Parameters<typeof stepPlan>[1] = { kind: 'checks', items: ['bash tool/check.sh'], heldOut: 2, usualMs: 32_000 };
+  if (scene === 'checks') {
+    const items = ['npm test', 'npm run lint', 'npm run typecheck', 'npm --prefix web run lint', 'npm --prefix web run typecheck', 'npm --prefix web test', 'npm --prefix web run build'];
+    return plan(65, 'checks', [65, stepPlan(n, { kind: 'checks', items, usualMs: 130_000 })], ...ran(65, 20, 13), [12, itemOutput(n, '> score-pad@1.4.0 typecheck')],
+      [12, itemOutput(n, '> tsc -p tsconfig.json')], ...Array.from({ length: 12 }, (_, i): [number, string] => [6, itemOutput(n, `✔ src/round-${i + 1}.js has no type errors, and neither do the modules it imports from src/players`)]));
+  }
+  if (scene === 'quiet') return plan(18, HELD, [18, stepPlan(n, one)], ...ran(18));
+  if (scene === 'longer') return plan(72, HELD, [72, stepPlan(n, one)], ...ran(72));
+  if (scene === 'held-out') return plan(27, HELD, [27, stepPlan(n, one)], ...ran(27, 3));
+  if (scene === 'base') {
+    const items = ['test/run.test.mjs', 'test/checks.test.mjs', 'test/round.test.mjs', 'test/players.test.mjs', 'test/storage.test.mjs'];
+    return plan(9, 'tests on the base', [9, stepPlan(n, { kind: 'files', items })], ...ran(9, 4));
+  }
+  return plan(2, 'push');
+}
+
 /**
  * The factory's log so far, timed back from now: two running runs (one in its second round after failed checks), one
  * ended run and a warning. With `repos` #219 is job-search's, and the warning is score-pad's, as in the prototype.
+ * `scene` puts #219 in a factory step instead of its rework session.
  * @returns each line with how many seconds ago it was logged
  */
-function logLines(repos: boolean): [number, string][] {
+function logLines(repos: boolean, scene?: Scene): [number, string][] {
   const lines: [number, string][] = [];
   const log = (ago: number, line: string) => { lines.push([ago, line]); };
   /** Logs lines about one target, each with its name in front. */
@@ -59,6 +88,11 @@ function logLines(repos: boolean): [number, string][] {
   session(214, 'review', 700, 420, { tokensIn: 100_000, cachedIn: 92_000, tokensOut: 8_000, costUsd: 0.6 });
   score(420, step(214, 'factory', 'brakes'));
   score(418, step(214, 'factory', 'checks'));
+  score(418, stepPlan(214, { kind: 'checks', items: ['npm test', 'npm run e2e'], usualMs: 170_000 }));
+  score(418, itemStarted(214, 0));
+  score(300, itemEnded(214, 0, true));
+  score(300, itemStarted(214, 1));
+  score(233, itemEnded(214, 1, false));
   score(233, checksFailed(214));
   score(233, sessionStarted(214, 'fix'));
   score(230, step(214, 'fix', '🧠 thinking'));
@@ -71,7 +105,11 @@ function logLines(repos: boolean): [number, string][] {
   dealer(310, step(219, 'factory', 'setup'));
   dealer(290, sessionStarted(219, 'rework'));
   dealer(288, step(219, 'rework', '🧠 thinking'));
-  dealer(4, step(219, 'rework', '📖 src/round.js'));
+  if (scene) {
+    dealer(90, sessionEnded(219, 'rework', usageLine({ tokensIn: 90_000, cachedIn: 80_000, tokensOut: 4_000, costUsd: 0.4 })));
+    dealer(90, step(219, 'factory', 'brakes'));
+    for (const [ago, line] of sceneLines(scene)) dealer(ago, line);
+  } else dealer(4, step(219, 'rework', '📖 src/round.js'));
   return lines;
 }
 
@@ -383,17 +421,18 @@ const FAILED = 'the cockpit hit an error; see the terminal';
 export type Got = { method: string; path: string; query: string; contentType: string | null; body: unknown };
 
 /** A running fake API: its address, every request it got so far (oldest first), and how to stop it. */
-export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, text: string): void; close(): Promise<void> };
+export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, text: string): void; addOutput(issue: number, text: string): void; close(): Promise<void> };
 
 /**
  * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
  *   `history: 'throw'` makes its route throw, as a broken route would; `repos` serves three targets, one of them halted,
- *   and knows a paused one
+ *   and knows a paused one; `scene` puts #219 in one of the factory's own steps
  * @returns the running server; each one starts from the same data. `addStep` logs a step of a running run and
- *   sends the new state to each open live stream; it throws when the issue does not run. `close` stops it and deletes its temp folder.
+ *   sends the new state to each open live stream; it throws when the issue does not run. `addOutput` does the same with a
+ *   line of its running check. `close` stops it and deletes its temp folder.
  */
-export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean }): Promise<FakeApi> {
+export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean; scene?: Scene }): Promise<FakeApi> {
   const { dist } = options;
   const requests: Got[] = [];
   const now = Date.now();
@@ -410,7 +449,7 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   const view = cockpit(repos
     ? { repo: `${SERVED.length} repos`, repos: Object.fromEntries(SERVED.map((t) => [t.target, t.repo])) }
     : { repo: REPO });
-  for (const [ago, line] of logLines(repos)) view.feed(line, now - ago * 1000);
+  for (const [ago, line] of logLines(repos, options.scene)) view.feed(line, now - ago * 1000);
   // One target's answers, over its fake GitHub; its board stops the runs of the state that are its own and running.
   const served = (its: Config, hub: GitHub, runs: string) => targetCockpit({
     cfg: its, gh: fakeGh(hub, its), log: () => {},
@@ -502,16 +541,20 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
     createReadStream(found).pipe(res);
   });
 
+  /** Logs a line about a running run and sends the new state to each open stream. */
+  const tell = (issue: number, line: (session: string) => string) => {
+    const run = view.state().runs.find((r) => r.issue === issue && r.status === 'running');
+    if (!run) throw new Error(`#${issue} does not run`);
+    targetLog(run.target ?? TARGET_NAME, (msg) => view.feed(msg, Date.now()))(line(run.session ?? 'factory'));
+    for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
+  };
+
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return {
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
-    addStep: (issue, text) => {
-      const run = view.state().runs.find((r) => r.issue === issue && r.status === 'running');
-      if (!run) throw new Error(`#${issue} does not run`);
-      targetLog(run.target ?? TARGET_NAME, (msg) => view.feed(msg, Date.now()))(step(issue, run.session ?? 'factory', text));
-      for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
-    },
+    addStep: (issue, text) => tell(issue, (session) => step(issue, session, text)),
+    addOutput: (issue, text) => tell(issue, () => itemOutput(issue, text)),
     close: () => new Promise<void>((done) => {
       server.close(() => {
         rmSync(dir, { recursive: true, force: true });

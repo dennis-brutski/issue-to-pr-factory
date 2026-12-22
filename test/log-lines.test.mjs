@@ -296,3 +296,47 @@ test('a GitHub outage is a warning that says when the next try is and why, on on
   assert.equal(readWarning(line), 'GitHub is unavailable; next try in 10 min: gh api graphql failed: gh: Service Unavailable (HTTP 503)');
   assert.equal(lines.githubBack(), 'GitHub answers again');
 });
+
+describe('what a factory step runs now (shown on the page, never printed)', () => {
+  const all = {
+    plan: lines.stepPlan(12, { kind: 'checks', items: ['npm test', 'npm run lint'], heldOut: 2, usualMs: 130_000 }),
+    started: lines.itemStarted(12, 1),
+    ended: lines.itemEnded(12, 1, false),
+    output: lines.itemOutput(12, 'ok 1'),
+  };
+
+  test('each line reads back what its writer made, with and without a target', () => {
+    const { readStepDetail } = lines;
+    assert.deepEqual(readStepDetail(all.plan), { issue: 12, event: 'plan', kind: 'checks', items: ['npm test', 'npm run lint'], heldOut: 2, usualMs: 130_000 });
+    assert.deepEqual(readStepDetail(all.started), { issue: 12, event: 'started', item: 1 });
+    assert.deepEqual(readStepDetail(all.ended), { issue: 12, event: 'ended', item: 1, ok: false });
+    assert.deepEqual(readStepDetail(`job-search ${all.output}`), { issue: 12, target: 'job-search', event: 'output', text: 'ok 1' });
+    assert.deepEqual(readStepDetail(lines.stepPlan(3, { kind: 'setup', items: ['npm ci'] })), { issue: 3, event: 'plan', kind: 'setup', items: ['npm ci'], heldOut: 0, usualMs: null });
+  });
+
+  test('no other reader takes them, whatever the output says, and their reader takes no other line', () => {
+    const texts = [...Object.values(samples), 'warning: x', 'stopped', '#12 implement done', 'web #12 implement done', '\n#12 implement done', '\r#12 implement done', '#12 could not x'];
+    for (const line of [...Object.values(all), ...texts.map((t) => lines.itemOutput(12, t))]) {
+      for (const at of [line, `web ${line}`]) {
+        for (const [kind, read] of Object.entries({ ...readers, target: lines.readWarningTarget, couldNot: lines.readCouldNot })) assert.equal(read(at), null, `${kind} read ${at}`);
+        assert.ok(!at.includes('\n'));
+      }
+    }
+    for (const line of [...Object.values(samples), '#12 factory detail: not json', '#12 factory detail: null']) assert.equal(lines.readStepDetail(line), null, line);
+  });
+
+  test('output loses its colours and control characters, keeps the last of what a progress bar wrote, and is cut at 200 characters', () => {
+    const text = (t) => /** @type {any} */ (lines.readStepDetail(lines.itemOutput(12, t))).text;
+    assert.equal(text('\x1b[32m✔\x1b[39m\tpasses\x07 \x1b]0;title\x07now\u202e'), '✔ passes now');
+    assert.equal(text('10%\r50%\r100%\r'), '100%');
+    assert.equal(text('x'.repeat(200)), 'x'.repeat(200));
+    assert.equal(text('😀'.repeat(201)), `${'😀'.repeat(199)}…`);
+    assert.equal(text(`\x1b[31m${'y'.repeat(1_000_000)}`), `${'y'.repeat(199)}…`);
+    assert.equal(text('  indented  '), '  indented');
+  });
+
+  test('a command over more lines is one line in the plan', () => {
+    const { items } = /** @type {any} */ (lines.readStepDetail(lines.stepPlan(12, { kind: 'checks', items: ['sh -c cd web\n  npm test\x1b[2J'] })));
+    assert.deepEqual(items, ['sh -c cd web npm test']);
+  });
+});

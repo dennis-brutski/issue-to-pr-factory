@@ -73,7 +73,7 @@ test('the Now bar shows the step, its kind, its time and the command', () => {
   expect(now.find('.chip').text()).toBe('factory');
   expect(now.find('[data-step-time]').text()).toBe('0:07');
   expect(now.find('[data-now-title]').text()).toBe('npm test');
-  expect(card.findAll('.sa .code li').map((l) => l.text())).toEqual(['$ npm test']);
+  expect(card.find('.sa [data-sentence]').text()).toBe('npm test');
 });
 
 test('the Now bar shows the description of a command; the step area all its lines', () => {

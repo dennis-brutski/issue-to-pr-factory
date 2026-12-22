@@ -2,6 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { screen, cells, fit } from '../lib/screen.mjs';
+import { stepPlan, itemStarted, itemEnded, itemOutput } from '../lib/log-lines.mjs';
 
 const ESC = '\u001b[';
 const T = '12:00:00';
@@ -1170,3 +1171,15 @@ describe('a target in front of the issue (one factory, several targets)', () => 
     assert.match(show(T, 'api #1 explore promoted: queued'), /https:\/\/github\.com\/me\/api\/issues\/1$/);
   }));
 });
+
+test('what a factory step runs now is never printed, and the footer stays as it is', () => noColour(() => {
+  const details = [stepPlan(9, { kind: 'checks', items: ['npm test'], heldOut: 1, usualMs: 1000 }), itemStarted(9, 0), itemOutput(9, '#9 implement done'), itemOutput(9, 'warning: x'), itemEnded(9, 0, true)];
+  for (const columns of [undefined, 80]) {
+    const { show } = setup({ columns });
+    show(T, 'web #9 implement started');
+    show(T, 'web #9 factory step: checks');
+    const footer = show.footer();
+    for (const line of details) for (const at of [line, `web ${line}`]) assert.equal(show(T, at), null, at);
+    assert.deepEqual(show.footer(), footer);
+  }
+}));

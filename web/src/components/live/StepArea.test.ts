@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
@@ -17,6 +17,20 @@ function runOf(activity: Activity[], over: Partial<Run> = {}): Run {
   return makeRun({ steps, session: 'implement', step: last?.text ?? null, lastStepAt: last?.at ?? null, activity, ...over });
 }
 
+type Item = NonNullable<Activity['detail']>['items'][number];
+/** An entry of a factory step: `from` and `to` are seconds ago, null for one that has not started or ended. */
+const item = (name: string, from: number | null = null, to: number | null = null, ok = true, more: Partial<Item> = {}): Item => ({
+  name, startedAt: from === null ? null : NOW - from * 1000, endedAt: to === null ? null : NOW - to * 1000, ok: to === null ? null : ok, ...more,
+});
+const HELD_OUT = { heldOut: 2 };
+
+/** A run in one of the factory's own steps, started `ago` seconds ago. */
+function factoryRun(name: string, detail?: Partial<Activity['detail']>, ago = 65, after: Activity[] = []): Run {
+  const at = NOW - ago * 1000;
+  const entry: Activity = { session: 'factory', text: name, at, ...(detail ? { detail: { kind: 'checks', items: [], output: [], usualMs: null, ...detail } } : {}) };
+  return makeRun({ steps: [{ name, kind: 'factory', at, failed: false }], step: name, lastStepAt: at, activity: [entry, ...after] });
+}
+
 /** The step area of a run, with what decides its step. */
 function show(first: Run, phone = false) {
   const run = ref(first);
@@ -26,6 +40,8 @@ function show(first: Run, phone = false) {
 }
 
 const lines = ({ area }: Pick<ReturnType<typeof show>, 'area'>) => area.findAll('.code li').map((l) => l.element.textContent);
+
+enableAutoUnmount(afterEach);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -54,9 +70,12 @@ test('a command with no description has its first line as the title', () => {
   expect(lines({ area })).toEqual(['cd web', 'npm test']);
 });
 
-test('a factory step gets a $; Read shows its path', () => {
-  const factory = makeRun({ steps: [{ name: 'checks', kind: 'factory', at: NOW, failed: false }], step: 'npm test', activity: [{ session: 'factory', text: 'npm test', at: NOW }] });
-  expect(lines(show(factory))).toEqual(['$ npm test']);
+test('a factory step with nothing to list has one sentence; Read shows its path', () => {
+  const { area } = show(factoryRun('push'));
+  expect(area.find('[data-title]').text()).toBe('Push');
+  expect(area.find('[data-meta]').text()).toBe('factory · step 1');
+  expect(area.find('[data-sentence]').text()).toBe("Pushes the checked commit to the issue's branch on GitHub. If GitHub has a problem, it tries up to 3 times.");
+  expect(area.text()).not.toContain('$');
   expect(lines(show(runOf([line('📖 lib/a.mjs', NOW)])))).toEqual(['lib/a.mjs']);
 });
 
@@ -158,4 +177,79 @@ test('on a phone the newer count goes into the meta line', async () => {
 
 test('no running step and nothing picked: no area', () => {
   expect(show(makeRun()).area.find('.sa').exists()).toBe(false);
+});
+
+const text = (area: ReturnType<typeof show>['area'], part: string) => area.findAll(`[data-${part}]`).map((e) => e.text());
+
+test('running checks: which one of how many, the finished ones folded with their time, its output, and what is next', () => {
+  const { area } = show(factoryRun('checks', {
+    items: [item('npm test', 65, 20), item('npm run lint', 20, 13), item('npm run typecheck', 13), item('npm --prefix web run lint'), item('a'), item('b'), item('c')],
+    output: ['> tsc -p', '  <b>not html</b>'],
+  }));
+  expect(text(area, 'title')).toEqual(['Check 3 of 7']);
+  expect(text(area, 'meta')).toEqual(['factory · step 1']);
+  expect(text(area, 'done')).toEqual(['npm test, npm run lint52s']);
+  expect(text(area, 'running')).toEqual(['npm run typecheck13s']);
+  expect(area.findAll('[data-output] li').map((l) => l.element.textContent)).toEqual(['> tsc -p', '  <b>not html</b>']);
+  expect(text(area, 'next')).toEqual(['npm --prefix web run lint, then 3 more']);
+  expect(area.findAll('[role="img"]').map((i) => i.attributes('aria-label'))).toEqual(['finished', 'running', 'next']);
+});
+
+test('setup counts its commands; the last one has nothing after it, and the first nothing before it', () => {
+  const { area } = show(factoryRun('setup', { kind: 'setup', items: [item('npm ci', 5), item('npm run build')] }));
+  expect(text(area, 'title')).toEqual(['Setup 1 of 2']);
+  expect(area.find('[data-done]').exists()).toBe(false);
+  expect(text(area, 'next')).toEqual(['npm run build']);
+  const last = show(factoryRun('setup', { kind: 'setup', items: [item('npm ci', 65, 60), item('npm run build', 60)] })).area;
+  expect(last.find('[data-next]').exists()).toBe(false);
+});
+
+test('the running time goes on; a check with no output so far says so', async () => {
+  const { area } = show(factoryRun('checks', { items: [item('bash tool/check.sh', 18), item('2 held-out checks', null, null, true, HELD_OUT)] }));
+  expect(text(area, 'title')).toEqual(['Check 1 of 1']);
+  expect(text(area, 'note')).toEqual(['No output yet.']);
+  expect(text(area, 'next')).toEqual(['2 held-out checks']);
+  vi.advanceTimersByTime(60_000);
+  await nextTick();
+  expect(text(area, 'running')).toEqual(['bash tool/check.sh1m 18s']);
+});
+
+test('the held-out checks are one entry with a sentence, and no output line', () => {
+  const { area } = show(factoryRun('checks and held-out checks', { items: [item('bash tool/check.sh', 27, 3), item('2 held-out checks', 3, null, true, HELD_OUT)] }));
+  expect(text(area, 'title')).toEqual(['Held-out checks']);
+  expect(text(area, 'meta')).toEqual(['factory · 2 checks · step 1']);
+  expect(text(area, 'running')).toEqual(['2 held-out checks3s']);
+  expect(text(area, 'note')).toEqual(['Tests the agents never see. Their names and output stay off this page.']);
+});
+
+test('tests on the base: the running file, the finished ones, how many are left, and what the step is for', () => {
+  const { area } = show(factoryRun('tests on the base', { kind: 'files', items: [item('test/run.test.mjs', 9, 4, false), item('test/checks.test.mjs', 4), item('c'), item('d'), item('e')] }));
+  expect(text(area, 'title')).toEqual(['File 2 of 5']);
+  expect(text(area, 'done')).toEqual(['test/run.test.mjs5s']);
+  expect(text(area, 'running')).toEqual(['test/checks.test.mjs4s']);
+  expect(text(area, 'note')).toEqual(['Runs the new and changed tests on the old code. A test that passes there does not prove the change.']);
+  expect(text(area, 'next')).toEqual(['3 more files']);
+});
+
+test('a finished step picked from the list has every command with its time, the failed one, and those not run', async () => {
+  const run = factoryRun('checks and held-out checks', { items: [item('npm test', 65, 13), item('npm run lint', 13, 10, false), item('npm run e2e'), item('2 held-out checks', null, null, true, HELD_OUT)] },
+    65, [line('📖 a.ts', NOW - 5000)]);
+  const { area, step } = show(run);
+  step.pick(run.activity[0]);
+  await nextTick();
+  expect(text(area, 'title')).toEqual(['Checks']);
+  expect(text(area, 'meta')).toEqual(['factory · 5 checks · 1m · step 1']);
+  expect(text(area, 'item')).toEqual(['npm test52s', 'npm run lintfailed3s', 'npm run e2enot run', '2 held-out checksnot run']);
+  await area.find('.sa-b').trigger('keydown', { key: 'Escape' });
+  expect(step.following).toBe(true);
+});
+
+test('finished tests on the base say which files passed there', async () => {
+  const run = factoryRun('tests on the base', { kind: 'files', items: [item('a.test.mjs', 9, 4, false), item('b.test.mjs', 4, 2)] }, 9, [line('📖 a.ts', NOW - 2000)]);
+  const { area, step } = show(run);
+  step.pick(run.activity[0]);
+  await nextTick();
+  expect(text(area, 'item')).toEqual(['a.test.mjsfailed there5s', 'b.test.mjspassed there2s']);
+  expect(text(area, 'meta')).toEqual(['factory · 2 files · 7s · step 1']);
+  expect(text(area, 'note')).toEqual(['Runs the new and changed tests on the old code. A test that passes there does not prove the change.']);
 });
