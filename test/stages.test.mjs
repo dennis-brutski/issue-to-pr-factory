@@ -19,6 +19,7 @@ import factory from './fixtures/factory-target.mjs';
 import { agentSettings } from '../lib/agent.mjs';
 import { parse } from '../lib/pr-body.mjs';
 import { tempDir } from './fakes/tmp.mjs';
+import { readStepDetail } from '../lib/log-lines.mjs';
 import { fakeGh, notFaked } from './fakes/gh.mjs';
 import { runBoard } from '../lib/runs.mjs';
 /** @import { Deps } from '../lib/stages.mjs' */
@@ -4021,4 +4022,16 @@ test("with a bot, the last stop is the bot's, not the owner's", () => {
   const said = (author) => ({ author, body: stop, at: '2026-11-02T10:00:00Z' });
   assert.equal(lastStopReason({ comments: [said('dennis-factory')] }, cfg), stop);
   assert.equal(lastStopReason({ comments: [said(config.owner)] }, cfg), '');
+});
+
+test('setup tells the page its commands, the running one and its output', async () => {
+  const d = fakes({ agent: [gate(40, ['Which screen?'])] }), logs = [];
+  d.deps.log = (m) => logs.push(m);
+  d.deps.runSetup = async (dir, cfg, port, gitDir, { report }) => { report.started(0); report.line('added 3 packages'); report.ended(0, true); return { ok: true, failed: null, output: '' }; };
+  await runItem(issue, 'implement', d.deps, 4201);
+  const events = logs.map(readStepDetail).filter((e) => e !== null).map(({ issue: _, ...e }) => e);
+  assert.deepEqual(events, [
+    { event: 'plan', kind: 'setup', items: d.deps.cfg.setup.map(([c, a]) => [c, ...a].join(' ')), heldOut: 0, usualMs: null },
+    { event: 'started', item: 0 }, { event: 'output', text: 'added 3 packages' }, { event: 'ended', item: 0, ok: true },
+  ]);
 });

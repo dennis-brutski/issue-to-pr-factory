@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, existsSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -359,4 +359,56 @@ test("inside the held-out checks the working folder has the worktree's path and 
   const { dir } = await repoWithIgnored();
   const r = await runChecks(dir, heldOutCfg(`test "$(pwd)" = '${dir}' && test -f node_modules/dep/index.js && test -f a.txt`), 4201, undefined, { home: tmpdir() });
   assert.equal(r.ok, true, r.output);
+});
+
+// What the checks tell while they run (the cockpit's step details): each command by its place, and its output.
+describe('runChecks and runSetup report what they run', () => {
+  const recorder = () => {
+    const events = [];
+    return { events, report: { started: (i) => events.push(['started', i]), ended: (i, ok) => events.push(['ended', i, ok]), line: (l) => events.push(['line', l]) } };
+  };
+  // A fake confined run: prints its command, and fails for "bad".
+  const confined = async (cmd, args, opts) => { opts.onLine?.(`${cmd} prints`); return { code: cmd === 'bad' ? 1 : 0, stdout: `${cmd} prints\n`, stderr: '', timedOut: false }; };
+
+  test('each check as it starts and ends, with its output between; nothing after a failed one', async () => {
+    const { events, report } = recorder();
+    const r = await runChecks('/w', { ...config, checks: [['a', []], ['bad', ['x']], ['c', []]] }, 4201, undefined, { confined, report });
+    assert.equal(r.failed, 'bad x');
+    assert.deepEqual(events, [['started', 0], ['line', 'a prints'], ['ended', 0, true], ['started', 1], ['line', 'bad prints'], ['ended', 1, false]]);
+  });
+
+  test('setup too, with and without the proxy', async () => {
+    const { events, report } = recorder();
+    await runSetup('/w', { ...config, setupHosts: null, setup: [['a', []]] }, 4201, undefined, { confined, report });
+    assert.deepEqual(events, [['started', 0], ['line', 'a prints'], ['ended', 0, true]]);
+    const f = fakeSetup();
+    events.length = 0;
+    await runSetup('/w', { ...config, setupHosts: ['x.com'], setup: [['a', []]] }, 4201, undefined, { start: f.deps.start, confined, report });
+    assert.deepEqual(events, [['started', 0], ['line', 'a prints'], ['ended', 0, true]]);
+  });
+
+  test('the held-out checks are one entry, and their output is not even asked for', async () => {
+    const held = tempDir('held-'), asked = [];
+    const cfg = { ...config, runDir: '/r', heldOutDir: held, checks: [['a', []]], heldOutChecks: [['h1', []], ['h2', []]] };
+    const spy = async (cmd, args, opts) => { asked.push([cmd, typeof opts.onLine]); return confined(cmd, args, opts); };
+    const inCopy = async (dir, fn) => fn('/tmp/copy-1');
+    const { events, report } = recorder();
+    await runChecks('/w', cfg, 4201, undefined, { confined: spy, inCopy, home: tmpdir(), report });
+    assert.deepEqual(events, [['started', 0], ['line', 'a prints'], ['ended', 0, true], ['started', 1], ['ended', 1, true]]);
+    assert.deepEqual(asked, [['a', 'function'], ['h1', 'undefined'], ['h2', 'undefined']]);
+    events.length = 0;
+    await runChecks('/w', { ...cfg, checks: [], heldOutChecks: [['bad', []]] }, 4201, undefined, { confined, inCopy, home: tmpdir(), report });
+    assert.deepEqual(events, [['started', 0], ['ended', 0, false]]);
+    events.length = 0;
+    await runChecks('/w', { ...cfg, checks: [], heldOutDir: '/outside' }, 4201, undefined, { confined, inCopy, home: tmpdir(), report });
+    assert.deepEqual(events, [['started', 0], ['ended', 0, false]], 'refused held-out checks failed');
+  });
+
+  test('a line reaches the report before its command ends', real, async () => {
+    const dir = tempDir('confine-lines-'), at = {};
+    const report = { started: () => {}, ended: () => { at.ended = Date.now(); }, line: (l) => { at[l] = Date.now(); } };
+    const r = await runChecks(dir, { ...config, checks: [['sh', ['-c', 'echo first; sleep 0.5; echo last']]] }, 4201, undefined, { report });
+    assert.equal(r.ok, true, r.output);
+    assert.ok(at.ended - at.first >= 400, JSON.stringify(at));
+  });
 });

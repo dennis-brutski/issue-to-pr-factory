@@ -12,6 +12,9 @@ import { fakeGh } from './fakes/gh.mjs';
 import { tempDir } from './fakes/tmp.mjs';
 import { readFileSync } from 'node:fs';
 import { timed as timedStep } from '../lib/run.mjs';
+import { tmpdir } from 'node:os';
+import { runChecks } from '../lib/checks.mjs';
+import { cockpit } from '../lib/cockpit.mjs';
 
 const T = '2026-11-01T10:00:00Z', T2 = '2026-11-01T11:00:00Z';
 const issue = {
@@ -328,4 +331,55 @@ test('timed writes the stage it is given on its step in steps.jsonl, and none wh
   assert.equal(typeof setup.ms, 'number');
   assert.ok(!Number.isNaN(Date.parse(setup.start)));
   assert.deepEqual([checks.step, checks.ok, 'stage' in checks], ['checks', false, false]);
+});
+
+describe('a run tells the page what its factory steps run', () => {
+  const HELD = 'HELD-OUT-MARKER';
+  // A fake sandbox: normal checks print their command; a held-out one prints the marker.
+  const confined = async (cmd, args, opts) => {
+    const said = `${cmd} ${args.join(' ')}`.includes(HELD) ? HELD : `${cmd} prints`;
+    opts.onLine?.(said);
+    return { code: 0, stdout: `${said}\n`, stderr: '', timedOut: false };
+  };
+  // A run whose checks report over that sandbox, its cockpit state and its log lines.
+  function told(cfg, ws = {}) {
+    const o = opened(issue, [], { preparePush: async () => ({ sha: 'abc', reattached: false }), push: async () => {}, ...ws });
+    const view = cockpit({ repo: 'o/r' }), { log } = o.run.deps;
+    view.feed('#1 implement started', 1);
+    o.run.deps.log = (m) => { log(m); view.feed(m, Date.now()); };
+    Object.assign(o.run.cfg, { heldOutChecks: [] }, cfg);
+    o.run.deps.runChecks = (dir, c, port, gitDir, deps) => runChecks(dir, c, port, gitDir, { ...deps, confined, inCopy: async (d, fn) => fn(d), home: tmpdir() });
+    const detail = (text) => view.state().runs[0].activity.find((a) => a.text === text)?.detail;
+    return { ...o, view, detail };
+  }
+
+  test('the checks: their commands, the usual time, and the held-out ones only as a count', async () => {
+    const o = told({ checks: [['npm', ['test']], ['npm', ['run', 'lint']]], heldOutDir: tempDir('held-'), heldOutChecks: [['sh', ['-c', `echo ${HELD}`]], [HELD, []]] });
+    const past = join(o.run.logs, '..', 'issue-77');
+    mkdirSync(past, { recursive: true });
+    writeFileSync(join(past, 'steps.jsonl'), `${JSON.stringify({ step: 'checks', start: T, ms: 130_000, ok: true, commands: ['npm test', 'npm run lint'], heldOut: 2 })}\n`);
+    await o.run.verifyAndPush();
+    const d = o.detail('checks and held-out checks');
+    assert.equal(d.usualMs, 130_000);
+    assert.deepEqual(d.items.map((i) => [i.name, i.ok]), [['npm test', true], ['npm run lint', true], ['2 held-out checks', true]]);
+    assert.ok(o.logs.some((l) => l.includes('npm prints')), 'the output of a normal check is told');
+    assert.ok(!o.logs.join('\n').includes(HELD), 'a held-out command or its output is in a log line');
+    assert.ok(!JSON.stringify(o.view.state()).includes(HELD));
+  });
+
+  test('without history there is no usual time', async () => {
+    const o = told({ checks: [['npm', ['test']]] });
+    await o.run.verifyAndPush();
+    assert.equal(o.detail('checks').usualMs, null);
+  });
+
+  test('tests on the base: each file as it runs, and which ones passed there', async () => {
+    const files = ['test/a.test.mjs', 'test/helper.mjs', 'test/b.test.mjs'];
+    const o = told({ checks: [], testFiles: [['node', ['{files}']]], testSupport: [] }, { testsOnBase: async (dir, sha, dirs, fn) => fn(files) });
+    o.run.deps.runTestFiles = async (dir, cfg, port, gitDir, [file]) => ({ passed: file.includes('b.') ? [file] : [], timedOut: null });
+    await o.run.verifyAndPush({ base: { sha: 'b' } });
+    const d = o.detail('tests on the base');
+    assert.deepEqual([d.kind, d.usualMs], ['files', null]);
+    assert.deepEqual(d.items.map((i) => [i.name, i.ok]), [['test/a.test.mjs', false], ['test/b.test.mjs', true]]);
+  });
 });
