@@ -1,13 +1,11 @@
-// The fake factory that `npm run shots` and `npm run e2e` run the built page against: the built page, any other path
-// its index, and the cockpit's real routes (lib/cockpit-api.mjs), for one target, score-pad, over a fake GitHub kept in memory and log folders in a
-// temp folder. With `repos` it serves three targets, as the prototype does: score-pad, job-search and issue-to-pr-factory,
-// which a fatal error halted, and knows gin-rummy-vs-llm, paused. It records each request it gets. Writes change the fake GitHub (a retried item leaves the inbox) and the
+// The fake factory that `npm run shots` and `npm run e2e` run the built page against: the factory's own web server
+// (lib/web.mjs) with the built page and the cockpit's real routes (lib/cockpit-api.mjs), for one target, score-pad, over a fake GitHub kept in memory
+// and log folders in a temp folder. As with the factory, only a browser that opened its link gets in. With `repos` it serves three targets, as the prototype does: score-pad, job-search and issue-to-pr-factory,
+// which a fatal error halted, and knows gin-rummy-vs-llm, paused. Writes change the fake GitHub (a retried item leaves the inbox) and the
 // settings file in the temp folder, until it is closed.
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { config } from '../../config.mjs';
 import { cockpitTargets, targetCockpit } from '../../lib/cockpit-api.mjs';
 import { cockpit } from '../../lib/cockpit.mjs';
@@ -18,8 +16,8 @@ import {
 import { logPath } from '../../lib/sessions.mjs';
 import { type Config, DEFAULTS } from '../../lib/settings.mjs';
 import { fence, list } from '../../lib/text.mjs';
-import { WRITES } from '../../lib/web-auth.mjs';
-import { match, readJson } from '../../lib/web-routes.mjs';
+import { startWeb } from '../../lib/web.mjs';
+import { newToken } from '../../lib/web-auth.mjs';
 import { paths } from '../../lib/workspace.mjs';
 
 /** The factory steps #219 can be in: running checks, one with no output yet, one that takes longer than usual, the held-out ones, tests on the base, a push. */
@@ -444,19 +442,8 @@ function fakeGh(hub: GitHub, cfg: Config) {
   } satisfies Gh;
 }
 
-const TYPES: Record<string, string> = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.woff': 'font/woff', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-};
-
-// lib/web.mjs's answer to a route that throws.
-const FAILED = 'the cockpit hit an error; see the terminal';
-
-/** A request the fake API got: `query` is the search part with its `?` ('' for none), `body` null when there was none. */
-export type Got = { method: string; path: string; query: string; contentType: string | null; body: unknown };
-
-/** A running fake API: its address, every request it got so far (oldest first), and how to stop it. */
-export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, text: string): void; addOutput(issue: number, text: string): void; close(): Promise<void> };
+/** A running fake API: its address, the link that logs a browser in (it holds the token), and how to feed and stop it. */
+export type FakeApi = { base: string; link: string; addStep(issue: number, text: string): void; addOutput(issue: number, text: string): void; close(): Promise<void> };
 
 /**
  * Starts the fake factory on a free port of 127.0.0.1, with its fake GitHub and its log folders in a new temp folder.
@@ -465,12 +452,11 @@ export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, te
  *   and knows a paused one; `scene` puts #219 in one of the factory's own steps; `liveLogs` keeps the logs of #214's run so
  *   far, so its steps can be opened on Live (they then count in History and Stats too)
  * @returns the running server; each one starts from the same data. `addStep` logs a step of a running run and
- *   sends the new state to each open live stream; it throws when the issue does not run. `addOutput` does the same with a
+ *   sends the new state to each open live stream, grouped as the factory's server does; it throws when the issue does not run. `addOutput` does the same with a
  *   line of its running check. `close` stops it and deletes its temp folder.
  */
 export async function startFakeApi(options: { dist: string; history?: 'answer' | 'hang' | 'throw'; repos?: boolean; scene?: Scene; liveLogs?: boolean }): Promise<FakeApi> {
   const { dist } = options;
-  const requests: Got[] = [];
   const now = Date.now();
   const dir = mkdtempSync(join(tmpdir(), 'cockpit-fake-'));
   const runDir = join(dir, 'runs', 'score-pad');
@@ -481,7 +467,6 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   const file = { ...DEFAULTS, ...config, ...LOCAL, ...TARGET, target: TARGET_NAME, runDir } as unknown as Config;
   const cfg = { ...file };
   const repos = options.repos ?? false;
-  const streams = new Set<ServerResponse>(); // the open live streams
   // The factory's own state, fed its log lines as factory.mjs does.
   const view = cockpit(repos
     ? { repo: `${SERVED.length} repos`, repos: Object.fromEntries(SERVED.map((t) => [t.target, t.repo])) }
@@ -517,87 +502,24 @@ export async function startFakeApi(options: { dist: string; history?: 'answer' |
   if (options.history === 'hang') routes['GET /api/history'] = () => new Promise(() => {});
   if (options.history === 'throw') routes['GET /api/history'] = async () => { throw new Error('the history broke'); };
 
-  async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
-    const method = req.method ?? 'GET';
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const text = Buffer.concat(chunks).toString('utf8');
-    let body: unknown = null;
-    if (text) {
-      try {
-        body = JSON.parse(text);
-      } catch {
-        body = text;
-      }
-    }
-    const contentType = req.headers['content-type'] ?? null;
-    requests.push({ method, path: url.pathname, query: url.search, contentType, body });
-
-    // As the factory's server does (lib/web.mjs): a write that is not JSON is refused, and an empty body reads as {}.
-    const send = (status: number, answer: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify(answer));
-    };
-    const route = match(method, url.pathname, routes);
-    if (!route) return send(404, { error: 'not found' });
-    let parsed: unknown = {};
-    if (WRITES.includes(method.toUpperCase())) {
-      if ((contentType ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') return send(400, { error: 'send the body as application/json' });
-      const read = readJson(text);
-      if ('error' in read) return send(400, { error: read.error });
-      parsed = read.value;
-    }
-    // A route that throws answers 500, as lib/web.mjs does, instead of leaving the request open.
-    try {
-      const reply = await route.handler({ params: route.params, body: parsed, query: url.searchParams });
-      send(reply.status, reply.body);
-    } catch (e) {
-      console.error(`fake api: ${method} ${url.pathname} failed: ${e instanceof Error ? e.message : String(e)}`);
-      if (!res.headersSent) send(500, { error: FAILED });
-      else res.destroy();
-    }
-  }
-
-  const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (url.pathname === '/api/events') {
-      requests.push({ method: req.method ?? 'GET', path: url.pathname, query: url.search, contentType: null, body: null });
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-      res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
-      streams.add(res);
-      res.on('close', () => streams.delete(res));
-      return; // kept open, as the factory does
-    }
-    if (url.pathname.startsWith('/api/')) {
-      void api(req, res, url);
-      return;
-    }
-    const file = join(dist, url.pathname);
-    const found = file.startsWith(dist) && existsSync(file) && statSync(file).isFile() ? file : join(dist, 'index.html');
-    res.writeHead(200, { 'content-type': TYPES[extname(found)] ?? 'application/octet-stream' });
-    createReadStream(found).pipe(res);
-  });
+  const web = await startWeb({ port: 0, state: view.state, dist, token: newToken(), routes, log: (line) => console.error(`fake api: ${line}`) });
 
   /** Logs a line about a running run and sends the new state to each open stream. */
   const tell = (issue: number, line: (session: string) => string) => {
     const run = view.state().runs.find((r) => r.issue === issue && r.status === 'running');
     if (!run) throw new Error(`#${issue} does not run`);
     targetLog(run.target ?? TARGET_NAME, (msg) => view.feed(msg, Date.now()))(line(run.session ?? 'factory'));
-    for (const res of streams) res.write(`event: state\ndata: ${JSON.stringify(view.state())}\n\n`);
+    web.changed();
   };
 
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return {
-    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    requests,
+    base: web.url,
+    link: web.link,
     addStep: (issue, text) => tell(issue, (session) => step(issue, session, text)),
     addOutput: (issue, text) => tell(issue, () => itemOutput(issue, text)),
-    close: () => new Promise<void>((done) => {
-      server.close(() => {
-        rmSync(dir, { recursive: true, force: true });
-        done();
-      });
-      server.closeAllConnections();
-    }),
+    close: async () => {
+      await web.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
   };
 }

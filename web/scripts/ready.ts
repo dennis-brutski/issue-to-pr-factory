@@ -1,5 +1,17 @@
-// What `npm run shots` and `npm run docshots` share: how to open a screen of the page and wait until it has its data.
-import type { Page } from 'playwright';
+// What the scripts that drive the page in a browser share: how to log in, and how to open a screen and wait until it has its data.
+import type { BrowserContext, Page } from 'playwright';
+
+/**
+ * Logs a browser context in to a fake through its link, as the owner does. Do it once for each fake, before a page of it opens.
+ * Throws when the server does not take the link.
+ * @param context the browser context that gets the cookie
+ * @param link the fake's link, with its token
+ * @returns once the context has the cookie; no page is opened
+ */
+export async function logIn(context: BrowserContext, link: string): Promise<void> {
+  const answer = await context.request.get(link);
+  if (!answer.ok()) throw new Error(`the link was refused: ${answer.status()}`);
+}
 
 /**
  * What shows once Live has its data at this width: the inbox's cards under "Waits for you" (on a desk, where Live has
