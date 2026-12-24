@@ -349,7 +349,7 @@ describe('a run tells the page what its factory steps run', () => {
     o.run.deps.log = (m) => { log(m); view.feed(m, Date.now()); };
     Object.assign(o.run.cfg, { heldOutChecks: [] }, cfg);
     o.run.deps.runChecks = (dir, c, port, gitDir, deps) => runChecks(dir, c, port, gitDir, { ...deps, confined, inCopy: async (d, fn) => fn(d), home: tmpdir() });
-    const detail = (text) => view.state().runs[0].activity.find((a) => a.text === text)?.detail;
+    const detail = (text) => view.state().runs[0].steps.find((s) => s.name === text)?.detail;
     return { ...o, view, detail };
   }
 

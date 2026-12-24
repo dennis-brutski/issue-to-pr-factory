@@ -1,5 +1,5 @@
 // What Live shows of the factory's own steps: a sentence for each, and what one with commands or test files runs now.
-import type { RunSteps, StepDetail, StepItem } from '../types';
+import type { StepDetail, StepItem } from '../types';
 import { spacedDuration } from './format';
 
 const ON_BASE = 'Runs the new and changed tests on the old code. A test that passes there does not prove the change.';
@@ -106,21 +106,4 @@ export function stepView(name: string, detail: StepDetail, now: number, running:
     },
     list: [],
   };
-}
-
-/**
- * What the step area shows of finished checks whose activity line is gone: every command, from steps.jsonl. Their times are not kept.
- *
- * @param {string} name the step as the factory logs it
- * @param {RunSteps['steps'][number]} step
- * @returns {StepView | null} null for a step that did not log its commands
- */
-export function loggedChecks(name: string, { commands, heldOut, failed }: RunSteps['steps'][number]): StepView | null {
-  if (!commands) return null;
-  const names = [...commands, ...(heldOut ? [plural(heldOut, 'held-out check')] : [])];
-  // A failed check that is not one of the commands is a held-out one: the last entry.
-  const at = !failed ? names.length : commands.includes(failed) ? commands.indexOf(failed) : names.length - 1;
-  return { title: stepTitle(name), count: plural(commands.length + (heldOut ?? 0), 'check'), note: null, live: null, list: names.map((n, i): ListedItem => ({
-    name: n, word: i === at ? 'failed' : i > at ? 'not run' : '', tone: i === at ? 'fail' : i > at ? 'none' : 'done', time: '',
-  })) };
 }

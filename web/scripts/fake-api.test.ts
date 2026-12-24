@@ -331,7 +331,7 @@ test('a step for an issue that does not run is an error, not a step nobody sees'
 
 test('a finished checks step says what it ran and which one failed', async () => {
   const { runs } = await liveState(api);
-  const checks = runs[0].activity.find((a) => a.text === 'checks');
+  const checks = runs[0].steps.find((s) => s.name === 'checks');
   expect(checks?.detail?.items.map((i) => [i.name, i.ok])).toEqual([['npm test', true], ['npm run e2e', false]]);
 });
 
@@ -343,7 +343,7 @@ test.each([
   try {
     const run = (await liveState(fake)).runs.find((r) => r.issue === 219);
     expect(run?.step).toBe(step);
-    expect(run?.activity.at(-1)?.detail?.items.find((i) => i.startedAt !== null && i.endedAt === null)?.name).toBe(running);
+    expect(run?.steps.at(-1)?.detail?.items.find((i) => i.startedAt !== null && i.endedAt === null)?.name).toBe(running);
   } finally {
     await fake.close();
   }
@@ -353,7 +353,7 @@ test('a line of output added to a running check is in its step', async () => {
   const fake = await startFakeApi({ dist, scene: 'quiet' });
   try {
     fake.addOutput(219, 'ok 1');
-    expect((await liveState(fake)).runs.find((r) => r.issue === 219)?.activity.at(-1)?.detail?.output).toEqual(['ok 1']);
+    expect((await liveState(fake)).runs.find((r) => r.issue === 219)?.steps.at(-1)?.detail?.output).toEqual(['ok 1']);
   } finally {
     await fake.close();
   }
@@ -363,9 +363,9 @@ test('with liveLogs, the steps route has the running run of #214 only; without t
   expect((await call('GET', '/api/runs/score-pad/214/steps')).status).toBe(404);
   const live = await startFakeApi({ dist, liveLogs: true });
   try {
-    const { sessions, steps } = await (await ask(live, '/api/runs/score-pad/214/steps')).json();
+    const { sessions, ...rest } = await (await ask(live, '/api/runs/score-pad/214/steps')).json();
     expect(sessions.map((s: { name: string; output: { verdict?: string } }) => [s.name, s.output.verdict])).toEqual([['gate', undefined], ['implement', undefined], ['review', 'findings']]);
-    expect(steps.map((s: { step: string }) => s.step)).toEqual(['setup', 'checks']);
+    expect(rest).toEqual({});
   } finally {
     await live.close();
   }

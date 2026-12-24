@@ -1,5 +1,5 @@
 // The tool of an activity line, from the icon the factory puts in front of it (lib/agent.mjs).
-import type { Activity } from '../types';
+import type { Activity, RunStep, StepDetail } from '../types';
 import { sentenceOf, stepTitle } from './factoryStep';
 
 export type Tool = 'Read' | 'Bash' | 'Edit' | 'thinking' | 'factory' | 'other';
@@ -84,6 +84,16 @@ export function stepText(entry: Activity): { tool: Tool; title: string; lines: s
  * @returns {boolean}
  */
 export const canShow = (entry: Activity): boolean => toolOf(entry).tool !== 'thinking';
+
+/**
+ * What the factory step of an activity line runs or ran: the detail of the run's step with the same name and start time.
+ *
+ * @param {RunStep[]} steps the run's steps
+ * @param {Activity} entry
+ * @returns {StepDetail | null} null for a session's line, and for a step without commands or test files
+ */
+export const detailOf = (steps: RunStep[], entry: Activity): StepDetail | null =>
+  (entry.session === 'factory' && steps.find((s) => s.kind === 'factory' && s.name === entry.text && s.at === entry.at)?.detail) || null;
 
 /**
  * Whether two activity lines are the same step. The cockpit sends new copies with each state, so this compares values.

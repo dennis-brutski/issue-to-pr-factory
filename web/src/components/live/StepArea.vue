@@ -22,8 +22,8 @@ const now = useNow();
 const text = computed(() => (props.step.shown ? stepText(props.step.shown) : null));
 /** What a factory step with commands or test files runs; null for any other step. */
 const view = computed(() => {
-  const { shown, took } = props.step;
-  return shown?.detail ? stepView(shown.text, shown.detail, now.value, took === null) : null;
+  const { shown, detail, took } = props.step;
+  return shown && detail ? stepView(shown.text, detail, now.value, took === null) : null;
 });
 
 /** The pipeline step the reader opened: how it ended and its time under its name. */
