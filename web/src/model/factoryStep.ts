@@ -1,23 +1,113 @@
-// What Live shows of the factory's own steps: a sentence for each, and what one with commands or test files runs now.
-import type { StepDetail, StepItem } from '../types';
+// What the page shows of the factory's own steps: the one table of them, for the pipeline, Live and History, and what a
+// step with commands or test files runs now.
+import type { STEPS, StepName } from '../../../lib/steps.mjs';
+import type { HistoryIssue, StepDetail, StepItem } from '../types';
 import { spacedDuration } from './format';
 
 const ON_BASE = 'Runs the new and changed tests on the old code. A test that passes there does not prove the change.';
-const CHECKS = "Runs the target's checks on the branch.";
 const HELD_OUT = 'Tests the agents never see. Their names and output stay off this page.';
 
-/** What each step of FACTORY_STEPS (lib/log-lines.mjs) does. */
-const SENTENCES: Record<string, string> = {
-  setup: "Runs the target's setup commands.",
-  'waiting for a check slot': 'Another run is using the check slots. This one starts when a slot is free.',
-  brakes: 'Looks at what the branch changed, and stops it if it may not be pushed.',
-  checks: CHECKS,
-  'checks and held-out checks': CHECKS,
-  'tests on the base': ON_BASE,
-  push: "Pushes the checked commit to the issue's branch on GitHub. If GitHub has a problem, it tries up to 3 times.",
-  'pull request': 'Opens the pull request on GitHub.',
-  'auto-merge': 'Decides whether GitHub may merge the pull request by itself.',
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A step's record in steps.jsonl, as History gets it. */
+type StepRecord = HistoryIssue['runs'][number]['steps'][number];
+/** A step's name in steps.jsonl; never for a step the factory does not time. */
+type RecordOf<N extends StepName> = (typeof STEPS)[N] extends { record: infer R } ? R : never;
+interface OnLive {
+  /** The step of the stage's usual order whose place it takes: the steps after that one are still to come. null for a wait: the step before it keeps its place. */
+  place: StepName | null;
+  /** What it does, on Live. */
+  sentence: string;
+}
+/** On History: the step's name in steps.jsonl, its hover, and its detail line ('' for a record written before the counts). */
+interface OnHistory<R> { record: R; title: (s: StepRecord) => string; detail?: (s: StepRecord) => string }
+
+/**
+ * What the page shows of each of the factory's own steps. Its type comes from the list in lib/steps.mjs, so a step that
+ * is missing, unknown or under another steps.jsonl name fails the typecheck. Only the type: that module needs Node.
+ * The words are the page's, not in steps.jsonl, so runs already on disk read the same.
+ */
+const FACTORY_STEPS: { [N in StepName]: OnLive & ([RecordOf<N>] extends [never] ? { history?: undefined } : { history: OnHistory<RecordOf<N>> }) } = {
+  setup: {
+    place: 'setup',
+    sentence: "Runs the target's setup commands.",
+    history: { record: 'setup', title: () => "Runs the target's setup commands in the worktree, before the agent starts." },
+  },
+  'waiting for a check slot': {
+    place: null,
+    sentence: 'Another run is using the check slots. This one starts when a slot is free.',
+    history: { record: 'check slot', title: () => 'Waited for a free check slot: only maxParallelChecks check runs go at a time.' },
+  },
+  brakes: { place: 'brakes', sentence: 'Looks at what the branch changed, and stops it if it may not be pushed.' },
+  checks: {
+    place: 'checks',
+    sentence: "Runs the target's checks on the branch.",
+    history: {
+      record: 'checks',
+      title: (s) => ["Runs the target's checks on the branch before the push.", ...(s.commands ?? []),
+        ...(s.heldOut ? [`+ ${plural(s.heldOut, 'held-out check')}`] : [])].join('\n'),
+      detail: (s) => (s.commands ? [plural(s.commands.length + (s.heldOut ?? 0), 'check'), ...(s.failed ? [`failed: ${s.failed}`] : [])].join(' · ') : ''),
+    },
+  },
+  'tests on the base': {
+    place: 'checks',
+    sentence: ON_BASE,
+    history: {
+      record: 'testFiles',
+      title: () => "Runs the branch's new and changed test files on the base branch's code, one file at a time. "
+        + 'A test that passes there does not show the change works.',
+      detail: (s) => (s.files === undefined ? ''
+        : [plural(s.files, 'test file'), `${s.passed ?? 0} pass on the base`, ...(s.timedOut ? [`${s.timedOut} timed out`] : [])].join(' · ')),
+    },
+  },
+  push: { place: 'push', sentence: "Pushes the checked commit to the issue's branch on GitHub. If GitHub has a problem, it tries up to 3 times." },
+  'pull request': { place: 'pull request', sentence: 'Opens the pull request on GitHub.' },
+  'auto-merge': {
+    place: 'auto-merge', // in no order: it is last, after the pull request
+    sentence: 'Decides whether GitHub may merge the pull request by itself.',
+    history: { record: 'auto-merge', title: () => "Whether the pull request was handed to GitHub's auto-merge, and why not." },
+  },
 };
+
+/** The text of the checks when held-out ones run too. */
+const WITH_HELD_OUT: (typeof STEPS)['checks']['withHeldOut'] = 'checks and held-out checks';
+
+/**
+ * A step's name in the "now" bar and in the table: `checks` with or without held-out ones, so the name leaves room for the time.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export const stepLabel = (name: string): string => (name === WITH_HELD_OUT ? 'checks' : name);
+
+const isStep = (name: string): name is StepName => Object.hasOwn(FACTORY_STEPS, name);
+/** The table's row for a step as the factory logs it; undefined for a step it does not know. */
+const rowOf = (name: string) => {
+  const label = stepLabel(name);
+  return isStep(label) ? FACTORY_STEPS[label] : undefined;
+};
+
+/**
+ * The step whose place in the stage's usual order a factory step takes.
+ *
+ * @param {string} name the step as the factory logs it
+ * @returns {string | null} null for a wait, which has no place; an unknown step's own name
+ */
+export const placeOf = (name: string): string | null => {
+  const row = rowOf(name);
+  return row ? row.place : name;
+};
+
+/**
+ * What History shows of a timed step: its name, its hover and its detail line.
+ *
+ * @param {StepRecord} s its record in steps.jsonl
+ * @returns {{ name: string, title: string, detail: string }} an unknown step keeps its raw name and has no hover
+ */
+export function historyStep(s: StepRecord): { name: string; title: string; detail: string } {
+  const [name, row] = Object.entries(FACTORY_STEPS).find(([, { history }]) => history?.record === s.step) ?? [s.step];
+  return { name, title: row?.history?.title(s) ?? '', detail: s.result ?? row?.history?.detail?.(s) ?? '' };
+}
 
 /**
  * What a factory step does, in a sentence.
@@ -25,20 +115,11 @@ const SENTENCES: Record<string, string> = {
  * @param {string} name the step as the factory logs it
  * @returns {string | null} null for a step it does not know
  */
-export const sentenceOf = (name: string): string | null => (Object.hasOwn(SENTENCES, name) ? SENTENCES[name] : null);
-
-/**
- * A step's name in the "now" bar: `checks` with or without held-out ones, so the name leaves room for the time.
- *
- * @param {string} name
- * @returns {string}
- */
-export const stepLabel = (name: string): string => (name === 'checks and held-out checks' ? 'checks' : name);
+export const sentenceOf = (name: string): string | null => rowOf(name)?.sentence ?? null;
 
 /** A step's name as the step area's title. */
 export const stepTitle = (name: string): string => stepLabel(name).replace(/^./, (c) => c.toUpperCase());
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** One command or file of a finished step: `word` says how it ended, '' for a command that passed. */
 type ListedItem = { name: string; word: string; tone: 'done' | 'fail' | 'none'; time: string };
 

@@ -1,6 +1,7 @@
 // What the History pages show of past runs: the search and filters, the totals, the outcome, the timeline and the lanes.
 import type { HistoryIssue, HistoryItem } from '../types';
 import { AUTO_MERGE_RESULTS } from '../../../lib/log-lines.mjs';
+import { historyStep } from './factoryStep';
 import { duration, money, tokens } from './format';
 
 type Outcome = HistoryItem['outcome'];
@@ -101,30 +102,6 @@ export interface TimelineRow {
   decisions: { key: string; text: string }[];
 }
 
-type Step = IssueRun['steps'][number];
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const CHECKS = "Runs the target's checks on the branch before the push.";
-
-// The factory's steps by their steps.jsonl name (lib/run.mjs, lib/stages.mjs): the words shown, the hover, the detail line.
-// Mapped here, not in steps.jsonl, so runs already on disk read the same. A step written before the counts has no detail.
-const STEPS: Record<string, { name: string; title: (s: Step) => string; detail?: (s: Step) => string }> = {
-  setup: { name: 'setup', title: () => "Runs the target's setup commands in the worktree, before the agent starts." },
-  checks: {
-    name: 'checks',
-    title: (s) => [CHECKS, ...(s.commands ?? []), ...(s.heldOut ? [`+ ${plural(s.heldOut, 'held-out check')}`] : [])].join('\n'),
-    detail: (s) => (s.commands ? [plural(s.commands.length + (s.heldOut ?? 0), 'check'), ...(s.failed ? [`failed: ${s.failed}`] : [])].join(' · ') : ''),
-  },
-  testFiles: {
-    name: 'tests on the base',
-    title: () => "Runs the branch's new and changed test files on the base branch's code, one file at a time. "
-      + 'A test that passes there does not show the change works.',
-    detail: (s) => (s.files === undefined ? ''
-      : [plural(s.files, 'test file'), `${s.passed ?? 0} pass on the base`, ...(s.timedOut ? [`${s.timedOut} timed out`] : [])].join(' · ')),
-  },
-  'check slot': { name: 'waiting for a check slot', title: () => 'Waited for a free check slot: only maxParallelChecks check runs go at a time.' },
-  'auto-merge': { name: 'auto-merge', title: () => "Whether the pull request was handed to GitHub's auto-merge, and why not." },
-};
-
 // What an agent session does, by its session name (prompts/<name>.md): its hover, and Live's words for one still to come.
 const SESSIONS: Record<string, string> = {
   gate: 'Read the issue and the code, and judged whether it can be built as written. Changes no file.',
@@ -143,11 +120,6 @@ const SESSIONS: Record<string, string> = {
  */
 export const sessionSentence = (name: string): string => (Object.hasOwn(SESSIONS, name) ? SESSIONS[name] : '');
 
-const stepRow = (s: Step) => {
-  const known = Object.hasOwn(STEPS, s.step) ? STEPS[s.step] : undefined;
-  return { name: known?.name ?? s.step, title: known?.title(s) ?? '', detail: s.result ?? known?.detail?.(s) ?? '' };
-};
-
 const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
   if (!u) return '';
   const tin = u.tokensIn ?? 0;
@@ -163,7 +135,7 @@ const sessionDetail = (u: IssueRun['sessions'][number]['usage']): string => {
  */
 export function timelineOf(run: Pick<IssueRun, 'sessions' | 'steps' | 'waits'>, now = Date.now()): TimelineRow[] {
   const rows: TimelineRow[] = [
-    ...run.steps.map((s) => ({ kind: 'factory' as const, ...stepRow(s), at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, note: '', decisions: [] })),
+    ...run.steps.map((s) => ({ kind: 'factory' as const, ...historyStep(s), at: Date.parse(s.start), ms: Number(s.ms) || 0, failed: s.ok === false, note: '', decisions: [] })),
     ...run.sessions.map((s) => ({ kind: 'agent' as const, name: s.name, title: sessionSentence(s.name), at: s.at, ms: s.usage?.durationMs ?? 0, failed: false,
       detail: sessionDetail(s.usage), note: s.confidence === null ? '' : `confidence ${s.confidence}`, decisions: decisionsOf(s.output ?? null) })),
     ...run.waits.map((w) => ({ kind: 'wait' as const, name: 'waited for you', title: '', at: w.from, ms: Math.max(0, (w.to ?? now) - w.from), failed: false,

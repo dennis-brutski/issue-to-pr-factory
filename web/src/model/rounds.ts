@@ -1,5 +1,7 @@
 // A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
 import type { Run, RunStep, StepDetail } from '../types';
+import type { StepName } from '../../../lib/steps.mjs';
+import { placeOf } from './factoryStep';
 import { clock, duration } from './format';
 
 export type ShownStep = {
@@ -31,7 +33,7 @@ const AGENT = 'agent';
 const FACTORY = 'factory';
 
 /** Each stage's usual steps. Steps that happen only sometimes (fix, merge on a conflict, auto-merge) are left out. */
-const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
+const ORDERS: Record<string, ([string, typeof AGENT] | [StepName, typeof FACTORY])[]> = {
   implement: [
     ['setup', FACTORY], ['gate', AGENT], ['implement', AGENT], ['review', AGENT],
     ['brakes', FACTORY], ['checks', FACTORY], ['push', FACTORY], ['pull request', FACTORY],
@@ -41,33 +43,13 @@ const ORDERS: Record<string, [string, ShownStep['kind']][]> = {
   explore: [['setup', FACTORY], ['explore', AGENT]],
 };
 
-/**
- * Factory steps not in the orders, each with the step whose place it takes: the steps after that one are still to
- * come. null for a wait: the step before it keeps its place. Auto-merge is last, after the pull request.
- */
-const PLACES: Record<string, string | null> = {
-  'checks and held-out checks': 'checks',
-  'waiting for a check slot': null,
-  'tests on the base': 'checks',
-  'auto-merge': 'auto-merge',
-};
-
-/**
- * Whether the pipeline can place a factory step.
- *
- * @param {string} name the step's text, as the factory writes it
- * @returns {boolean}
- */
-export const knowsStep = (name: string): boolean =>
-  name in PLACES || Object.values(ORDERS).some((order) => order.some(([n, kind]) => kind === FACTORY && n === name));
-
 /** Seconds from one `Date.now()` time to another; never negative. */
 const secondsBetween = (from: number, to: number): number => Math.max(0, (to - from) / 1000);
 
 /** The steps still to come after the last step with a place (a wait has none), or the whole order when there is none. */
 function nextSteps(stage: string, steps: RunStep[]): ShownStep[] {
   const order = ORDERS[stage] ?? [];
-  const place = (s: RunStep): string | null => (s.kind === FACTORY && s.name in PLACES ? PLACES[s.name] : s.name);
+  const place = (s: RunStep): string | null => (s.kind === FACTORY ? placeOf(s.name) : s.name);
   const last = steps.findLast((s) => place(s) !== null);
   let from = 0;
   if (last) {

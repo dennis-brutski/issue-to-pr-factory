@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { FACTORY_STEPS } from '../../../lib/log-lines.mjs';
+import { STEPS } from '../../../lib/steps.mjs';
 import { sentenceOf, stepLabel } from './factoryStep';
 
 test('every step the factory writes has a sentence, and only a step it knows', () => {
-  for (const name of FACTORY_STEPS) expect(sentenceOf(name), name).toMatch(/^[A-Z].*\.$/);
+  for (const name of [...Object.keys(STEPS), STEPS.checks.withHeldOut]) expect(sentenceOf(name), name).toMatch(/^[A-Z].*\.$/);
   expect(sentenceOf('something new')).toBeNull();
 });
 
