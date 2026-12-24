@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 import { useLiveStep } from '../../composables/useLiveStep';
 import { rounds } from '../../model/rounds';
-import type { Activity, Run, RunSteps } from '../../types';
+import type { Activity, Run, RunSteps, StepDetail, StepItem } from '../../types';
 import { makeRun, makeSession, NOW, USAGE_LINE } from './fixtures';
 import StepArea from './StepArea.vue';
 
@@ -18,18 +18,17 @@ function runOf(activity: Activity[], over: Partial<Run> = {}): Run {
   return makeRun({ steps, session: 'implement', step: last?.text ?? null, lastStepAt: last?.at ?? null, activity, ...over });
 }
 
-type Item = NonNullable<Activity['detail']>['items'][number];
 /** An entry of a factory step: `from` and `to` are seconds ago, null for one that has not started or ended. */
-const item = (name: string, from: number | null = null, to: number | null = null, ok = true, more: Partial<Item> = {}): Item => ({
+const item = (name: string, from: number | null = null, to: number | null = null, ok = true, more: Partial<StepItem> = {}): StepItem => ({
   name, startedAt: from === null ? null : NOW - from * 1000, endedAt: to === null ? null : NOW - to * 1000, ok: to === null ? null : ok, ...more,
 });
 const HELD_OUT = { heldOut: 2 };
 
 /** A run in one of the factory's own steps, started `ago` seconds ago. */
-function factoryRun(name: string, detail?: Partial<Activity['detail']>, ago = 65, after: Activity[] = []): Run {
+function factoryRun(name: string, detail?: Partial<StepDetail>, ago = 65, after: Activity[] = []): Run {
   const at = NOW - ago * 1000;
-  const entry: Activity = { session: 'factory', text: name, at, ...(detail ? { detail: { kind: 'checks', items: [], output: [], usualMs: null, ...detail } } : {}) };
-  return makeRun({ steps: [{ name, kind: 'factory', at, failed: false }], step: name, lastStepAt: at, activity: [entry, ...after] });
+  const ran = detail ? { detail: { kind: 'checks' as const, items: [], output: [], usualMs: null, ...detail } } : {};
+  return makeRun({ steps: [{ name, kind: 'factory', at, failed: false, ...ran }], step: name, lastStepAt: at, activity: [{ session: 'factory', text: name, at }, ...after] });
 }
 
 /** The step area of a run, with what decides its step. */
@@ -256,17 +255,19 @@ test('finished tests on the base say which files passed there', async () => {
 });
 
 const ago = (s: number) => NOW - s * 1000;
-/** A run with steps of every kind: gate, review, failed checks with their activity line, fix, a second review, brakes, and a push that runs. */
+/** A run with steps of every kind: gate, review, failed checks with what they ran, fix, a second review, brakes, and a push that runs. */
 const PIPED = (over: Partial<Run> = {}) => makeRun({
   steps: [
     { name: 'gate', kind: 'agent', at: ago(900), failed: false }, { name: 'review', kind: 'agent', at: ago(800), failed: false },
-    { name: 'checks', kind: 'factory', at: ago(700), failed: true }, { name: 'fix', kind: 'agent', at: ago(600), failed: false },
+    { name: 'checks', kind: 'factory', at: ago(700), failed: true,
+      detail: { kind: 'checks', items: [item('npm test', 700, 660), item('npm run lint', 660, 650, false), item('npm run e2e')], output: [], usualMs: null } },
+    { name: 'fix', kind: 'agent', at: ago(600), failed: false },
     { name: 'review', kind: 'agent', at: ago(500), failed: false }, { name: 'brakes', kind: 'factory', at: ago(400), failed: false },
     { name: 'push', kind: 'factory', at: ago(5), failed: false },
   ],
   step: 'push', lastStepAt: ago(5),
   activity: [
-    { session: 'factory', text: 'checks', at: ago(700), detail: { kind: 'checks', items: [item('npm test', 700, 660), item('npm run lint', 660, 650, false), item('npm run e2e')], output: [], usualMs: null } },
+    { session: 'factory', text: 'checks', at: ago(700) },
     { session: 'factory', text: 'push', at: ago(5) },
   ], ...over,
 });
@@ -275,7 +276,6 @@ const LOGS: RunSteps = {
     makeSession('gate', ago(900), { confidence: 88, output: { confidence: 88, missing: [] } }), makeSession('review', ago(800)),
     makeSession('fix', ago(600), { output: null, usage: null }), makeSession('review', ago(500), { output: { verdict: 'clean', findings: [] } }),
   ],
-  steps: [{ step: 'checks', start: new Date(ago(700)).toISOString(), ms: 50_000, ok: false, commands: ['npm test', 'npm run lint', 'npm run e2e'], heldOut: 0, failed: 'npm run lint' }],
 };
 type Answer = { status?: number; body: unknown };
 
@@ -356,7 +356,7 @@ test('a read that fails shows its error, and opening the step again reads again'
   expect(urls).toHaveLength(2);
 });
 
-test('an opened factory step lists its commands from the activity, without a read; from the logs once its line is gone', async () => {
+test('an opened factory step lists its commands with their times without a read, also once its line is gone', async () => {
   const urls = answer({ body: LOGS });
   const s = show(PIPED());
   await openStep(s, 'checks');
@@ -366,8 +366,21 @@ test('an opened factory step lists its commands from the activity, without a rea
   const gone = show(PIPED({ activity: PIPED().activity.slice(1) }));
   await openStep(gone, 'checks');
   await flushPromises();
-  expect(text(gone.area, 'item')).toEqual(['npm test', 'npm run lintfailed', 'npm run e2enot run']);
-  expect(urls).toHaveLength(1);
+  expect(text(gone.area, 'item')).toEqual(['npm test40s', 'npm run lintfailed10s', 'npm run e2enot run']);
+  expect(urls).toEqual([]);
+});
+
+test.each([
+  ['setup', { kind: 'setup' as const, items: [item('npm ci', 700, 660), item('npm run build', 660, 650)] }, ['npm ci40s', 'npm run build10s']],
+  ['tests on the base', { kind: 'files' as const, items: [item('a.test.mjs', 700, 660, false), item('b.test.mjs', 660, 650)] }, ['a.test.mjsfailed there40s', 'b.test.mjspassed there10s']],
+])('an opened %s step whose line is gone lists all it ran with the times, without a read', async (name, detail, items) => {
+  const urls = answer({ body: LOGS });
+  const { steps: all, activity } = PIPED();
+  const s = show(PIPED({ steps: [{ name, kind: 'factory', at: ago(700), failed: false, detail: { output: [], usualMs: null, ...detail } }, ...all.slice(3)], activity: activity.slice(1) }));
+  await openStep(s, name);
+  await flushPromises();
+  expect(text(s.area, 'item')).toEqual(items);
+  expect(urls).toEqual([]);
 });
 
 test('any other finished factory step, and a step still to come, show one sentence without a read', async () => {

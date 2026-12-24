@@ -151,12 +151,13 @@ describe('runs', () => {
     assert.equal(run(c).session, 'gate');
   });
 
-  test('a factory step sets the step and leaves the session', () => {
+  test('a factory step sets the step and ends the session, also with no "session ended" line; the count of sessions stays', () => {
     const c = fresh([['#12 implement started', 1], ['#12 implement session started', 2]]);
     assert.equal(c.feed('#12 factory step: running checks', 3000), true);
     assert.equal(run(c).step, 'running checks');
     assert.equal(run(c).lastStepAt, 3000);
-    assert.equal(run(c).session, 'implement');
+    assert.equal(run(c).session, null);
+    assert.equal(run(c).sessions, 1);
   });
 
   test('a done line with a link ends the run as done', () => {
@@ -504,7 +505,7 @@ describe('a target in front of the line (one factory, several targets)', () => {
 
 describe('what a factory step runs now', () => {
   const activity = (c) => run(c).activity;
-  const detail = (c, i = -1) => activity(c).at(i).detail;
+  const detail = (c, i = -1) => run(c).steps.at(i).detail;
   // A run in its checks, with three commands.
   const checking = (more = {}) => fresh([
     ['#12 implement started', 1], [step(12, 'factory', 'checks'), 1000],
@@ -537,7 +538,7 @@ describe('what a factory step runs now', () => {
   test('output that reads like a log line changes nothing but the output', () => {
     const c = checking();
     c.feed(itemStarted(12, 0), 1000);
-    const without = (s) => ({ ...s, runs: s.runs.map((r) => ({ ...r, activity: r.activity.map((a) => ({ ...a, detail: { ...a.detail, output: [] } })) })) });
+    const without = (s) => ({ ...s, runs: s.runs.map((r) => ({ ...r, steps: r.steps.map((x) => ({ ...x, detail: { ...x.detail, output: [] } })) })) });
     const before = c.state();
     const texts = ['#12 implement done', 'warning: x', 'stopped', '3 running', '#12 factory step: push', itemEnded(12, 0, false)];
     for (const t of texts) c.feed(itemOutput(12, t), 2000);
@@ -559,12 +560,41 @@ describe('what a factory step runs now', () => {
       for (let j = 0; j < 60; j++) c.feed(itemOutput(12, `o${j}`), 1000 * i);
       c.feed(itemEnded(12, i, i < 2), 1000 * i + 500);
     }
+    c.feed('#12 fix session started', 8999);
     c.feed('#12 fix step: ⚙ npm test', 9000);
     assert.equal(activity(c).length, 2);
     assert.deepEqual(detail(c, 0).items.map((x) => [x.name, x.endedAt - x.startedAt, x.ok]), [['npm test', 500, true], ['npm run lint', 500, true], ['npm run typecheck', 500, false]]);
     assert.deepEqual(detail(c, 0).output, []);
     assert.equal(detail(c), undefined);
     assert.equal(c.feed(itemStarted(12, 0), 9001), false, 'the running step is not the factory\'s');
+  });
+
+  test('a step keeps every command with its times and result after more than 50 activity lines, and no activity line has them', () => {
+    for (const [kind, name] of /** @type {['setup' | 'checks', string][]} */ ([['setup', 'setup'], ['checks', 'checks']])) {
+      const c = fresh([
+        ['#12 implement started', 1], [step(12, 'factory', name), 1000], [stepPlan(12, { kind, items: ['npm ci', 'npm test'] }), 1000],
+        [itemStarted(12, 0), 1000], [itemEnded(12, 0, true), 3000], [itemStarted(12, 1), 3000], [itemEnded(12, 1, false), 7000],
+        ['#12 fix session started', 8000],
+      ]);
+      for (let i = 0; i < 60; i++) c.feed(`#12 fix step: line ${i}`, 9000 + i);
+      assert.ok(activity(c).every((a) => a.session === 'fix'), 'the line of the step is gone');
+      assert.deepEqual(run(c).steps[0], { name, kind: 'factory', at: 1000, failed: false,
+        detail: { kind, items: [item('npm ci', 1000, 3000, true), item('npm test', 3000, 7000, false)], output: [], usualMs: null } });
+      assert.ok(activity(c).every((a) => !('detail' in a)));
+    }
+    assert.ok(!('detail' in activity(checking())[0]), 'nor has the line of the running step');
+  });
+
+  test('a step cut off in the middle of a command keeps no output once the next step starts', () => {
+    for (const next of ['#12 fix session started', step(12, 'factory', 'push')]) {
+      const c = checking();
+      c.feed(itemStarted(12, 0), 1000);
+      c.feed(itemOutput(12, 'x'), 1000);
+      assert.deepEqual(detail(c).output, ['x']);
+      c.feed(next, 2000);
+      assert.deepEqual([detail(c, 0).output, detail(c, 0).items[0]], [[], item('npm test', 1000)], next);
+      assert.equal(c.feed(itemOutput(12, 'late'), 2001), false);
+    }
   });
 
   test('a run that ends on a failed held-out check does not say which one', () => {
@@ -593,8 +623,8 @@ describe('what a factory step runs now', () => {
     const c = checking();
     c.feed(itemStarted(12, 0), 1000);
     const first = c.state();
-    first.runs[0].activity[0].detail.items[0].name = 'x';
-    first.runs[0].activity[0].detail.output.push('x');
+    first.runs[0].steps[0].detail.items[0].name = 'x';
+    first.runs[0].steps[0].detail.output.push('x');
     assert.equal(detail(c).items[0].name, 'npm test');
     assert.deepEqual(detail(c).output, []);
   });

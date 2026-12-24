@@ -38,6 +38,14 @@ describe('rounds', () => {
     expect(nexts(rs)[0]).toMatchObject({ kind: 'factory', startedAt: null, seconds: null });
   });
 
+  it('carries what a factory step ran', () => {
+    const detail = { kind: 'setup' as const, items: [{ name: 'npm ci', startedAt: 0, endedAt: 5 * S, ok: true }], output: [], usualMs: null };
+    const base = run('implement', implement);
+    const [round] = rounds({ ...base, steps: base.steps.map((s, i) => (i ? s : { ...s, detail })) }, 1472 * S);
+    expect(round.steps[0].detail).toEqual(detail);
+    expect(round.steps.slice(1).every((s) => s.detail === undefined)).toBe(true);
+  });
+
   it('starts a new round after failed checks', () => {
     const steps: [string, number, boolean?][] = [...implement.slice(0, 5), ['checks', 1430, true], ['fix', 1615], ['brakes', 1700]];
     const rs = rounds(run('implement', steps), 1710 * S);

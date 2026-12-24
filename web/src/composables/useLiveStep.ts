@@ -1,15 +1,12 @@
 import { computed, type MaybeRefOrGetter, reactive, shallowRef, toValue, watch } from 'vue';
-import { canShow, sameStep } from '../model/activity';
+import { canShow, detailOf, sameStep } from '../model/activity';
 import { stepLabel } from '../model/factoryStep';
 import type { ShownStep } from '../model/rounds';
 import { runKey } from '../stores/cockpit';
-import type { Activity, Run, RunStep } from '../types';
+import type { Activity, Run, RunStep, StepDetail } from '../types';
 
-/**
- * A step of the pipeline the reader opened, as it was then: what comes later in the run does not change it.
- * `entry` is a factory step's line in the activity, null when it had none any more.
- */
-export type OpenedStep = { target: string; issue: number; step: ShownStep; entry: Activity | null };
+/** A step of the pipeline the reader opened, as it was then: what comes later in the run does not change it. */
+export type OpenedStep = { target: string; issue: number; step: ShownStep };
 
 /** Which step Live shows of one run, and the ways to change it. */
 export type LiveStep = {
@@ -23,6 +20,8 @@ export type LiveStep = {
   readonly opened: OpenedStep | null;
   /** The step of the activity on screen, null when there is none to show, or a pipeline step is open. */
   readonly shown: Activity | null;
+  /** What the shown step runs or ran, null when it is not a factory step with commands or test files. */
+  readonly detail: StepDetail | null;
   /** The place of the shown step in the run's activity, -1 when there is none. */
   readonly index: number;
   /** The shown step's number, from 1. Thinking is not counted. */
@@ -91,8 +90,7 @@ export function useLiveStep(run: MaybeRefOrGetter<Run | undefined>): LiveStep {
   function open(step: ShownStep) {
     const r = toValue(run);
     if (!r || step.status === 'running') return follow();
-    const entry = activity.value.find((a) => a.session === 'factory' && step.kind === 'factory' && a.text === step.name && a.at === step.startedAt) ?? null;
-    picked.value = { run: runKey(r), startedAt: r.startedAt, had: r.steps.length, opened: { target: r.target ?? '', issue: r.issue, step, entry } };
+    picked.value = { run: runKey(r), startedAt: r.startedAt, had: r.steps.length, opened: { target: r.target ?? '', issue: r.issue, step } };
   }
   function isOpen(step: ShownStep): boolean {
     const p = held.value;
@@ -111,6 +109,7 @@ export function useLiveStep(run: MaybeRefOrGetter<Run | undefined>): LiveStep {
     following,
     opened,
     shown,
+    detail: computed(() => (shown.value ? detailOf(toValue(run)?.steps ?? [], shown.value) : null)),
     index,
     number: computed(() => activity.value.slice(0, index.value + 1).filter(canShow).length),
     newer: computed(() => (shown.value ? activity.value.slice(index.value + 1).filter(canShow).length : 0)),

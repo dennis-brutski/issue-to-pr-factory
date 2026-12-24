@@ -463,7 +463,7 @@ export type FakeApi = { base: string; requests: Got[]; addStep(issue: number, te
  * @param options `dist` is the built page; `history: 'hang'` leaves /api/history unanswered, so History stays loading;
  *   `history: 'throw'` makes its route throw, as a broken route would; `repos` serves three targets, one of them halted,
  *   and knows a paused one; `scene` puts #219 in one of the factory's own steps; `liveLogs` keeps the logs of #214's run so
- *   far, so its steps can be opened on Live (they then count in History and Stats too)
+ *   far, so its sessions can be opened on Live (they then count in History and Stats too)
  * @returns the running server; each one starts from the same data. `addStep` logs a step of a running run and
  *   sends the new state to each open live stream; it throws when the issue does not run. `addOutput` does the same with a
  *   line of its running check. `close` stops it and deletes its temp folder.

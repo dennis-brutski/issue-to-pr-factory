@@ -27,7 +27,7 @@ const spent = computed(() => now.value - (props.run.lastStepAt ?? props.step.cur
 const time = computed(() => clock(spent.value / 1000));
 /** How the step's time compares with how long it usually takes; null when that is not known. */
 const usual = computed(() => {
-  const ms = props.step.entry?.detail?.usualMs;
+  const ms = props.step.current?.detail?.usualMs;
   if (!ms) return null;
   const over = spent.value > ms;
   const typical = spacedDuration(ms / 1000);

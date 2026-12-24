@@ -88,8 +88,8 @@ test('the running pill and the step kind explain themselves on hover', () => {
 
 /** A run in its checks for `seconds`, which usually take `usualMs`. */
 const checking = (seconds: number, usualMs: number | null) => makeRun({
-  steps: [{ name: 'checks and held-out checks', kind: 'factory', at: NOW - seconds * 1000, failed: false }], step: 'checks and held-out checks', lastStepAt: NOW - seconds * 1000,
-  activity: [{ ...line('checks and held-out checks', NOW - seconds * 1000, 'factory'), detail: { kind: 'checks', items: [], output: [], usualMs } }],
+  steps: [{ name: 'checks and held-out checks', kind: 'factory', at: NOW - seconds * 1000, failed: false, detail: { kind: 'checks', items: [], output: [], usualMs } }], step: 'checks and held-out checks', lastStepAt: NOW - seconds * 1000,
+  activity: [line('checks and held-out checks', NOW - seconds * 1000, 'factory')],
 });
 
 test('the bar says checks for checks with held-out ones, how long they usually take, and has a line that grows', async () => {

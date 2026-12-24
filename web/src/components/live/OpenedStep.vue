@@ -2,7 +2,7 @@
 import { computed, watch } from 'vue';
 import { call, pathOf } from '../../api';
 import type { OpenedStep } from '../../composables/useLiveStep';
-import { factoryText, inLogs, needsLogs, sessionOf, stillToCome } from '../../model/opened';
+import { factoryText, needsLogs, sessionOf, stillToCome } from '../../model/opened';
 import { useReadsStore } from '../../stores/reads';
 import type { RunSteps } from '../../types';
 import DecisionList from '../base/DecisionList.vue';
@@ -18,17 +18,17 @@ const key = computed(() => pathOf('GET /api/runs/:target/:issue/steps', params.v
 const read = computed(() => reads.entries[key.value]);
 const logs = computed(() => (read.value?.data ?? null) as RunSteps | null);
 const step = computed(() => props.opened.step);
-const needed = computed(() => needsLogs(step.value, props.opened.entry));
-/** The logs are needed, and do not have the step (yet). */
-const missing = computed(() => needed.value && !inLogs(logs.value, step.value));
+const needed = computed(() => needsLogs(step.value));
+const session = computed(() => (needed.value && logs.value ? sessionOf(logs.value, step.value) : null));
+/** The logs are needed, and do not have the session (yet). */
+const missing = computed(() => needed.value && session.value === null);
 
 // Read when a step is opened whose result is not there yet: not on every new state, and not again for one that is.
 watch(() => props.opened, () => {
   if (missing.value) void reads.read(key.value, () => call('GET /api/runs/:target/:issue/steps', params.value));
 }, { immediate: true });
 
-const session = computed(() => (step.value.kind === 'agent' && logs.value ? sessionOf(logs.value, step.value) : null));
-const factory = computed(() => factoryText(step.value, props.opened.entry, logs.value));
+const factory = computed(() => factoryText(step.value));
 </script>
 
 <template>
@@ -77,18 +77,12 @@ const factory = computed(() => factoryText(step.value, props.opened.entry, logs.
         This session ended without a result.
       </p>
     </template>
-    <template v-else>
-      <FactoryStep
-        class="op-f"
-        :view="factory.view"
-        :sentence="factory.sentence"
-      />
-      <UsageLine
-        v-if="factory.detail"
-        :text="factory.detail"
-        data-usage
-      />
-    </template>
+    <FactoryStep
+      v-else
+      class="op-f"
+      :view="factory.view"
+      :sentence="factory.sentence"
+    />
   </div>
 </template>
 

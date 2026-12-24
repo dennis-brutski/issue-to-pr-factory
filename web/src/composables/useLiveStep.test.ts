@@ -2,7 +2,7 @@ import { nextTick, ref } from 'vue';
 import { expect, test } from 'vitest';
 import { makeRun, NOW } from '../components/live/fixtures';
 import { rounds, type ShownStep } from '../model/rounds';
-import type { Activity, Run } from '../types';
+import type { Activity, Run, StepDetail } from '../types';
 import { useLiveStep } from './useLiveStep';
 
 const line = (text: string, at: number): Activity => ({ session: 'implement', text, at });
@@ -97,10 +97,11 @@ test('of two equal lines, following gives the place of the last one only', () =>
   expect(live(runOf([A, { ...A }])).step.index).toBe(1);
 });
 
+const DETAIL: StepDetail = { kind: 'checks', items: [{ name: 'npm test', startedAt: NOW - 60_000, endedAt: NOW - 31_000, ok: false }], output: [], usualMs: null };
 // Two reviews, a check of the factory and a running fix; #2 of the steps is the second review.
 const at = (ago: number) => NOW - ago * 1000;
 const steps: Run['steps'] = [
-  { name: 'review', kind: 'agent', at: at(90), failed: false }, { name: 'checks', kind: 'factory', at: at(60), failed: true },
+  { name: 'review', kind: 'agent', at: at(90), failed: false }, { name: 'checks', kind: 'factory', at: at(60), failed: true, detail: DETAIL },
   { name: 'review', kind: 'agent', at: at(30), failed: false }, { name: 'fix', kind: 'agent', at: at(9), failed: false },
 ];
 const CHECKS: Activity = { session: 'factory', text: 'checks', at: at(60) };
@@ -114,7 +115,7 @@ test('an opened step is the only one marked in the pipeline, also when its name 
   expect(marked(l)).toEqual([]);
   l.step.open(shownSteps(l.run.value)[2]);
   expect(marked(l)).toEqual([['review', at(30)]]);
-  expect(l.step).toMatchObject({ following: false, shown: null, index: -1, opened: { target: 'score-pad', issue: 7, step: { name: 'review', seconds: 21 }, entry: null } });
+  expect(l.step).toMatchObject({ following: false, shown: null, index: -1, opened: { target: 'score-pad', issue: 7, step: { name: 'review', seconds: 21 } } });
   const before = l.step.opened;
   l.run.value = piped({ steps: [...steps, { name: 'brakes', kind: 'factory', at: NOW, failed: false }] });
   await nextTick();
@@ -124,13 +125,24 @@ test('an opened step is the only one marked in the pipeline, also when its name 
   expect(l.step).toMatchObject({ following: true, opened: null, shown: B });
 });
 
-test('an opened factory step keeps its activity line after the line has left the activity', async () => {
-  const { run, step } = live(piped());
+test('an opened factory step has what it ran, also when its line has left the activity', async () => {
+  const { run, step } = live(piped({ activity: [A, B] }));
   step.open(shownSteps(run.value)[1]);
-  expect(step.opened?.entry).toEqual(CHECKS);
+  expect(step.opened?.step.detail).toEqual(DETAIL);
   run.value = piped({ activity: [B, C] });
   await nextTick();
-  expect(step.opened?.entry).toEqual(CHECKS);
+  expect(step.opened?.step.detail).toEqual(DETAIL);
+});
+
+test('a factory line has the detail of the step with its name and start time; any other line has none', () => {
+  const again = { name: 'checks', kind: 'factory' as const, at: at(5), failed: false, detail: { ...DETAIL, usualMs: 7 } };
+  const line2 = { ...CHECKS, at: at(5) };
+  const { step } = live(piped({ steps: [...steps, again], activity: [CHECKS, A, line2] }));
+  expect(step.detail).toEqual(again.detail);
+  step.pick(CHECKS);
+  expect(step.detail).toEqual(DETAIL);
+  step.pick(A);
+  expect(step.detail).toBeNull();
 });
 
 test('opening the running step follows the run', () => {

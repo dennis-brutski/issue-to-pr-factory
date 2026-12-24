@@ -1,5 +1,5 @@
 // A run's sessions and factory steps in rounds, for the pipeline (prototype: pipelineH).
-import type { Run, RunStep } from '../types';
+import type { Run, RunStep, StepDetail } from '../types';
 import { clock, duration } from './format';
 
 export type ShownStep = {
@@ -8,6 +8,8 @@ export type ShownStep = {
   status: 'done' | 'failed' | 'running' | 'next';
   startedAt: number | null;
   seconds: number | null;
+  /** What a factory step with commands or test files runs or ran; missing for any other step. */
+  detail?: StepDetail;
 };
 
 /** A step's time as shown: a clock while it runs, '' while it is still to come. */
@@ -108,6 +110,7 @@ export function rounds(run: Run, now: number): Round[] {
       status: step.failed ? 'failed' : isLast && running ? 'running' : 'done',
       startedAt: step.at,
       seconds: end == null ? null : secondsBetween(step.at, end),
+      detail: step.detail,
     });
   });
   if (running) {

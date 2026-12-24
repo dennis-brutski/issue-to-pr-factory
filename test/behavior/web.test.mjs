@@ -296,7 +296,7 @@ test('GET /api/runs/<target>/<n>/refusals lists the refused tool calls the run c
   } finally { w.close(); }
 });
 
-test('GET /api/runs/<target>/<n>/steps gives what the sessions decided and the steps that ran, and needs the cookie', async () => {
+test('GET /api/runs/<target>/<n>/steps gives what the sessions decided and no factory steps, and needs the cookie', async () => {
   const w = await world({ settings: { webPort: 0 } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
@@ -309,9 +309,9 @@ test('GET /api/runs/<target>/<n>/steps gives what the sessions decided and the s
     assert.equal((await fetch(url)).status, 401);
     const res = await fetch(url, { headers: { cookie } });
     assert.equal(res.status, 200, await res.clone().text());
-    const { sessions, steps } = await res.json();
+    const { sessions, ...rest } = await res.json();
     assert.deepEqual(sessions.map((s) => [s.name, s.confidence, s.output?.detail ?? null]), [['gate', 90, null], ['implement', null, 'not yet']]);
-    assert.deepEqual(steps.map((s) => s.step), ['setup']);
+    assert.deepEqual(rest, {});
     f.signal('SIGINT'); await f.exited;
   } finally { w.close(); }
 });
@@ -683,7 +683,7 @@ test('while the checks run, the page gets the running one and its output; of the
     await w.until(settled(w, n, 'agent:done'), 20000, 'agent:done');
     f.signal('SIGINT'); await f.exited;
     await reading;
-    const details = got.flatMap((d) => JSON.parse(d).runs.flatMap((r) => r.activity)).filter((a) => a.text === 'checks and held-out checks' && a.detail).map((a) => a.detail);
+    const details = got.flatMap((d) => JSON.parse(d).runs.flatMap((r) => r.steps)).filter((s) => s.name === 'checks and held-out checks' && s.detail).map((s) => s.detail);
     const during = details.find((d) => d.output.length);
     assert.deepEqual(during?.output, ['#1 implement done'], 'the output, before its check ended');
     assert.deepEqual(during?.items.map((i) => [i.name, i.startedAt !== null, i.ok]), [[`sh -c ${slow}`, true, null], ['node --version', false, null], ['2 held-out checks', false, null]]);

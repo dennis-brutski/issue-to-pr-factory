@@ -1545,7 +1545,7 @@ test("the refusals route gives the newest run's refused tool calls from its logs
   assert.deepEqual(await call(8), { status: 404, body: { error: '#8 has no run logs' } });
 });
 
-/** The steps route over a log folder: `put` writes one session's log, `steps` the factory's steps of #7; no gh at all. */
+/** The steps route over a log folder: `put` writes one session's log, `steps` the factory's own steps of #7; no gh at all. */
 function stepsRoute() {
   const runDir = tempDir('cockpit-steps-'), dir = join(runDir, 'logs', 'issue-7');
   mkdirSync(dir, { recursive: true });
@@ -1558,7 +1558,7 @@ function stepsRoute() {
 }
 const at = (ms) => new Date(ms).toISOString();
 
-test("the steps route gives the newest run's sessions with what they decided and used, and its factory steps, from the logs alone", async () => {
+test("the steps route gives the newest run's sessions with what they decided and used, from the logs alone", async () => {
   const { put, steps, call } = stepsRoute();
   const result = (output) => JSON.stringify({ type: 'result', num_turns: 3, duration_ms: 900, total_cost_usd: 0.5, structured_output: output,
     permission_denials: [{ tool_name: 'Read', tool_use_id: 'r', tool_input: { file_path: '/tmp/x' } }] });
@@ -1567,11 +1567,10 @@ test("the steps route gives the newest run's sessions with what they decided and
   put(2, 'review', 7000, result({ verdict: 'findings', findings: ['a'] }));
   put(3, 'fix', 8000, 'killed\n--- stderr ---\n');
   put(4, 'review', 9000, result({ verdict: 'clean', findings: [] }));
-  const setup = { step: 'setup', start: at(5000), ms: 400, ok: true, stage: 'implement' };
-  steps({ step: 'setup', start: at(500), ms: 100, ok: true, stage: 'implement' }, setup);
+  steps({ step: 'setup', start: at(500), ms: 100, ok: true, stage: 'implement' }, { step: 'setup', start: at(5000), ms: 400, ok: true, stage: 'implement' });
   const { status, body } = await call(7);
   assert.equal(status, 200);
-  assert.deepEqual(body.steps, [setup]);
+  assert.deepEqual(Object.keys(body), ['sessions']);
   assert.deepEqual(body.sessions.map((s) => [s.name, s.at, s.confidence, s.output, s.usage?.turns]), [
     ['gate', 6000, 88, { confidence: 88 }, 3], ['review', 7000, null, { verdict: 'findings', findings: ['a'] }, 3],
     ['fix', 8000, null, null, undefined], ['review', 9000, null, { verdict: 'clean', findings: [] }, 3]]);
@@ -1582,11 +1581,8 @@ test('the steps route answers 404 for an issue without logs', async () => {
   assert.deepEqual(await stepsRoute().call(8), { status: 404, body: { error: '#8 has no run logs' } });
 });
 
-test('the steps route names a failed check, but never a failed held-out one', async () => {
+test('the steps route answers no factory steps, so a held-out command in the logs stays there', async () => {
   const { steps, call } = stepsRoute();
-  const ran = { step: 'checks', ms: 10, ok: false, commands: ['npm test'], heldOut: 2 };
-  steps({ ...ran, start: at(1000), failed: 'npm test' }, { ...ran, start: at(2000), failed: 'node --test /home/me/secret/x.test.mjs' }, { ...ran, start: at(3000), ok: true, failed: null });
-  const { body } = await call(7);
-  assert.deepEqual(body.steps.map((s) => s.failed), ['npm test', 'held-out checks', null]);
-  assert.doesNotMatch(JSON.stringify(body), /secret/);
+  steps({ step: 'checks', start: at(1000), ms: 10, ok: false, commands: ['npm test'], heldOut: 2, failed: 'node --test /home/me/secret/x.test.mjs' });
+  assert.deepEqual(await call(7), { status: 200, body: { sessions: [] } });
 });
