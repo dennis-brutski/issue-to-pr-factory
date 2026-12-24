@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../types';
-import { FACTORY_STEPS } from '../../../lib/log-lines.mjs';
-import { knowsStep, roundSeconds, rounds } from './rounds';
+import { roundSeconds, rounds } from './rounds';
 
 const AGENTS = ['gate', 'implement', 'review', 'fix', 'rework', 'explore', 'merge'];
 const S = 1000;
@@ -102,10 +101,6 @@ describe('rounds', () => {
     const rs = rounds(run('implement', steps), 1510 * S);
     expect(rs[0].steps.find((s) => s.status === 'running')?.name).toBe('tests on the base');
     expect(nexts(rs).map((s) => s.name)).toEqual(['push', 'pull request']);
-  });
-
-  it.each(FACTORY_STEPS)('knows the factory step "%s"', (name) => {
-    expect(knowsStep(name)).toBe(true);
   });
 
   it.each([

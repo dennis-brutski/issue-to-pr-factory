@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { HistoryIssue, HistoryItem } from '../types';
-import { AUTO_MERGE_RESULTS, TIMED_STEPS } from '../../../lib/log-lines.mjs';
+import { AUTO_MERGE_RESULTS } from '../../../lib/log-lines.mjs';
+import { STEPS } from '../../../lib/steps.mjs';
 import { autoMergeShown, decisionsOf, filterRuns, outcomeText, OUTCOME_MARKS, lanesOf, outcomeShown, shownRun, timelineOf, totals, waitedMs } from './history';
 
 type IssueRun = HistoryIssue['runs'][number];
@@ -240,7 +241,7 @@ test('a step written without counts has its name and hover, and no detail line',
   expect(timelineOf(run)[1].title).toBe("Runs the target's checks on the branch before the push.");
 });
 
-test.each(TIMED_STEPS)('knows the step "%s" the factory times: its row has a shown name and a hover', (name) => {
+test.each(Object.values(STEPS).flatMap((s) => ('record' in s ? [s.record] : [])))('knows the step "%s" the factory times: its row has a shown name and a hover', (name) => {
   const [row] = timelineOf(issueRun({ steps: [step(name, min(0), 1000)] }));
   expect(row.name).not.toBe('');
   expect(row.title).not.toBe('');
