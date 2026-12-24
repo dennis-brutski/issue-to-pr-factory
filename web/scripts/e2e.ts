@@ -1,13 +1,14 @@
-// `npm run e2e`: the built page in Chromium against the fake API (scripts/fake-api.ts), going through what the owner
-// does. Each flow checks the requests the page sent (method, path, body, content type) and what it shows after, so a
-// wrong route, method or body fails here even where the unit tests mock the API.
+// `npm run e2e`: the built page in Chromium against the fake API (scripts/fake-api.ts), which runs the factory's
+// own web server, going through what the owner does. Each flow checks the requests the page sent, as the browser recorded
+// them (method, path, body, content type), and what it shows after, so a wrong route, method or body fails here even where the unit tests mock the API.
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
-import { type Browser, chromium, type Page } from 'playwright';
+import { type Browser, chromium, type Page, type Request } from 'playwright';
 
 // Node runs this file as it is, and tsc refuses a '.ts' import path here: the module is loaded by its URL, typed by name.
 const { SETUP_SHA, startFakeApi } = (await import(new URL('./fake-api.ts', import.meta.url).href)) as typeof import('./fake-api');
+const { logIn } = (await import(new URL('./ready.ts', import.meta.url).href)) as typeof import('./ready');
 type FakeApi = Awaited<ReturnType<typeof startFakeApi>>;
 
 const DIST = join(resolve(import.meta.dirname, '..'), 'dist');
@@ -18,6 +19,26 @@ let browser: Browser;
 let api: FakeApi;
 let page: Page;
 
+/** A request the page sent to the API: `query` is the search part with its `?` ('' for none), `body` null when there was none. */
+type Sent = { method: string; path: string; query: string; contentType: string | null; body: unknown };
+/** Every API request the pages of this test's context sent, oldest first. */
+let sent: Sent[];
+
+function record(request: Request) {
+  const url = new URL(request.url());
+  if (!url.pathname.startsWith('/api/')) return;
+  const text = request.postData();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+  sent.push({ method: request.method(), path: url.pathname, query: url.search, contentType: request.headers()['content-type'] ?? null, body });
+}
+
 before(async () => {
   // Chromium cannot nest its own sandbox inside the factory's agent sandbox.
   browser = await chromium.launch({ args: process.env.PW_CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
@@ -27,6 +48,9 @@ after(() => browser.close());
 beforeEach(async () => {
   api = await startFakeApi({ dist: DIST });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  sent = [];
+  context.on('request', record);
+  await logIn(context, api.link);
   page = await context.newPage();
 });
 afterEach(async () => {
@@ -39,10 +63,10 @@ async function open(hash: string) {
   await page.goto(`${api.base}/${hash}`, { waitUntil: 'load' });
 }
 
-/** The writes the fake API got, in order, without the reads. */
-const writes = () => api.requests.filter((r) => r.method !== 'GET').map(({ method, path, body, contentType }) => ({ method, path, body, contentType }));
-/** The paths of the reads the fake API got, with their query. */
-const reads = () => api.requests.filter((r) => r.method === 'GET').map((r) => r.path + r.query);
+/** The writes the page sent, in order, without the reads. */
+const writes = () => sent.filter((r) => r.method !== 'GET').map(({ method, path, body, contentType }) => ({ method, path, body, contentType }));
+/** The paths of the reads the page sent, with their query. */
+const reads = () => sent.filter((r) => r.method === 'GET').map((r) => r.path + r.query);
 
 const toast = (text: string) => page.locator('.toast', { hasText: text }).waitFor(WAIT);
 const card = (label: string) => page.locator(`article[aria-label="${label}"]`);
@@ -75,6 +99,21 @@ test('the nav reaches Live, Inbox, History, Stats and Settings, and each shows i
     assert.ok(got.includes(path), `the page should read ${path}; it read ${got.join(', ')}`);
   }
   assert.deepEqual(writes(), []);
+});
+
+test('the link logs the browser in: it lands on the page without the token, and an action works', async () => {
+  await page.context().clearCookies();
+  assert.equal((await page.goto(api.base))?.status(), 401, 'without the link the page should be refused');
+  await page.goto(api.link, { waitUntil: 'load' });
+  await page.locator('h1', { hasText: 'Keep the scores when the page reloads' }).waitFor(WAIT);
+  const { origin, pathname, search } = new URL(page.url());
+  assert.deepEqual([origin, pathname, search], [api.base, '/', '']);
+  assert.ok(!page.url().includes(new URL(api.link).searchParams.get('t') as string), 'the address should not hold the token');
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.locator('[data-confirm]').click();
+  await toast('#214 stopped');
+  assert.deepEqual(writes(), [{ method: 'POST', path: '/api/runs/score-pad/214/stop', body: null, contentType: JSON_TYPE }]);
 });
 
 test('stopping a running run posts to its stop route as JSON, with no body', async () => {
@@ -229,6 +268,7 @@ for (const [width, hash, below] of [[1440, '#/run/219', '.bottom'], [2560, '#/li
   test(`check output moves nothing, shows whole lines only and never widens the page, and the bar fits, at ${width}px`, async () => {
     const fake = await startFakeApi({ dist: DIST, scene: 'longer' });
     try {
+      await logIn(page.context(), fake.link);
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${fake.base}/${hash}`);
       const area = page.locator('.sa', { has: page.locator('[data-running]') });
@@ -261,6 +301,7 @@ for (const [width, chip] of [[390, false], [1440, false], [2560, true], [3840, t
   test(`past the usual time the bar ${chip ? 'keeps' : 'drops'} its factory chip at ${width}px`, async () => {
     const fake = await startFakeApi({ dist: DIST, scene: 'longer' });
     try {
+      await logIn(page.context(), fake.link);
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${fake.base}/#/run/219`);
       const bar = page.locator('.now', { has: page.locator('[data-usual]', { hasText: 'longer than usual' }) });
@@ -464,6 +505,7 @@ for (const [width, hash, name] of [[1440, '#/run/214', '.readout .sa'], [2560, '
   test(`a finished review opens on Live with its finding, stays still while the run goes on, and Back to now returns, at ${width}px`, async () => {
     const fake = await startFakeApi({ dist: DIST, liveLogs: true });
     try {
+      await logIn(page.context(), fake.link);
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${fake.base}/${hash}`);
       const area = page.locator(name).first();
@@ -495,7 +537,7 @@ for (const [width, hash, name] of [[1440, '#/run/214', '.readout .sa'], [2560, '
       fake.addStep(214, '⚙ # Run them again\nnpm test');
       await page.locator('.now', { hasText: 'Run them again' }).waitFor(WAIT);
       assert.deepEqual(await place(), before);
-      const got = () => fake.requests.filter((r) => r.path === '/api/runs/score-pad/214/steps').length;
+      const got = () => sent.filter((r) => r.path === '/api/runs/score-pad/214/steps').length;
       assert.equal(got(), 1, 'the results should be read once');
 
       if (width === 390) {

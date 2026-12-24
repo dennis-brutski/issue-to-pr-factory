@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 // Node runs this file as it is, and tsc refuses a '.ts' import path here: the module is loaded by its URL, typed by name.
 const { startFakeApi } = (await import(new URL('./fake-api.ts', import.meta.url).href)) as typeof import('./fake-api');
-const { liveReady, openReady } = (await import(new URL('./ready.ts', import.meta.url).href)) as typeof import('./ready');
+const { liveReady, logIn, openReady } = (await import(new URL('./ready.ts', import.meta.url).href)) as typeof import('./ready');
 
 const WEB = resolve(import.meta.dirname, '..');
 const DIST = join(WEB, 'dist');
@@ -36,6 +36,7 @@ try {
     const context = await browser.newContext({
       viewport: { width: shot.width ?? 1440, height: shot.height ?? 900 }, deviceScaleFactor: shot.scale ?? 2, colorScheme: 'dark',
     });
+    await logIn(context, fake.link);
     const page = await context.newPage();
     await openReady(page, fake.base + shot.path, shot.ready);
     await page.evaluate(() => document.fonts.ready);

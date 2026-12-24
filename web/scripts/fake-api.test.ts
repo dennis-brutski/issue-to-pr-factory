@@ -20,11 +20,17 @@ afterEach(async () => {
   rmSync(dist, { recursive: true, force: true });
 });
 
+/** One request to a fake as its page sends it: with the cookie its link gives, and the page's origin. */
+async function ask(fake: FakeApi, path: string, init: { method?: string; type?: string; body?: string; signal?: AbortSignal } = {}) {
+  const { type = 'application/json', ...rest } = init;
+  const login = await fetch(fake.link, { redirect: 'manual' });
+  const cookie = login.headers.get('set-cookie')!.split(';')[0];
+  return fetch(fake.base + path, { ...rest, headers: { cookie, origin: fake.base, 'content-type': type } });
+}
+
 /** One request to the fake: its status and JSON answer. A body is sent as JSON. */
 async function call(method: string, path: string, body?: unknown) {
-  const res = await fetch(api.base + path, {
-    method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const res = await ask(api, path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -151,30 +157,45 @@ test('settings start with no page change; a change shows as the page\'s, and its
   expect((await call('PATCH', '/api/settings', { repo: 'x/y' })).status).toBe(400);
 });
 
-test('every request is recorded with its method, path, query, content type and body', async () => {
-  await call('POST', '/api/items/score-pad/398/retry', { answer: 'Yes.' });
-  await call('GET', '/api/stats?days=7');
-  expect(api.requests).toEqual([
-    { method: 'POST', path: '/api/items/score-pad/398/retry', query: '', contentType: 'application/json', body: { answer: 'Yes.' } },
-    { method: 'GET', path: '/api/stats', query: '?days=7', contentType: 'application/json', body: null },
-  ]);
+test('a request without the cookie gets 401', async () => {
+  expect((await fetch(`${api.base}/api/inbox`)).status).toBe(401);
+  expect((await call('GET', '/api/inbox')).status).toBe(200);
+});
+
+test('a write without the page\'s origin gets 403', async () => {
+  const login = await fetch(api.link, { redirect: 'manual' });
+  const headers = { cookie: login.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };
+  expect((await fetch(`${api.base}/api/runs/score-pad/214/stop`, { method: 'POST', headers })).status).toBe(403);
+  expect((await call('POST', '/api/runs/score-pad/214/stop')).status).toBe(200);
+});
+
+test('close ends at once with a request left open', async () => {
+  const hanging = await startFakeApi({ dist, history: 'hang' });
+  let ended = false;
+  const left = ask(hanging, '/api/history').then(() => 'answered', () => 'cut off').finally(() => { ended = true; });
+  await new Promise((done) => setTimeout(done, 100));
+  expect(ended, 'the request should still be open').toBe(false);
+  const start = Date.now();
+  await hanging.close();
+  expect(Date.now() - start).toBeLessThan(1000);
+  expect(await left).toBe('cut off');
 });
 
 test('a write that is not JSON is refused with 400', async () => {
-  const res = await fetch(`${api.base}/api/items/score-pad/398/retry`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+  const res = await ask(api, '/api/items/score-pad/398/retry', { method: 'POST', type: 'text/plain', body: '{}' });
   expect(res.status).toBe(400);
 });
 
 test('with history: hang, /api/history never answers, and one run\'s page still does', async () => {
   await api.close();
   api = await startFakeApi({ dist, history: 'hang' });
-  await expect(fetch(`${api.base}/api/history`, { signal: AbortSignal.timeout(300) })).rejects.toThrow();
+  await expect(ask(api, '/api/history', { signal: AbortSignal.timeout(300) })).rejects.toThrow();
   expect((await call('GET', '/api/history/score-pad/198')).status).toBe(200);
 });
 
 test("the live state's runs are score-pad's", async () => {
   const ctrl = new AbortController();
-  const res = await fetch(`${api.base}/api/events`, { signal: ctrl.signal });
+  const res = await ask(api, '/api/events', { signal: ctrl.signal });
   const reader = res.body!.getReader();
   let text = '';
   while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -186,7 +207,7 @@ test("the live state's runs are score-pad's", async () => {
 test('with repos the fake serves three targets, one of them halted, and knows a paused one', async () => {
   const several = await startFakeApi({ dist, repos: true });
   try {
-    const get = async (path: string) => (await fetch(several.base + path)).json();
+    const get = async (path: string) => (await ask(several, path)).json();
     const { targets } = await get('/api/targets');
     expect(targets.map((t: { target: string; state: string }) => [t.target, t.state])).toEqual([
       ['score-pad', 'running'], ['job-search', 'running'], ['issue-to-pr-factory', 'halted'], ['gin-rummy-vs-llm', 'paused'],
@@ -198,7 +219,7 @@ test('with repos the fake serves three targets, one of them halted, and knows a 
     expect(new Set(inbox.queued.map((s: { target: string }) => s.target))).toEqual(new Set(['score-pad', 'job-search']));
     const history = await get('/api/history');
     expect(new Set(history.runs.map((r: { target: string }) => r.target))).toEqual(new Set(['score-pad', 'job-search']));
-    expect((await fetch(`${several.base}/api/stats?target=job-search`)).status).toBe(200);
+    expect((await ask(several, '/api/stats?target=job-search')).status).toBe(200);
   } finally {
     await several.close();
   }
@@ -208,7 +229,7 @@ test('with repos the live state names the served targets, its runs and its warni
   const several = await startFakeApi({ dist, repos: true });
   const ac = new AbortController();
   try {
-    const res = await fetch(`${several.base}/api/events`, { signal: ac.signal });
+    const res = await ask(several, '/api/events', { signal: ac.signal });
     const reader = res.body!.getReader();
     let text = '';
     while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -218,7 +239,7 @@ test('with repos the live state names the served targets, its runs and its warni
     expect(state.warningTargets).toContain('score-pad');
     expect(new Set(state.runs.filter((r: { status: string }) => r.status === 'running').map((r: { target: string }) => r.target)))
       .toEqual(new Set(['score-pad', 'job-search']));
-    expect((await fetch(`${several.base}/api/runs/job-search/219/stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(200);
+    expect((await ask(several, '/api/runs/job-search/219/stop', { method: 'POST', body: '{}' })).status).toBe(200);
   } finally {
     ac.abort();
     await several.close();
@@ -227,7 +248,7 @@ test('with repos the live state names the served targets, its runs and its warni
 
 test('without repos the state names no targets', async () => {
   const ac = new AbortController();
-  const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+  const res = await ask(api, '/api/events', { signal: ac.signal });
   const reader = res.body!.getReader();
   let text = '';
   while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -239,7 +260,7 @@ test('without repos the state names no targets', async () => {
 
 test('a step added to a run goes to the open live stream as a new state, with the step last in its activity', async () => {
   const ac = new AbortController();
-  const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+  const res = await ask(api, '/api/events', { signal: ac.signal });
   const reader = res.body!.getReader();
   let text = '';
   while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -256,7 +277,7 @@ test('a step added to a run goes to the open live stream as a new state, with th
 test('the live state keeps its times from one state to the next', async () => {
   const read = async () => {
     const ac = new AbortController();
-    const res = await fetch(`${api.base}/api/events`, { signal: ac.signal });
+    const res = await ask(api, '/api/events', { signal: ac.signal });
     const reader = res.body!.getReader();
     let text = '';
     while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -269,9 +290,9 @@ test('the live state keeps its times from one state to the next', async () => {
 });
 
 /** The first state on the live stream. */
-async function liveState(base: string): Promise<CockpitState> {
+async function liveState(fake: FakeApi): Promise<CockpitState> {
   const ac = new AbortController();
-  const res = await fetch(`${base}/api/events`, { signal: ac.signal });
+  const res = await ask(fake, '/api/events', { signal: ac.signal });
   const reader = res.body!.getReader();
   let text = '';
   while (!text.includes('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
@@ -282,7 +303,7 @@ async function liveState(base: string): Promise<CockpitState> {
 test.each([false, true])('the last activity line of each running run is its step, and the scenes are there (repos: %s)', async (repos) => {
   const fake = await startFakeApi({ dist, repos });
   try {
-    const state = await liveState(fake.base);
+    const state = await liveState(fake);
     const running = state.runs.filter((r) => r.status === 'running');
     expect(running.map((r) => [r.issue, r.target])).toEqual([[214, 'score-pad'], [219, repos ? 'job-search' : 'score-pad']]);
     for (const r of running) {
@@ -300,7 +321,7 @@ test.each([false, true])('the last activity line of each running run is its step
 });
 
 test("the activity of each run has its setup line, as the factory's own state does", async () => {
-  const { runs } = await liveState(api.base);
+  const { runs } = await liveState(api);
   for (const r of runs) expect(r.activity[0], `#${r.issue}`).toEqual({ session: 'factory', text: 'setup', at: r.steps[0].at });
 });
 
@@ -309,7 +330,7 @@ test('a step for an issue that does not run is an error, not a step nobody sees'
 });
 
 test('a finished checks step says what it ran and which one failed', async () => {
-  const { runs } = await liveState(api.base);
+  const { runs } = await liveState(api);
   const checks = runs[0].activity.find((a) => a.text === 'checks');
   expect(checks?.detail?.items.map((i) => [i.name, i.ok])).toEqual([['npm test', true], ['npm run e2e', false]]);
 });
@@ -320,7 +341,7 @@ test.each([
 ] as const)('the scene %s has #219 in the step %s, running %s', async (scene, step, running) => {
   const fake = await startFakeApi({ dist, scene });
   try {
-    const run = (await liveState(fake.base)).runs.find((r) => r.issue === 219);
+    const run = (await liveState(fake)).runs.find((r) => r.issue === 219);
     expect(run?.step).toBe(step);
     expect(run?.activity.at(-1)?.detail?.items.find((i) => i.startedAt !== null && i.endedAt === null)?.name).toBe(running);
   } finally {
@@ -332,7 +353,7 @@ test('a line of output added to a running check is in its step', async () => {
   const fake = await startFakeApi({ dist, scene: 'quiet' });
   try {
     fake.addOutput(219, 'ok 1');
-    expect((await liveState(fake.base)).runs.find((r) => r.issue === 219)?.activity.at(-1)?.detail?.output).toEqual(['ok 1']);
+    expect((await liveState(fake)).runs.find((r) => r.issue === 219)?.activity.at(-1)?.detail?.output).toEqual(['ok 1']);
   } finally {
     await fake.close();
   }
@@ -342,7 +363,7 @@ test('with liveLogs, the steps route has the running run of #214 only; without t
   expect((await call('GET', '/api/runs/score-pad/214/steps')).status).toBe(404);
   const live = await startFakeApi({ dist, liveLogs: true });
   try {
-    const { sessions, steps } = await (await fetch(`${live.base}/api/runs/score-pad/214/steps`)).json();
+    const { sessions, steps } = await (await ask(live, '/api/runs/score-pad/214/steps')).json();
     expect(sessions.map((s: { name: string; output: { verdict?: string } }) => [s.name, s.output.verdict])).toEqual([['gate', undefined], ['implement', undefined], ['review', 'findings']]);
     expect(steps.map((s: { step: string }) => s.step)).toEqual(['setup', 'checks']);
   } finally {
