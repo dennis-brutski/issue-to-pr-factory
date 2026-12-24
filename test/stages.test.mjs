@@ -1076,6 +1076,61 @@ test('an implement run parks as before when the tree is still dirty after undoin
   assert.match(d.comments[0], /uncommitted changes/);
   assert.match(d.comments[0], /worktrees\/issue-1/);
 });
+// The factory was killed during the tests on the base: the worktree holds the base's code, not work to keep.
+function stoppedOnBase(o) {
+  const d = fakes(o);
+  const logs = [], order = [];
+  let onBase = true;
+  d.deps.log = (m) => logs.push(m);
+  d.deps.ws.isClean = async () => !onBase;
+  d.deps.ws.putBranchBack = async () => { order.push('put back'); const was = onBase; onBase = false; return was; };
+  d.deps.ws.keepLeftovers = async () => { order.push('keep'); return onBase ? 'f00dfeed'.repeat(5) : null; };
+  return { d, logs, order };
+}
+const PUT_BACK = '#1 put the branch back after a stop during the tests on the base';
+test('an implement run after a stop during the tests on the base puts the branch back and keeps nothing as a commit', async () => {
+  const { d, logs, order } = stoppedOnBase({ agent: [gate(90), work(), review()] });
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'done', r.detail);
+  assert.deepEqual(order, ['put back', 'keep']);
+  assert.equal(logs.filter((l) => l === PUT_BACK).length, 1);
+  assert.equal(d.agentCalls[1].session, 'implement');
+  assert.doesNotMatch(d.agentCalls[1].prompt, /unfinished work from a stopped run/);
+});
+test('an explore run after a stop during the tests on the base puts the branch back and goes on', async () => {
+  const { d, logs, order } = stoppedOnBase({ agent: [explore(true, true)] });
+  const r = await runItem({ ...issue, labels: ['agent:explore'] }, 'explore', d.deps, 4201);
+  assert.equal(r.outcome, 'promoted', r.detail);
+  assert.deepEqual(order, ['put back']);
+  assert.ok(logs.includes(PUT_BACK));
+});
+test('rework and merge runs put the branch back too', async () => {
+  /** @type {[string, typeof issue, ReturnType<typeof ok>[]][]} */
+  const runs = [['review', pr(), [work()]], ['merge', { ...pr(), labels: ['agent:merge'] }, []]];
+  for (const [stage, item, agent] of runs) {
+    const { d, logs, order } = stoppedOnBase({ agent });
+    const r = await runItem(item, stage, d.deps, 4201);
+    assert.equal(r.outcome, 'done', `${stage}: ${r.detail}`);
+    assert.deepEqual(order, ['put back', 'keep'], stage);
+    assert.ok(logs.includes(PUT_BACK), stage);
+  }
+});
+test('a run without such a stop does not say it put the branch back', async () => {
+  const { d, logs } = dirtyImplement();
+  await runItem(issue, 'implement', d.deps, 4201);
+  assert.ok(!logs.includes(PUT_BACK));
+});
+test('a worktree that cannot be put back stops the run, with no session, no kept commit and no push', async () => {
+  const { d, logs, order } = stoppedOnBase({ agent: [] });
+  d.deps.ws.putBranchBack = async () => { throw new Error('the worktree could not be put back: HEAD moved'); };
+  const r = await runItem(issue, 'implement', d.deps, 4201);
+  assert.equal(r.outcome, 'parked');
+  assert.match(r.detail, /could not be put back/);
+  assert.deepEqual(order, []);
+  assert.equal(d.agentCalls.length, 0);
+  assert.deepEqual(d.pushed, []);
+  assert.ok(!logs.includes(PUT_BACK));
+});
 // A merge session stopped at the usage limit leaves the base merge half done: the retry undoes it and merges again after setup.
 for (const [stage, item, sessions, outcome] of /** @type {[string, typeof issue, ReturnType<typeof ok>[], string][]} */ ([
   ['implement', issue, [gate(90), work(), review()], 'done'],

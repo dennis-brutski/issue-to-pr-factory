@@ -1044,6 +1044,83 @@ describe('tests on the base', () => {
     await git(join(root, 'repo'), 'config', 'credential.helper', '!touch /tmp/pwned');
     await assert.rejects(() => h.testsOnBase(dir, sha, ['test/'], async () => {}), /credential\.helper/);
   });
+
+  // The factory is killed while the tests run on the base: the run never ends, so the restore never happens.
+  /** @type {(during?: () => Promise<void>) => Promise<void>} */
+  const cutOff = (during = async () => {}) => new Promise((started, failed) => {
+    ws.testsOnBase(dir, sha, ['test/'], async () => { await during(); started(); return new Promise(() => {}); }).catch(failed);
+  });
+  const fresh = () => workspace({ root, url: origin, base: 'master' });
+
+  test('after a stop during the run, a new workspace puts the branch back without a commit', async () => {
+    await branchChanges();
+    const head = await git(dir, 'rev-parse', 'HEAD');
+    await cutOff(async () => write(dir, { 'stray.txt': 'left by the tests' }));
+    assert.equal(read('src/a.js'), 'one\n', 'the stop left the base\'s code');
+    const h = fresh();
+    assert.equal(await h.putBranchBack(dir), true);
+    assert.equal(await git(dir, 'rev-parse', 'HEAD'), head);
+    assert.equal(await git(dir, 'symbolic-ref', '--short', 'HEAD'), 'factory/issue-7');
+    assert.equal(await git(dir, 'status', '--porcelain'), '');
+    assert.deepEqual([read('src/a.js'), read('src/new.js'), read('src/gone.js'), read('test/a.test.js'), read('stray.txt')], ['two\n', 'new\n', null, 'new test\n', null]);
+    assert.equal(await h.keepLeftovers(dir), null);
+    assert.equal(await h.putBranchBack(dir), false, 'once is enough');
+  });
+
+  /** @type {[string, () => Promise<void>][]} */
+  const endings = [
+    ['ends', async () => { await ws.testsOnBase(dir, sha, ['test/'], async () => {}); }],
+    ['throws', async () => { await assert.rejects(() => ws.testsOnBase(dir, sha, ['test/'], async () => { throw new Error('boom'); }), /boom/); }],
+    ['has no tests to run', async () => { await ws.testsOnBase(dir, sha, ['none/'], async () => {}); }],
+  ];
+  for (const [how, end] of endings) {
+    test(`after a run that ${how}, work left uncommitted later is kept as a commit`, async () => {
+      await branchChanges();
+      await end();
+      write(dir, { 'src/a.js': 'three\n', 'loose.txt': 'left' });
+      const h = fresh();
+      assert.equal(await h.putBranchBack(dir), false);
+      assert.deepEqual([read('src/a.js'), read('loose.txt')], ['three\n', 'left']);
+      const kept = await h.keepLeftovers(dir);
+      assert.equal(await git(dir, 'rev-parse', 'HEAD'), kept);
+      assert.equal(await git(dir, 'show', 'HEAD:src/a.js'), 'three');
+    });
+  }
+
+  test('a worktree that is not on its branch after a stop is an error, on every start until it is', async () => {
+    await branchChanges();
+    await cutOff(async () => { await git(dir, 'checkout', '-q', '-f', '--detach', 'HEAD~1'); });
+    await assert.rejects(() => fresh().putBranchBack(dir), /could not be put back/);
+    await assert.rejects(() => fresh().putBranchBack(dir), /could not be put back/);
+    await git(dir, 'checkout', '-q', 'factory/issue-7');
+    assert.equal(await fresh().putBranchBack(dir), true);
+  });
+
+  /** @type {[string, () => Promise<void>][]} */
+  const removals = [
+    ['the factory', () => fresh().removeWorktree(7)],
+    ['hand', async () => { rmSync(dir, { recursive: true }); }],
+  ];
+  for (const [who, remove] of removals) {
+    test(`a stop in a worktree removed by ${who} does not touch a later worktree of the issue`, async () => {
+      await branchChanges();
+      await cutOff();
+      await remove();
+      const h = fresh();
+      await h.ensureWorktree(7);
+      write(dir, { 'loose.txt': 'left' });
+      assert.equal(await h.putBranchBack(dir), false);
+      assert.equal(read('loose.txt'), 'left');
+    });
+  }
+
+  test('planted clone config stops putting the branch back', async () => {
+    await branchChanges();
+    await cutOff();
+    await git(join(root, 'repo'), 'config', 'credential.helper', '!touch /tmp/pwned');
+    await assert.rejects(() => fresh().putBranchBack(dir), /credential\.helper/);
+  });
+
   test('the handle makes the copy in a folder of its own next to the run folder, not in the system temp folder', async () => {
     const h = workspace({ root, url: origin, base: 'master' });
     const parent = await h.inCopy(dir, async (copy) => dirname(copy));

@@ -124,7 +124,7 @@ export default {
 - A target that cannot start (its clone fails, say) is left out with a warning that says why; the others start. When none can, the factory exits.
 - A start that includes a target another factory already serves says `already running (pid <n>)` and stops, unless the process holding `runs/<target>/factory.lock` died.
 - **Ctrl-C** stops picking up work and lets running agents finish.
-- **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement, rework or merge run keeps their uncommitted changes as a commit, an explore run stops on them.
+- **Ctrl-C again** kills them at once. Their commits are kept and resume on the next start; an implement, rework or merge run keeps their uncommitted changes as a commit, an explore run stops on them. A stop during the tests on the base leaves no such changes: the next start of a run on that issue puts the branch back.
 - The [cockpit page](#cockpit-page) has Stop buttons too: one per run on Live stops that run, as `k` does in the terminal (with several targets, `k` asks for `target #issue`; `#issue` alone works when only one target runs that number), and one for the whole factory works like Ctrl-C (press once, then again).
 - If one target hits an error it cannot go on from, only that target halts: its running issues are parked (`agent:needs-human` and a comment with the error), then their sessions are stopped, and it starts nothing more until you start the factory again. The terminal and the cockpit's warnings say which target halted and why; the others go on. An error of the factory itself, or of the last target still going, does this to every target, and the factory exits.
 
