@@ -49,7 +49,7 @@ test('a session out of script order fails', async () => {
   assert.match(r.reason, /expected implement/);
 });
 test('the factory starts in a world and reports 0 eligible', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const f = w.start();
     await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
@@ -60,7 +60,7 @@ test('the factory starts in a world and reports 0 eligible', async () => {
 });
 
 test("the factory reads local.web.json from the world's own empty folder, so the developer's page settings never reach a test", async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     assert.deepEqual(readdirSync(w.pageDir), []);
     writeFileSync(join(w.pageDir, 'local.web.json'), '{"pollSec": 3');
@@ -70,7 +70,7 @@ test("the factory reads local.web.json from the world's own empty folder, so the
   } finally { w.close(); }
 });
 test("the factory reads local.mjs from the world's own empty folder, so the developer's own settings never reach a test", async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     assert.deepEqual(readdirSync(w.settingsDir), []);
     writeFileSync(join(w.settingsDir, 'local.mjs'), "export default { webHost: 'lan' };\n");
@@ -153,7 +153,7 @@ const deadPid = () => execFileSync(process.execPath, ['-e', 'process.stdout.writ
 const locksOf = (w) => [join(w.dir, 'gh.json.lock'), join(w.dir, 'claude-script.json.lock')];
 
 test('start removes the gh state and script locks whose holder has exited', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     for (const lock of locksOf(w)) writeFileSync(lock, deadPid());
     const f = w.start();
@@ -164,7 +164,7 @@ test('start removes the gh state and script locks whose holder has exited', asyn
 });
 
 test('start removes an empty lock older than 2 s', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const old = new Date(Date.now() - 3000);
     for (const lock of locksOf(w)) { writeFileSync(lock, ''); utimesSync(lock, old, old); }
@@ -176,7 +176,7 @@ test('start removes an empty lock older than 2 s', async () => {
 });
 
 test('start keeps a lock whose holder is alive, and a fresh empty one', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const [ghLock, scriptLock] = locksOf(w);
     writeFileSync(ghLock, String(process.pid));
@@ -190,7 +190,7 @@ test('start keeps a lock whose holder is alive, and a fresh empty one', async ()
 });
 
 test('start clears no lock while a factory of the world is running', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const f1 = w.start();
     const lock = locksOf(w)[1];
@@ -203,7 +203,7 @@ test('start clears no lock while a factory of the world is running', async () =>
 });
 
 test('until fails at once with the exit code when no factory is running any more', async () => {
-  const w = await world({ settings: { baseBranch: 'missing' } });
+  const w = await world({ real: true, settings: { baseBranch: 'missing' } });
   try {
     const f = w.start();
     assert.equal(await f.exited, 1);
@@ -216,7 +216,7 @@ test('until fails at once with the exit code when no factory is running any more
 // The time limit and t.after keep this test from hanging where the exit limit is missing (a run on the base):
 // the timeout cancels the test, and t.after still stops the factory, which would otherwise keep the file running.
 test('awaiting a factory that keeps polling fails after the exit limit with its output, and stops it', { timeout: 60_000 }, async (t) => {
-  const w = await world({ exitLimitMs: 3000 });
+  const w = await world({ real: true, exitLimitMs: 3000 });
   t.after(() => w.close());
   const f = w.start();
   await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
@@ -228,7 +228,7 @@ test('awaiting a factory that keeps polling fails after the exit limit with its 
 });
 
 test('a factory nobody awaits outlives the exit limit without an unhandled rejection', async () => {
-  const w = await world({ exitLimitMs: 500 });
+  const w = await world({ real: true, exitLimitMs: 500 });
   const rejections = [];
   const onRejection = (e) => rejections.push(e);
   process.on('unhandledRejection', onRejection);
@@ -246,7 +246,7 @@ test('a factory nobody awaits outlives the exit limit without an unhandled rejec
 });
 
 test('until still resolves a true condition after the factory exited', async () => {
-  const w = await world({ settings: { baseBranch: 'missing' } });
+  const w = await world({ real: true, settings: { baseBranch: 'missing' } });
   try {
     await w.start().exited;
     await w.until(() => true, 1000, 'always');
@@ -262,7 +262,7 @@ test('until in a world where no factory started waits for a condition that turns
 });
 
 test('until still waits a short settle time after the factory exited, for a condition that turns true then', async () => {
-  const w = await world({ settings: { baseBranch: 'missing' } });
+  const w = await world({ real: true, settings: { baseBranch: 'missing' } });
   try {
     await w.start().exited;
     const ready = Date.now() + 300; // like an agent the exited factory killed, which dies a moment later
@@ -271,7 +271,7 @@ test('until still waits a short settle time after the factory exited, for a cond
 });
 
 test('until fails within seconds, quoting the park line, when the run parks and the condition stays false', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
@@ -283,7 +283,7 @@ test('until fails within seconds, quoting the park line, when the run parks and 
 });
 
 test('until still resolves when the condition is the park itself', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
@@ -294,7 +294,7 @@ test('until still resolves when the condition is the park itself', async () => {
 });
 
 test('agent text in a done line that quotes "parked: " does not stop until', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const review = { session: 'review', output: { verdict: 'clean', findings: [] }, testConcerns: ['test/a.test.js: a test that was parked: here'] };
@@ -308,7 +308,7 @@ test('agent text in a done line that quotes "parked: " does not stop until', asy
 });
 
 test('a park from before the call does not stop a later until', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
@@ -320,7 +320,7 @@ test('a park from before the call does not stop a later until', async () => {
 });
 
 test('a park line printed after a wait for its label returned does not stop a later until', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
@@ -358,11 +358,11 @@ test('w.script waits for the script lock and keeps the steps of both writers', a
   } finally { w.close(); }
 });
 
-// A world with thread: true runs the factory in a thread of this process (factory-thread.mjs).
+// Without real: true, a world runs the factory in a thread of this process (factory-thread.mjs).
 // running: false also for a process that is dead and only waits for its parent to notice.
 const runs = (pid) => { try { return !/^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; } };
 const pidIn = (file) => (existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0);
-// Starts the factory, and fails when it is a process: then thread: true did nothing.
+// Starts the factory, and fails when it is a process: then the thread is not the default.
 const startInThread = (w, opts) => {
   const f = w.start([], opts);
   assert.equal(f.proc.pid, undefined, 'the factory has no process of its own');
@@ -372,7 +372,7 @@ const startInThread = (w, opts) => {
 test("in threads, two factories at the same time see only their own world's environment and issues", async () => {
   const seenIn = (file) => [['node', ['-e', `require('fs').writeFileSync(${JSON.stringify(file)}, process.env.LANG)`]]];
   const dir = tempDir('two-threads-'), langs = [join(dir, 'one'), join(dir, 'two')], own = process.env.LANG;
-  const w1 = await world({ thread: true, settings: { checks: seenIn(langs[0]) } }), w2 = await world({ thread: true, settings: { checks: seenIn(langs[1]) } });
+  const w1 = await world({ settings: { checks: seenIn(langs[0]) } }), w2 = await world({ settings: { checks: seenIn(langs[1]) } });
   try {
     w2.issue({ title: 'Not for the factory' }); // so the two issues differ in number
     const n1 = w1.issue({ labels: ['agent:implement'] }), n2 = w2.issue({ labels: ['agent:implement'] });
@@ -393,7 +393,7 @@ test("in threads, two factories at the same time see only their own world's envi
 });
 
 test('in a thread, Ctrl-C ends the factory with exit code 0 and "stopped"', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const f = startInThread(w);
     await w.until(() => f.output().includes('0 eligible'), 20000, '0 eligible');
@@ -406,7 +406,7 @@ test('in a thread, Ctrl-C ends the factory with exit code 0 and "stopped"', asyn
 });
 
 test('in a thread, a signal before the factory listens for it ends the factory, as it ends a process', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const f = startInThread(w);
     f.signal('SIGTERM');
@@ -416,7 +416,7 @@ test('in a thread, a signal before the factory listens for it ends the factory, 
 });
 
 test('in a thread, a factory that cannot start gives its message and exit code 1', async () => {
-  const w = await world({ thread: true, settings: { baseBranch: 'missing' } });
+  const w = await world({ settings: { baseBranch: 'missing' } });
   try {
     const f = startInThread(w);
     assert.equal(await f.exited, 1);
@@ -426,7 +426,7 @@ test('in a thread, a factory that cannot start gives its message and exit code 1
 });
 
 test('in a thread, stopping a session that hangs ends the call, and this process and the factory go on', async () => {
-  const w = await world({ thread: true, settings: { sessionTimeoutMin: 0.05 } });
+  const w = await world({ settings: { sessionTimeoutMin: 0.05 } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), { session: 'implement', hang: true, output: ok('x') }]);
@@ -440,7 +440,7 @@ test('in a thread, stopping a session that hangs ends the call, and this process
 
 test('in a thread, close ends a check and what the check started', async () => {
   const pids = tempDir('thread-check-'), check = join(pids, 'check'), child = join(pids, 'child');
-  const w = await world({ thread: true, settings: { checks: [['sh', ['-c', `echo $$ > ${check}; sleep 300 & echo $! > ${child}; wait`]]] } });
+  const w = await world({ settings: { checks: [['sh', ['-c', `echo $$ > ${check}; sleep 300 & echo $! > ${child}; wait`]]] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -457,7 +457,7 @@ test('in a thread, close ends a check and what the check started', async () => {
 for (const [what, output] of [['holds its output open', ''], ['has no output', '> /dev/null 2>&1']]) {
   test(`in a thread, close ends what a check left in the background when that ${what}`, async () => {
     const pids = tempDir('thread-left-'), check = join(pids, 'check'), child = join(pids, 'child');
-    const w = await world({ thread: true, settings: { checks: [['sh', ['-c', `echo $$ > ${check}; sleep 300 ${output} & echo $! > ${child}`]]] } });
+    const w = await world({ settings: { checks: [['sh', ['-c', `echo $$ > ${check}; sleep 300 ${output} & echo $! > ${child}`]]] } });
     try {
       const n = w.issue({ labels: ['agent:implement'] });
       w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -474,7 +474,7 @@ test('in a thread, close ends a git command', async () => {
   const bin = tempDir('thread-git-'), pid = join(bin, 'pid');
   // A git whose clone hangs: it stands first on the factory's PATH.
   writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" clone "*) echo $$ > ${pid}; exec sleep 300 ;; esac\nPATH=\${PATH#*:} exec git "$@"\n`, { mode: 0o755 });
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     startInThread(w, { env: { PATH: `${bin}:${process.env.PATH}` } });
     await w.until(() => pidIn(pid) > 0, 20000, 'git clone to run');
@@ -485,7 +485,7 @@ test('in a thread, close ends a git command', async () => {
 });
 
 test('in a thread, awaiting a factory that keeps polling fails after the exit limit and stops it', { timeout: 60_000 }, async (t) => {
-  const w = await world({ thread: true, exitLimitMs: 1000 });
+  const w = await world({ exitLimitMs: 1000 });
   t.after(() => w.close());
   const f = startInThread(w);
   await assert.rejects(async () => { await f.exited; }, { message: /^the factory did not exit within 1 s\n--- factory output ---\n/ });
@@ -494,10 +494,26 @@ test('in a thread, awaiting a factory that keeps polling fails after the exit li
 });
 
 test('thread: true refuses home and SIGKILL, which only a real process can have', async () => {
-  await assert.rejects(world({ thread: true, home: tempDir('thread-home-') }), { message: /home.* thread/ });
-  const w = await world({ thread: true });
+  await assert.rejects(world({ home: tempDir('thread-home-') }), { message: /home.* thread/ });
+  const w = await world();
   try {
     const f = startInThread(w);
     assert.throws(() => f.signal('SIGKILL'), { message: /SIGKILL.* thread/ });
   } finally { w.close(); }
+});
+
+test('home without real: true fails with a message that says to add it', async () => {
+  await assert.rejects(world({ home: tempDir('thread-home-') }), { message: /add real: true/ });
+});
+
+test('the factory runs in a thread by default, and with real: true is a process of its own', async () => {
+  const inThread = await world(), w = await world({ real: true });
+  try {
+    startInThread(inThread);
+    const f = w.start();
+    assert.equal(typeof f.proc.pid, 'number');
+    assert.notEqual(f.proc.pid, process.pid);
+    f.signal('SIGKILL');
+    assert.equal(await f.exited, 'SIGKILL');
+  } finally { inThread.close(); w.close(); }
 });

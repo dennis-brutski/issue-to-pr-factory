@@ -5,7 +5,7 @@ import { world } from './world.mjs';
 import { gate, clean, implement, factoryComments, settled } from './steps.mjs';
 
 test('a workflow change hidden behind a replace ref is never pushed', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), { ...implement({ '.github/workflows/ci.yml': 'on: push\n' }, 'Add CI'), replaceHead: true }, clean]);

@@ -19,7 +19,7 @@ function heldOut() {
 
 test('a simple issue on an autoMerge target is handed to auto-merge', async () => {
   const held = heldOut();
-  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ real: true, home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -41,7 +41,7 @@ const autoMergeSteps = (w, n) => readFileSync(join(w.runDir, 'logs', `issue-${n}
 
 test('an implement run handed to auto-merge records it as a step for the cockpit', async () => {
   const held = heldOut();
-  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ real: true, home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -78,7 +78,7 @@ test('without autoMerge the same issue is not merged', async () => {
 
 test('an auto-merged pull request whose CI fails ends with auto-merge off, the comment and agent:needs-human', async () => {
   const held = heldOut();
-  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ real: true, home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -104,7 +104,7 @@ test('an auto-merged pull request whose CI fails ends with auto-merge off, the c
 
 test('once GitHub merges the auto-merged pull request, the factory says so on it once', async () => {
   const held = heldOut();
-  const w = await world({ home: held.home, settings: { autoMerge: true, ...held.settings } });
+  const w = await world({ real: true, home: held.home, settings: { autoMerge: true, ...held.settings } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [simpleGate, implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);

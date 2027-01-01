@@ -5,7 +5,7 @@ import { world } from './world.mjs';
 import { gate, clean, implement, factoryComments, settled } from './steps.mjs';
 
 test('a workflow change is never pushed', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ '.github/workflows/ci.yml': 'on: push\n' }, 'Add CI'), clean]);
@@ -19,7 +19,7 @@ test('a workflow change is never pushed', async () => {
 });
 
 test('another .github change is pushed as a draft', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ '.github/CODEOWNERS': '* @someone\n' }, 'Add owners'), clean]);
@@ -32,7 +32,7 @@ test('another .github change is pushed as a draft', async () => {
 
 test('a non-npm target goes from issue to pull request', async () => {
   const seed = { '.gitignore': '', 'src/a.js': 'export const a = 1;\n', 'test/a.test.mjs': "import { test } from 'node:test';\ntest('a', () => {});\n" };
-  const w = await world({ seed, settings: { setup: [], checks: [['node', ['--test']]], protectedFiles: [] } });
+  const w = await world({ real: true, seed, settings: { setup: [], checks: [['node', ['--test']]], protectedFiles: [] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -44,7 +44,7 @@ test('a non-npm target goes from issue to pull request', async () => {
 });
 
 test("a session that plants git config in the clone is stopped before any git runs it", async () => {
-  const w = await world();
+  const w = await world({ real: true });
   const marker = `${w.dir}/helper-ran`;
   try {
     const n = w.issue({ labels: ['agent:implement'] });

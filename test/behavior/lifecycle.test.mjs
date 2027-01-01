@@ -9,7 +9,7 @@ import { ok, gate, clean, implement, polls, settled, toPullRequest } from './ste
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 test('Ctrl-C twice kills the agent; a restart resumes in the same worktree', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), { session: 'implement', placeholders: true, hang: true, output: ok('x') }]);
@@ -37,7 +37,7 @@ test('Ctrl-C twice kills the agent; a restart resumes in the same worktree', asy
 });
 
 test("a merged pull request's worktree is removed", async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const [n, p, f] = await toPullRequest(w);
     const dir = join(w.runDir, 'worktrees', `issue-${n}`);
@@ -50,7 +50,7 @@ test("a merged pull request's worktree is removed", async () => {
 });
 
 test('a merged issue labelled again starts on a new worktree, also on the first poll after a restart', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const [n, p, f] = await toPullRequest(w);
     f.signal('SIGINT'); await f.exited;
@@ -66,7 +66,7 @@ test('a merged issue labelled again starts on a new worktree, also on the first 
 });
 
 test('a second start is refused', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const f = w.start();
     await w.until(() => polls(f) >= 1, 10000, 'a poll');
@@ -78,7 +78,7 @@ test('a second start is refused', async () => {
 });
 
 test('two targets run side by side', async () => {
-  const a = await world({ name: 'demo-a' }), b = await world({ name: 'demo-b' });
+  const a = await world({ real: true, name: 'demo-a' }), b = await world({ real: true, name: 'demo-b' });
   try {
     const fa = a.start(), fb = b.start();
     await a.until(() => polls(fa) >= 1 && polls(fb) >= 1, 10000, 'both to poll');

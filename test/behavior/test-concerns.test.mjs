@@ -62,7 +62,7 @@ test('with autoMerge on, a concern from the review after the fix makes a draft t
   const home = tempDir('factory-home-'), held = join(home, 'held-out');
   mkdirSync(held);
   writeFileSync(join(held, 'ok.test.mjs'), "import { test } from 'node:test';\ntest('held out', () => {});\n");
-  const w = await world({ home, settings: { autoMerge: true, heldOutDir: held, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
+  const w = await world({ real: true, home, settings: { autoMerge: true, heldOutDir: held, heldOutChecks: [['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const concern = 'test/a.test.js: expected value widened in test a';

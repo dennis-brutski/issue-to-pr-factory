@@ -6,7 +6,7 @@ import { gate, clean, implement, factoryComments, settled } from './steps.mjs';
 
 test('a commit adding a token is not pushed and the comment does not show it', async () => {
   const token = 'gh' + 'p_' + 'Q'.repeat(36);
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': `export const t = '${token}';\n` }, 'Change a'), clean]);

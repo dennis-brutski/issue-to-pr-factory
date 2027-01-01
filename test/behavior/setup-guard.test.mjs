@@ -7,7 +7,7 @@ import { world } from './world.mjs';
 import { gate, factoryComments, settled } from './steps.mjs';
 
 test('a branch that changed a protected file in an earlier run parks before setup', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const lock = JSON.stringify({ name: 'demo', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'demo', version: '1.0.1' } } }, null, 2) + '\n';
@@ -36,7 +36,7 @@ test('a branch that changed a protected file in an earlier run parks before setu
 
 // ADR 0007: after the stop, the owner reads the change and approves setup for that one commit.
 test("the owner's approval comment and removing the label let the retry run setup", async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const lock = JSON.stringify({ name: 'demo', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'demo', version: '1.0.1' } } }, null, 2) + '\n';
