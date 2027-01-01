@@ -1,2 +1,8 @@
 #!/usr/bin/env node
-import("../claude.mjs");
+import { readFileSync } from 'node:fs';
+import { claude } from '../claude.mjs';
+
+process.exit(await claude({
+  argv: process.argv.slice(2), env: process.env, cwd: process.cwd(),
+  stdin: () => readFileSync(0, 'utf8'), stdout: process.stdout, stderr: process.stderr,
+}));
