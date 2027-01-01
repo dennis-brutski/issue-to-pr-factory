@@ -1,4 +1,4 @@
-// The factory in a worker thread of the test, started by world.mjs for a world with thread: true.
+// The factory in a worker thread of the test, started by world.mjs for a world without real: true.
 // It replaces spawn for this thread only: the fakes answer gh and claude right here, and bwrap is left out.
 // Everything else, git too, stays a real process. factory.mjs itself runs unchanged.
 import childProcess from 'node:child_process';

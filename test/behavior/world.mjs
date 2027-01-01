@@ -1,5 +1,13 @@
 // A throwaway world for running the real factory: a local bare repo as origin,
-// a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs) first on PATH.
+// a fake GitHub (fakes/gh.mjs) and a fake Claude (fakes/claude.mjs).
+//
+// The factory runs in a thread of the test (factory-thread.mjs), which is much faster than a process: the fakes
+// answer gh and claude in that thread, and bwrap is left out. Git, setup and checks stay real processes.
+// A test needs world({ real: true }), which starts the factory as a process with the fakes first on PATH, when it:
+// - sets home: in a thread os.homedir() is the real home folder;
+// - sends the factory SIGKILL, checks that an agent's own process dies, or is about the factory's lock;
+// - is about what the sandbox, the environment or git's data may do, or tests the whole path with real processes.
+// A test that needs it for another reason says why in a comment.
 import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, cpSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,7 +104,7 @@ function spawnThread(args, env) {
     pid: undefined, stdout: worker.stdout, stderr: worker.stderr,
     exitCode: /** @type {number | null} */ (null), signalCode: /** @type {string | null} */ (null),
     kill(/** @type {string} */ sig) {
-      if (sig === 'SIGKILL') throw new Error('SIGKILL needs a real process: a factory in a thread has none (world without thread: true)');
+      if (sig === 'SIGKILL') throw new Error('SIGKILL needs a real process: a factory in a thread has none: add real: true to world()');
       worker.postMessage(sig);
       return true;
     },
@@ -130,10 +138,10 @@ const LABELS = [...Object.values(config.triggers), ...Object.values(config.state
 
 // home: the factory's home folder (HOME), for held-out tests, which must lie in it; the git identity then comes from the environment.
 // exitLimitMs: how long awaiting a factory's exited waits before it stops the factory and fails (world.test.mjs shortens it).
-// thread: start runs the factory in a thread of this process, which is faster; gh and claude are answered in it and bwrap is left out.
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string, exitLimitMs?: number, thread?: boolean }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home, exitLimitMs = UNTIL_FLOOR_MS, thread = false } = {}) {
-  if (thread && home) throw new Error('home cannot be set for a factory in a thread: os.homedir() there is the real home folder, whatever HOME says');
+// real: start runs the factory as a process, not in a thread of this one; the top of this file says when a test needs it.
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string, exitLimitMs?: number, real?: boolean }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home, exitLimitMs = UNTIL_FLOOR_MS, real = false } = {}) {
+  if (home && !real) throw new Error('home needs a real process, so add real: true: os.homedir() in a thread is the real home folder, whatever HOME says');
   const dir = tempDir('factory-world-');
   const origin = join(dir, 'origin.git');
   const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
@@ -165,7 +173,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const now = () => new Date().toISOString();
   const running = new Set(), outputs = [];
   let started = false, lastExit, lastExitAt = 0; // lastExit: the last factory's exit code, or its signal; lastExitAt: when
-  const kill = (p) => { if (thread) p.end(); else try { process.kill(-p.pid, 'SIGKILL'); } catch {} };
+  const kill = (p) => { if (!real) p.end(); else try { process.kill(-p.pid, 'SIGKILL'); } catch {} };
   const tailOf = (text) => `\n--- factory output ---\n${text.slice(-3000)}`;
 
   const w = {
@@ -224,8 +232,8 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       const factoryEnv = { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
         CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, FACTORY_SETTINGS_DIR: settingsDir, ...(home && homeEnv(home, env)), ...more };
       /** @type {any} */
-      const proc = thread ? spawnThread(args, factoryEnv)
-        : spawn(process.execPath, [FACTORY, ...args], { env: factoryEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      const proc = real ? spawn(process.execPath, [FACTORY, ...args], { env: factoryEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+        : spawnThread(args, factoryEnv);
       let out = '';
       proc.stdout.on('data', (d) => { out += d; });
       proc.stderr.on('data', (d) => { out += d; });

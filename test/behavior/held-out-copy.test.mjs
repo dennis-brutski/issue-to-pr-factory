@@ -18,7 +18,7 @@ test('held-out checks that copy their tests into an ignored folder and edit a tr
   mkdirSync(held);
   writeFileSync(join(held, 'ok.test.mjs'), "import { test } from 'node:test';\ntest('held out', () => {});\n");
   const leak = 'mkdir -p node_modules/.cache/x && cp {heldOut}/ok.test.mjs node_modules/.cache/x/ && echo leaked > src/a.js && echo n > new.txt';
-  const w = await world({ home, settings: { heldOutDir: held, heldOutChecks: [['sh', ['-c', leak]], ['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
+  const w = await world({ real: true, home, settings: { heldOutDir: held, heldOutChecks: [['sh', ['-c', leak]], ['node', ['--test', '{heldOut}/ok.test.mjs']]] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -33,7 +33,7 @@ test('held-out checks that copy their tests into an ignored folder and edit a tr
 });
 
 test('at startup the factory deletes the copies a killed run left next to the run folder', async () => {
-  const w = await world();
+  const w = await world({ real: true });
   try {
     const leftover = join(dirname(w.runDir), `.${basename(w.runDir)}-copies`, 'factory-copy-old');
     mkdirSync(join(leftover, 'node_modules', '.cache', 'x'), { recursive: true });

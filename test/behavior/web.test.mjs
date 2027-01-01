@@ -586,7 +586,7 @@ test('POST /api/factory/stop once lets the running session finish, starts no oth
 });
 
 test('POST /api/factory/stop twice kills the running session and the factory exits, as a second Ctrl-C does', async () => {
-  const w = await world({ settings: { webPort: 0 } });
+  const w = await world({ real: true, settings: { webPort: 0 } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), { session: 'implement', placeholders: true, hang: true, output: ok('x') }]);
@@ -668,7 +668,7 @@ test('while the checks run, the page gets the running one and its output; of the
   // Reads like a log line that ends the run; then time for the page to get it before the check ends.
   const slow = 'echo "#1 implement done"; sleep 1.5';
   const marker = 'HELD-OUT-MARKER';
-  const w = await world({ home, settings: { webPort: 0, checks: [['sh', ['-c', slow]], ['node', ['--version']]],
+  const w = await world({ real: true, home, settings: { webPort: 0, checks: [['sh', ['-c', slow]], ['node', ['--version']]],
     heldOutDir: held, heldOutChecks: [['sh', ['-c', `echo ${marker}`]], ['sh', ['-c', `echo ${marker} >&2`]]] } });
   try {
     const n = w.issue({ labels: ['agent:implement'] });

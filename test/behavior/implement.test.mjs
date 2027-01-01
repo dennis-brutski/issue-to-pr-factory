@@ -8,7 +8,7 @@ import { gate, clean, implement, polls, factoryComments, settled } from './steps
 import { png } from '../fakes/png.mjs';
 
 test('a clear labelled issue becomes a pull request', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -25,7 +25,7 @@ test('a clear labelled issue becomes a pull request', async () => {
 });
 
 test('a vague issue parks once and stays parked', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(5, ['What exactly?'])]);
@@ -50,7 +50,7 @@ test('a vague issue parks once and stays parked', async () => {
 });
 
 test('an issue labelled by someone else is never touched', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'], by: 'mallory' });
     const f = w.start();
@@ -63,7 +63,7 @@ test('an issue labelled by someone else is never touched', async () => {
 });
 
 test('changing an existing test opens a draft with the warning', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'test/a.test.js': "import { test } from 'node:test';\ntest('a2', () => {});\n" }, 'Rename test'), clean]);
@@ -77,7 +77,7 @@ test('changing an existing test opens a draft with the warning', async () => {
 });
 
 test('a pull request leaves only agent:done on the issue', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
@@ -90,7 +90,7 @@ test('a pull request leaves only agent:done on the issue', async () => {
 });
 
 test('a draft leaves only agent:needs-human on the issue, and the next polls start nothing', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), implement({ 'test/a.test.js': "import { test } from 'node:test';\ntest('a2', () => {});\n" }, 'Rename test'), clean]);
@@ -108,7 +108,7 @@ test('a draft leaves only agent:needs-human on the issue, and the next polls sta
 });
 
 test('an issue that contradicts itself parks even with high confidence, listing the contradiction', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [{ session: 'gate', output: { confidence: 90, questions: ['Which holds?'], contradictions: ['Item 1 keeps the list; item 4 changes it'], missing: [] } }]);
@@ -124,7 +124,7 @@ test('an issue that contradicts itself parks even with high confidence, listing 
 });
 
 test('an issue whose claim the code does not support parks even with high confidence, listing the claim and its evidence', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const claims = [{ claim: 'a.js never sets b', verdict: 'wrong', evidence: 'src/a.js:1 sets it' }];
@@ -141,7 +141,7 @@ test('an issue whose claim the code does not support parks even with high confid
 });
 
 test('agent text in the summary cannot close, notify or fetch, and the pull request still closes its own issue', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const summary = 'Changed a. Fixes #9, thanks @someone ![](https://e.example/x)';
@@ -159,7 +159,7 @@ test('agent text in the summary cannot close, notify or fetch, and the pull requ
 });
 
 test('a fork\'s pull request on the same branch name is left alone, and the factory opens its own', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     const file = join(w.dir, 'gh.json');
@@ -182,7 +182,7 @@ test('a fork\'s pull request on the same branch name is left alone, and the fact
 });
 
 test('a session that commits a clean PNG gets its branch pushed and its pull request', async () => {
-  const w = await world({ thread: true });
+  const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
     w.script(n, [gate(90), { ...implement({ 'src/a.js': 'export const a = 2;\n' }, 'Add a screenshot'), writeBase64: { 'screenshots/a.png': png().toString('base64') } }, clean]);
