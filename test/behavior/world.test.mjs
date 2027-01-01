@@ -69,6 +69,16 @@ test("the factory reads local.web.json from the world's own empty folder, so the
     assert.match(f.output(), /factory cannot run: local\.web\.json is not valid JSON/);
   } finally { w.close(); }
 });
+test("the factory reads local.mjs from the world's own empty folder, so the developer's own settings never reach a test", async () => {
+  const w = await world();
+  try {
+    assert.deepEqual(readdirSync(w.settingsDir), []);
+    writeFileSync(join(w.settingsDir, 'local.mjs'), "export default { webHost: 'lan' };\n");
+    const f = w.start();
+    assert.equal(await f.exited, 1);
+    assert.match(f.output(), /factory cannot run: webHost needs webPort/);
+  } finally { w.close(); }
+});
 test('the stand-in bwrap runs the command in --chdir with only the --setenv variables', async () => {
   const bwrap = join(FAKE_BWRAP_BIN, 'bwrap'), dir = tempDir('fake-bwrap-');
   process.env.FACTORY_SENTINEL_SECRET = 'leak';

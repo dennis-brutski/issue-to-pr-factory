@@ -222,11 +222,11 @@ async function statsOf(cfg, gh, since, stream) {
  * Prints the stats of every target, one named target, or the current folder's target, one blank line
  * apart; a target that fails prints one line and the others still print.
  * @param {string[]} argv `[<target> | --current] [--since YYYY-MM-DD]`
- * @param {{ factoryRoot: string, gh: object, remote?: () => Promise<string>, log?: (line: string) => void, stream?: NodeJS.WritableStream }} deps `remote` gives the origin URL, for --current
+ * @param {{ factoryRoot: string, settingsDir?: string, gh: object, remote?: () => Promise<string>, log?: (line: string) => void, stream?: NodeJS.WritableStream }} deps `remote` gives the origin URL, for --current; `settingsDir` is the folder of local.mjs and targets/, factoryRoot when left out
  * @returns {Promise<boolean>} false if any target failed
  * @throws on a bad --since, an unknown target, --current outside a target, or no targets at all
  */
-export async function runStats(argv, { factoryRoot, gh, remote = async () => '', log = console.log, stream = process.stdout }) {
+export async function runStats(argv, { factoryRoot, settingsDir, gh, remote = async () => '', log = console.log, stream = process.stdout }) {
   const args = [...argv];
   let since = null;
   const i = args.indexOf('--since');
@@ -235,7 +235,7 @@ export async function runStats(argv, { factoryRoot, gh, remote = async () => '',
     args.splice(i, 2);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(since ?? '') || Number.isNaN(Date.parse(since))) throw new Error('--since needs a date: YYYY-MM-DD');
   }
-  const { ok, report } = await forEachTarget(args, { factoryRoot, remote }, async (cfg) => ({ target: cfg.target, text: await statsOf(cfg, gh, since, stream) }));
+  const { ok, report } = await forEachTarget(args, { factoryRoot, settingsDir, remote }, async (cfg) => ({ target: cfg.target, text: await statsOf(cfg, gh, since, stream) }));
   if (!report.length) throw new Error('no targets in targets/');
   for (const [n, r] of report.entries()) {
     if (n > 0) log('');
@@ -249,7 +249,8 @@ async function main(argv) {
   // `npm run stats` starts in the factory folder; npm keeps the folder it was called from in INIT_CWD.
   const cwd = process.env.INIT_CWD ?? process.cwd();
   const remote = async () => (await run('git', ['remote', 'get-url', 'origin'], { cwd })).stdout.trim();
-  const ok = await runStats(argv, { factoryRoot: dirname(fileURLToPath(import.meta.url)), gh, remote });
+  // FACTORY_SETTINGS_DIR: where local.mjs and targets/ live instead of the factory folder, as in factory.mjs. Only the behaviour tests set it.
+  const ok = await runStats(argv, { factoryRoot: dirname(fileURLToPath(import.meta.url)), settingsDir: process.env.FACTORY_SETTINGS_DIR || undefined, gh, remote });
   if (!ok) process.exitCode = 1;
 }
 

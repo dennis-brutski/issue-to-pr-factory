@@ -43,7 +43,7 @@ function seed(w) {
 const plain = (r) => ({ ...r, stdout: stripVTControlCharacters(r.stdout) });
 const stats = async (w, file, args = []) => {
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 }));
+  return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file, FACTORY_SETTINGS_DIR: w.settingsDir }, timeoutMs: 20000 }));
 };
 
 test('stats prints pull request counts and stops by reason, and changes nothing', async () => {
@@ -82,6 +82,16 @@ test('stats refuses a --since that is not a date', async () => {
   } finally { w.close(); }
 });
 
+test("stats reads local.mjs from the world's own empty folder, so the developer's own settings never reach a test", async () => {
+  const w = await world();
+  try {
+    writeFileSync(join(w.settingsDir, 'local.mjs'), "export default { webHost: 'lan' };\n");
+    const r = await stats(w, seed(w));
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /could not read stats: webHost needs webPort/);
+  } finally { w.close(); }
+});
+
 // node stats.mjs <target> against the fake gh: an auto-merged pull request undone by a merged
 // pull request titled Revert "<its title>" counts as reverted.
 describe('automerge', () => {
@@ -105,7 +115,7 @@ describe('automerge', () => {
       );
       writeFileSync(file, JSON.stringify(s));
       const { NODE_TEST_CONTEXT, ...env } = process.env;
-      const r = plain(await run(process.execPath, [STATS, w.settingsFile], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file }, timeoutMs: 20000 }));
+      const r = plain(await run(process.execPath, [STATS, w.settingsFile], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: file, FACTORY_SETTINGS_DIR: w.settingsDir }, timeoutMs: 20000 }));
       assert.equal(r.code, 0, r.stderr + r.stdout);
       assert.match(r.stdout, /^ {16}auto-merged 2 · reverted 1$/m);
     } finally { w.close(); }
@@ -118,7 +128,7 @@ describe('session usage', () => {
 
   const stats = async (w, args = []) => {
     const { NODE_TEST_CONTEXT, ...env } = process.env;
-    return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: join(w.dir, 'gh.json') }, timeoutMs: 20000 }));
+    return plain(await run(process.execPath, [STATS, w.settingsFile, ...args], { env: { ...env, PATH: `${FAKES_BIN}:${env.PATH}`, FAKE_GH_STATE: join(w.dir, 'gh.json'), FACTORY_SETTINGS_DIR: w.settingsDir }, timeoutMs: 20000 }));
   };
 
   test('stats says when there are no session logs yet', async () => {

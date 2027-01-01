@@ -13,8 +13,8 @@ const OWNER = 'dennis-brutski';
  */
 export async function targetsWorld(names, { local = {}, targets = {} } = {}) {
   const w = await world();
-  const settingsDir = join(w.dir, 'settings');
-  mkdirSync(join(settingsDir, 'targets'), { recursive: true });
+  const { settingsDir } = w;
+  mkdirSync(join(settingsDir, 'targets'));
   writeFileSync(join(settingsDir, 'local.mjs'), `export default ${JSON.stringify({ owner: OWNER, ownerName: 'Dennis', pollSec: 1, webPort: null, ...local })};\n`);
   const repoOf = (name) => `${OWNER}/${name}`;
   const of = (s, name) => s.repos[repoOf(name)];
@@ -48,7 +48,7 @@ export async function targetsWorld(names, { local = {}, targets = {} } = {}) {
       calls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
     };
   };
-  return { ...w, settingsDir, targets: Object.fromEntries(names.map((n) => [n, target(n)])),
+  return { ...w, targets: Object.fromEntries(names.map((n) => [n, target(n)])),
     /** Starts the factory with these arguments; none is a bare `npm start`. @param {string[]} [args] */
-    serve: (args = []) => w.start([], { args, env: { FACTORY_SETTINGS_DIR: settingsDir } }) };
+    serve: (args = []) => w.start([], { args }) };
 }

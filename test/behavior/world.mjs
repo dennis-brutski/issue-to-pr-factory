@@ -106,6 +106,8 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const claudeConfig = join(dir, 'claude-config'); mkdirSync(claudeConfig);
   // The folder of the cockpit page's local.web.json: empty, so the developer's own page settings never go over the target.
   const pageDir = join(dir, 'page'); mkdirSync(pageDir);
+  // The folder of local.mjs: empty too, so the developer's own settings never reach a test. A test may put a local.mjs in it.
+  const settingsDir = join(dir, 'settings'); mkdirSync(settingsDir);
   writeFileSync(settingsFile, `export default ${JSON.stringify({ repo: `${OWNER}/${name}`, owner: OWNER, ownerName: 'Dennis', baseBranch: 'master', protectedFiles: ['package.json', 'package-lock.json'], testDirs: ['test/'], setup: SETUP, checks: [['node', ['--test']]], env: { FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log }, remoteUrl: origin, runDir, pollSec: 1, webPort: null, ...settings })};\n`);
 
   const readGh = () => JSON.parse(readFileSync(ghState, 'utf8'));
@@ -125,7 +127,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
 
   const w = {
     dir, origin, runDir, settingsFile,
-    claudeConfig, pageDir,
+    claudeConfig, pageDir, settingsDir,
     // assignees: who the issue is assigned to; the factory's bot (the owner, without one) unless a test says otherwise.
     issue({ title = 'Change a', body = 'Do it.', labels = [], by = OWNER, author = OWNER, assignees = [/** @type {string} */ (settings.bot ?? OWNER)] } = {}) {
       let n;
@@ -178,7 +180,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       if (running.size === 0) for (const lock of [`${ghState}.lock`, `${script}.lock`]) clearStaleLock(lock);
       const proc = spawn(process.execPath, [FACTORY, ...args], {
         env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, ...(home && homeEnv(home, env)), ...more },
+          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, FACTORY_SETTINGS_DIR: settingsDir, ...(home && homeEnv(home, env)), ...more },
         stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
       let out = '';
