@@ -3,6 +3,7 @@
 // Everything else, git too, stays a real process. factory.mjs itself runs unchanged.
 import childProcess from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
@@ -11,13 +12,18 @@ import { gh } from './fakes/gh.mjs';
 import { claude } from './fakes/claude.mjs';
 
 const spawn = childProcess.spawn;
-const live = new Set(); // the real processes that still run
+// The pid of each real process started here, which is also its process group (run in lib/exec.mjs starts it detached).
+// It stays until the whole group is gone: what a process left in the background outlives it.
+const live = new Set();
+
+// Sends a signal to a group; 0 only looks. False when the group is gone.
+const signalGroup = (pid, sig) => { try { return process.kill(-pid, sig); } catch { return false; } };
 
 function spawnReal(cmd, args, opts) {
   const child = spawn(cmd, args, opts);
   if (child.pid === undefined) return child; // it could not start
-  live.add(child);
-  child.once('exit', () => live.delete(child));
+  live.add(child.pid);
+  child.once('exit', () => { if (!signalGroup(child.pid, 0)) live.delete(child.pid); });
   return child;
 }
 
@@ -69,21 +75,37 @@ function withoutBwrap(args, opts) {
 };
 syncBuiltinESMExports();
 
-// The group of each process, as killGroup in lib/exec.mjs does.
-const killAll = () => { for (const { pid } of live) try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } };
+// The groups with a process that runs. A dead one that its parent has not noticed yet (a zombie) still answers
+// a signal, maybe for ever, but does not count.
+function runningGroups() {
+  const groups = new Set();
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    let stat;
+    try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); } catch { continue; } // gone meanwhile
+    const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (state !== 'Z' && state !== 'X') groups.add(Number(group));
+  }
+  return groups;
+}
+
+// Kills each group, as killGroup in lib/exec.mjs does, and forgets those that are gone.
+function killAll() {
+  for (const pid of live) if (!signalGroup(pid, 'SIGKILL')) live.delete(pid);
+  if (!live.size) return;
+  const groups = runningGroups();
+  for (const pid of live) if (!groups.has(pid)) live.delete(pid);
+}
 
 // Kills what runs and ends the thread once all of it is gone. The factory may start more meanwhile, so it looks again.
 async function end() {
-  while (live.size) {
-    killAll();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
+  for (killAll(); live.size; killAll()) await new Promise((resolve) => setTimeout(resolve, 5));
   process.exit();
 }
 
 // world.mjs waits for this, blocked, before it deletes the world's folder. Nothing of the factory runs after it.
 process.on('exit', () => {
-  killAll();
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (killAll(); live.size; killAll()) Atomics.wait(pause, 0, 0, 5); // when the factory ended by itself
   Atomics.store(workerData.ended, 0, 1);
   Atomics.notify(workerData.ended, 0);
 });
