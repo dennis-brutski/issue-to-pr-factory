@@ -116,10 +116,12 @@ describe('several targets', { concurrency: AT_ONCE }, () => {
       const { api, web } = w.targets;
       web.issue(planted);
       const [g, build, review] = work(2);
-      api.issue([g, { ...build, delayMs: 6000 }, review]); // still at work when web halts
+      const go = join(w.dir, 'api-go');
+      api.issue([g, { ...build, waitFor: go }, review]); // still at work when web halts
       const f = w.serve();
       await w.until(() => /target web halted/.test(f.output()), 30000, 'the halt');
       assert.ok(!api.has(1, 'agent:done'), 'api was still running');
+      writeFileSync(go, '');
       await w.until(() => web.has(1, 'agent:needs-human') && !web.has(1, 'agent:in-progress'), 20000, "web's park");
       assert.match(web.item(1).comments.at(-1).body, /The factory hit an error: .*credential\.helper/s);
       await w.until(() => api.has(1, 'agent:done'), 30000, "api's pull request");
