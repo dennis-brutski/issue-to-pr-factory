@@ -153,6 +153,26 @@ describe('the fake claude called as a function', () => {
     assert.doesNotMatch(slow.out.stdout, /"type":"result"/);
   });
 
+  test('a session with waitFor ends once the file is there, not before', async () => {
+    const w = await setUp({ session: 'implement', output });
+    const go = join(w.cwd, 'go');
+    writeFileSync(w.script, JSON.stringify({ 9: [{ session: 'implement', output, waitFor: go }] }));
+    const held = start(w);
+    assert.equal(await Promise.race([held.code, new Promise((r) => setTimeout(r, 300, 'still at work'))]), 'still at work');
+    assert.doesNotMatch(held.out.stdout, /"type":"result"/);
+    writeFileSync(go, '');
+    assert.equal(await held.code, 0);
+    assert.match(held.out.stdout, /"type":"result"/);
+  });
+
+  test('a call stopped in its waitFor gives no result line', async () => {
+    const w = await setUp({ session: 'implement', output, waitFor: '/no/such/file' });
+    const stop = new AbortController();
+    const held = start(w, { signal: stop.signal, onWrite: () => setTimeout(() => stop.abort(), 20) });
+    assert.equal(await held.code, null);
+    assert.doesNotMatch(held.out.stdout, /"type":"result"/);
+  });
+
   test('a call stopped while it waits for the lock takes no step and leaves the holder\'s lock', async () => {
     const w = await setUp({ session: 'implement', output });
     const before = readFileSync(w.script, 'utf8'), stop = new AbortController();
