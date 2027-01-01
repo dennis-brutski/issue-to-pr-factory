@@ -4,6 +4,8 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, cpSync, sta
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { Worker } from 'node:worker_threads';
 import { tempDir } from '../fakes/tmp.mjs';
 import { acquireLock } from './fakes/lock.mjs';
 import { config } from '../../config.mjs';
@@ -84,14 +86,54 @@ const homeEnv = (home, env) => {
   return { HOME: home, GIT_AUTHOR_NAME: env.GIT_AUTHOR_NAME || get('user.name') || 'Factory Test', GIT_AUTHOR_EMAIL: env.GIT_AUTHOR_EMAIL || get('user.email') || 'test@example.invalid' };
 };
 
+// The factory in a thread of this process (factory-thread.mjs), with what world uses of a child process.
+// exit comes once all output is in; its signal is the one that ended the thread, as for a process.
+/** @param {string[]} args @param {Record<string, string | undefined>} env */
+function spawnThread(args, env) {
+  const ended = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(new URL('./factory-thread.mjs', import.meta.url), { argv: args, env, stdout: true, stderr: true, workerData: { ended } });
+  const proc = Object.assign(new EventEmitter(), {
+    pid: undefined, stdout: worker.stdout, stderr: worker.stderr,
+    exitCode: /** @type {number | null} */ (null), signalCode: /** @type {string | null} */ (null),
+    kill(/** @type {string} */ sig) {
+      if (sig === 'SIGKILL') throw new Error('SIGKILL needs a real process: a factory in a thread has none (world without thread: true)');
+      worker.postMessage(sig);
+      return true;
+    },
+    // Ends the thread and every process it started. Blocks until they are gone, so the world's folder can be deleted after it.
+    end() {
+      endedBy = 'SIGKILL';
+      worker.postMessage(endedBy);
+      if (Atomics.wait(ended, 0, 0, UNTIL_FLOOR_MS) !== 'timed-out') return;
+      worker.terminate();
+      throw new Error('the factory thread did not end, and may have left processes behind');
+    },
+  });
+  /** @type {string | null} */
+  let endedBy = null;
+  let crash = '';
+  worker.on('message', (sig) => { endedBy = sig; }); // a signal the factory did not listen for yet
+  worker.on('error', (/** @type {any} */ e) => { crash = `${e?.stack ?? e}\n`; }); // what a process would print on stderr
+  const closed = [once(worker.stdout, 'end'), once(worker.stderr, 'end')];
+  worker.on('exit', async (code) => {
+    await Promise.all(closed);
+    if (crash) proc.stderr.emit('data', crash);
+    if (endedBy) proc.signalCode = endedBy; else proc.exitCode = code;
+    proc.emit('exit', proc.exitCode, proc.signalCode);
+  });
+  return proc;
+}
+
 // The factory makes its labels on GitHub at every start when they are missing; a world has them
 // already, so a start does not run one fake gh per label. labels: false starts without them.
 const LABELS = [...Object.values(config.triggers), ...Object.values(config.states), 'backlog'];
 
 // home: the factory's home folder (HOME), for held-out tests, which must lie in it; the git identity then comes from the environment.
 // exitLimitMs: how long awaiting a factory's exited waits before it stops the factory and fails (world.test.mjs shortens it).
-/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string, exitLimitMs?: number }} [opts] */
-export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home, exitLimitMs = UNTIL_FLOOR_MS } = {}) {
+// thread: start runs the factory in a thread of this process, which is faster; gh and claude are answered in it and bwrap is left out.
+/** @param {{ seed?: Record<string, string>, settings?: Record<string, unknown>, name?: string, labels?: boolean, home?: string, exitLimitMs?: number, thread?: boolean }} [opts] */
+export async function world({ seed = SEED, settings = {}, name = 'demo', labels = true, home, exitLimitMs = UNTIL_FLOOR_MS, thread = false } = {}) {
+  if (thread && home) throw new Error('home cannot be set for a factory in a thread: os.homedir() there is the real home folder, whatever HOME says');
   const dir = tempDir('factory-world-');
   const origin = join(dir, 'origin.git');
   const ghState = join(dir, 'gh.json'), script = join(dir, 'claude-script.json'), log = join(dir, 'claude-log.jsonl');
@@ -123,6 +165,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
   const now = () => new Date().toISOString();
   const running = new Set(), outputs = [];
   let started = false, lastExit, lastExitAt = 0; // lastExit: the last factory's exit code, or its signal; lastExitAt: when
+  const kill = (p) => { if (thread) p.end(); else try { process.kill(-p.pid, 'SIGKILL'); } catch {} };
   const tailOf = (text) => `\n--- factory output ---\n${text.slice(-3000)}`;
 
   const w = {
@@ -178,11 +221,11 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       // output and the tests, which match plain text, would fail.
       const { NODE_TEST_CONTEXT, FORCE_COLOR, ...env } = process.env;
       if (running.size === 0) for (const lock of [`${ghState}.lock`, `${script}.lock`]) clearStaleLock(lock);
-      const proc = spawn(process.execPath, [FACTORY, ...args], {
-        env: { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
-          CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, FACTORY_SETTINGS_DIR: settingsDir, ...(home && homeEnv(home, env)), ...more },
-        stdio: ['ignore', 'pipe', 'pipe'], detached: true,
-      });
+      const factoryEnv = { ...env, PATH: `${BINS}:${env.PATH}`, FAKE_GH_STATE: ghState, FAKE_CLAUDE_SCRIPT: script, FAKE_CLAUDE_LOG: log,
+        CLAUDE_CONFIG_DIR: claudeConfig, FACTORY_PAGE_DIR: pageDir, FACTORY_SETTINGS_DIR: settingsDir, ...(home && homeEnv(home, env)), ...more };
+      /** @type {any} */
+      const proc = thread ? spawnThread(args, factoryEnv)
+        : spawn(process.execPath, [FACTORY, ...args], { env: factoryEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
       let out = '';
       proc.stdout.on('data', (d) => { out += d; });
       proc.stderr.on('data', (d) => { out += d; });
@@ -196,7 +239,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       let limited;
       const awaited = () => limited ??= new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
-          try { process.kill(-proc.pid, 'SIGKILL'); } catch {}
+          kill(proc);
           reject(new Error(`the factory did not exit within ${exitLimitMs / 1000} s${tailOf(out)}`));
         }, exitLimitMs);
         exit.then((v) => { clearTimeout(timer); resolve(v); });
@@ -243,7 +286,7 @@ export async function world({ seed = SEED, settings = {}, name = 'demo', labels 
       }
     },
     close() {
-      for (const p of running) try { process.kill(-p.pid, 'SIGKILL'); } catch {}
+      for (const p of running) kill(p);
       rmSync(dir, { recursive: true, force: true });
     },
   };
