@@ -1,4 +1,9 @@
 // Fake-Claude steps and small readers shared by the behaviour tests.
+import { availableParallelism } from 'node:os';
+
+// How many tests of one file run at the same time. They mostly wait for the factory, and each has a world of its own.
+export const AT_ONCE = Math.min(8, availableParallelism());
+
 export const ok = (summary) => ({ status: 'complete', summary, detail: '' });
 export const gate = (confidence, questions = []) => ({ session: 'gate', output: { confidence, questions } });
 export const clean = { session: 'review', output: { verdict: 'clean', findings: [] } };
