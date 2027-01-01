@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { run } from '../../lib/exec.mjs';
 import { runAgent } from '../../lib/agent.mjs';
 import { config } from '../../config.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { world, originsBuilt, FAKES_BIN, FAKE_BWRAP_BIN, UNTIL_FLOOR_MS } from './world.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
 import { gate, settled, implement } from './steps.mjs';
@@ -89,6 +89,23 @@ test('the stand-in bwrap runs the command in --chdir with only the --setenv vari
   } finally { delete process.env.FACTORY_SENTINEL_SECRET; }
   assert.equal((await run(bwrap, ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-net', 'true'])).code, 0, 'passes the sandbox probe');
   assert.equal((await run(bwrap, ['--', 'sh', '-c', 'exit 3'])).code, 3, 'keeps the exit code');
+});
+test('the stand-in bwrap passes --setenv values and arguments on unchanged', async () => {
+  const odd = ['a  b', `it's "$HOME" \\n`, '*', 'line 1\nline 2\n', ''];
+  const env = Object.fromEntries(odd.map((v, i) => [`V${i}`, v]));
+  const r = await run(join(FAKE_BWRAP_BIN, 'bwrap'), [...Object.entries(env).flatMap(([k, v]) => ['--setenv', k, v]),
+    '--', process.execPath, '-e', 'console.log(JSON.stringify([process.env, process.argv.slice(1)]))', '--', ...odd]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [env, odd]);
+});
+test('the stand-in bwrap exits 127 for a missing program and names it on stderr', async () => {
+  const r = await run(join(FAKE_BWRAP_BIN, 'bwrap'), ['--setenv', 'PATH', process.env.PATH, '--', 'no-such-program']);
+  assert.equal(r.code, 127);
+  assert.match(r.stderr, /no-such-program/);
+});
+test('the stand-in bwrap replaces itself with the command, which reads its input', () => {
+  const r = spawnSync(join(FAKE_BWRAP_BIN, 'bwrap'), ['--', 'sh', '-c', 'echo $$; cat'], { input: 'typed in', encoding: 'utf8' });
+  assert.equal(r.stdout, `${r.pid}\ntyped in`);
 });
 
 test('worlds with the same seed build one origin and each get their own copy of it', async () => {
