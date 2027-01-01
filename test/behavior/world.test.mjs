@@ -506,13 +506,14 @@ test('home without real: true fails with a message that says to add it', async (
   await assert.rejects(world({ home: tempDir('thread-home-') }), { message: /add real: true/ });
 });
 
-test('with real: true the factory is a process of its own', async () => {
-  const w = await world({ real: true });
+test('the factory runs in a thread by default, and with real: true is a process of its own', async () => {
+  const inThread = await world(), w = await world({ real: true });
   try {
+    startInThread(inThread);
     const f = w.start();
     assert.equal(typeof f.proc.pid, 'number');
     assert.notEqual(f.proc.pid, process.pid);
     f.signal('SIGKILL');
     assert.equal(await f.exited, 'SIGKILL');
-  } finally { w.close(); }
+  } finally { inThread.close(); w.close(); }
 });
