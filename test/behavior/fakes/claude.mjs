@@ -84,6 +84,13 @@ export const claude = (call) => answer(call, async ({ argv, env, cwd, stdin, std
     for (const f of [join(cwd, '.bashrc'), join(cwd, '.claude', 'settings.json'), join(gitDir, 'config.lock')]) { writeFileSync(f, ''); chmodSync(f, 0o444); }
   }
   if (step.delayMs) await wait(step.delayMs, undefined, { signal }); // a session that takes a while: time for a test to change GitHub meanwhile
+  if (step.waitFor) { // a session at work until the test writes this file (an absolute path); bounded, as hang is
+    const end = Date.now() + 120_000;
+    while (!existsSync(step.waitFor)) {
+      if (Date.now() > end) die(`${step.waitFor} never came`);
+      await wait(20, undefined, { signal });
+    }
+  }
   if (step.hang) { await wait(60_000, undefined, { signal }); return 0; } // bounded, so a failed test cannot leak it forever
   stdout.write(JSON.stringify({ type: 'result', is_error: false, session_id: 'fake', structured_output: step.output, ...step.result })); // step.result: what the session used: num_turns, usage, …
   return 0;
