@@ -1,2 +1,8 @@
 #!/usr/bin/env node
-import("../gh.mjs");
+import { readFileSync } from 'node:fs';
+import { gh } from '../gh.mjs';
+
+process.exit(await gh({
+  argv: process.argv.slice(2), env: process.env, cwd: process.cwd(),
+  stdin: () => readFileSync(0, 'utf8'), stdout: process.stdout, stderr: process.stderr,
+}));

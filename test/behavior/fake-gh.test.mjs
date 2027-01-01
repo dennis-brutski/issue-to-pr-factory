@@ -8,6 +8,8 @@ import { config } from '../../config.mjs';
 import { run } from '../../lib/exec.mjs';
 import * as gh from '../../lib/github.mjs';
 import { tempDir } from '../fakes/tmp.mjs';
+import { spawnSync } from 'node:child_process';
+import { gh as fakeGh } from './fakes/gh.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), 'fakes', 'bin');
 const cfg = { ...config, repo: 'dennis-brutski/demo', baseBranch: 'master' };
@@ -710,5 +712,77 @@ describe('one read per poll', () => {
     const e = await gh.readRepo(cfg).catch((x) => x);
     assert.match(e.message, /HTTP 503/);
     assert.equal(gh.unavailable(e), true);
+  });
+});
+
+describe('the fake gh called as a function', () => {
+  const issue = { number: 1, kind: 'issue', title: 'Fix a', body: 'Do it.', author: 'dennis-brutski', state: 'OPEN', labels: [], labelEvents: [], comments: [] };
+  const LABELS = 'repos/dennis-brutski/demo/issues/1/labels';
+  const newState = (more = {}) => {
+    const file = join(tempDir('fake-gh-call-'), 'state.json');
+    writeFileSync(file, JSON.stringify({ login: 'dennis-brutski', nextNumber: 2, calls: [], items: [issue], ...more }));
+    return file;
+  };
+  const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+  /** @param {string} file @param {string[]} argv @param {{ stdin?: string, signal?: AbortSignal, env?: Record<string, string> }} [opts] */
+  const asFunction = async (file, argv, { stdin = '', signal = undefined, env = { FAKE_GH_STATE: file } } = {}) => {
+    let stdout = '', stderr = '';
+    const code = await fakeGh({ argv, env, cwd: dirname(file), stdin, signal,
+      stdout: { write: (t) => { stdout += t; } }, stderr: { write: (t) => { stderr += t; } } });
+    return { code, stdout, stderr };
+  };
+  /** @param {string} file @param {string[]} argv @param {{ stdin?: string, signal?: AbortSignal, env?: Record<string, string> }} [opts] */
+  const asProgram = (file, argv, { stdin = '', env = { FAKE_GH_STATE: file } } = {}) => {
+    const r = spawnSync(join(BIN, 'gh'), argv, { input: stdin, encoding: 'utf8', cwd: dirname(file), env: { PATH: process.env.PATH, ...env } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+
+  for (const { name, argv, code, stdin, state, env } of [
+    { name: 'a read', argv: ['api', 'user'], code: 0 },
+    { name: 'a write without output', argv: ['api', '-X', 'POST', LABELS, '-f', 'labels[]=x'], code: 0 },
+    { name: 'a write with text on stdin', argv: ['api', '-X', 'POST', 'repos/dennis-brutski/demo/issues/1/comments', '-F', 'body=@-'], stdin: 'hello\n', code: 0 },
+    { name: 'an unknown command', argv: ['repo', 'delete'], code: 2 },
+    { name: 'a missing item', argv: ['pr', 'view', '99', '--json', 'body'], code: 1 },
+    { name: 'GitHub down', argv: ['api', 'user'], state: { outage: 'gh: Service Unavailable (HTTP 503)' }, code: 1 },
+    { name: 'no state file named', argv: ['api', 'user'], env: {}, code: 2 },
+  ]) test(`as a program and as a function, the same answer: ${name}`, async () => {
+    const one = newState(state), two = newState(state);
+    const program = asProgram(one, argv, { stdin, env }), called = await asFunction(two, argv, { stdin, env });
+    assert.deepEqual(called, program);
+    assert.equal(called.code, code);
+    const kept = (file) => { const s = read(file); return [s.calls, s.items[0].labels, s.items[0].comments.map((c) => c.body)]; };
+    assert.deepEqual(kept(two), kept(one));
+    assert.equal(existsSync(`${two}.lock`), false);
+  });
+
+  test('20 calls at the same time in one process each add their label', async () => {
+    const file = newState(), labels = Array.from({ length: 20 }, (_, k) => `l${k}`);
+    const all = await Promise.all(labels.map((l) => asFunction(file, ['api', '-X', 'POST', LABELS, '-f', `labels[]=${l}`])));
+    assert.deepEqual(all.map((r) => r.code), labels.map(() => 0));
+    assert.deepEqual(read(file).items[0].labels.toSorted(), labels.toSorted());
+  });
+
+  test('a call that waits for the lock lets the process go on, and goes on itself once the lock is free', async () => {
+    const file = newState();
+    writeFileSync(`${file}.lock`, String(process.pid));
+    setTimeout(() => rmSync(`${file}.lock`), 50); // never runs if the wait blocks the process
+    assert.deepEqual(await asFunction(file, ['api', 'user']), { code: 0, stdout: 'dennis-brutski\n', stderr: '' });
+  });
+
+  test('a call stopped while it waits for the lock changes nothing and leaves the holder\'s lock', async () => {
+    const file = newState(), stop = new AbortController();
+    writeFileSync(`${file}.lock`, String(process.pid));
+    setTimeout(() => stop.abort(), 50);
+    assert.deepEqual(await asFunction(file, ['api', 'user'], { signal: stop.signal }), { code: null, stdout: '', stderr: '' });
+    assert.equal(existsSync(`${file}.lock`), true);
+    assert.deepEqual(read(file).calls, []);
+  });
+
+  test('a slow list does not hold the lock or the process, and writes nothing once stopped', async () => {
+    const file = newState({ listDelayMs: 60_000 }), stop = new AbortController();
+    const slow = asFunction(file, ['api', 'graphql', '-f', 'query=x'], { signal: stop.signal });
+    assert.equal((await asFunction(file, ['api', 'user'])).code, 0);
+    stop.abort();
+    assert.deepEqual(await slow, { code: null, stdout: '', stderr: '' });
   });
 });
