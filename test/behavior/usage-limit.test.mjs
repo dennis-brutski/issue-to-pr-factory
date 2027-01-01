@@ -7,14 +7,18 @@ import { gate, clean, implement, settled, factoryComments, AT_ONCE } from './ste
 // What the real CLI writes when the limit is hit; the failure's text comes from the agent and does not count.
 const limitHit = (reset) => ({ session: 'gate', rateLimit: { status: 'rejected', ...reset, rateLimitType: 'five_hour' }, result: { is_error: true, result: "You've hit your limit" } });
 
-// Not next to the others: they can hold up the wait's line, which the test reads as soon as the comment is there.
+// The reset is a real time: the test checks it against the clock. The factory and the test must be done with the wait's
+// start before it, which took 0.16 s at most on 4 busy cores.
+const RESETS_IN = 2;
+// Not next to the others: they can hold up the wait's start, which must be over before the reset.
 test('a usage limit stops the run without needs-human, waits for the reset, then the issue runs again', async () => {
   const w = await world();
   try {
     const n = w.issue({ labels: ['agent:implement'] });
-    w.script(n, [limitHit({ resetsIn: 8 }), gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
+    w.script(n, [limitHit({ resetsIn: RESETS_IN }), gate(90), implement({ 'src/a.js': 'export const a = 2;\n' }, 'Change a'), clean]);
     const f = w.start();
-    await w.until(() => factoryComments(w, n).length > 0, 20000, 'the waiting comment');
+    // The comment can be there before the line has come from the factory's thread.
+    await w.until(() => factoryComments(w, n).length > 0 && /waiting until/.test(f.output()), 20000, 'the waiting comment and line');
     assert.match(f.output(), /usage limit reached; waiting until \d{4}-\d\d-\d\d \d\d:\d\d/);
     assert.match(factoryComments(w, n)[0].body, /usage limit/);
     assert.ok(w.item(n).labels.includes('agent:implement'));
@@ -23,7 +27,7 @@ test('a usage limit stops the run without needs-human, waits for the reset, then
     await w.until(settled(w, n, 'agent:done'), 40000, 'the run after the reset');
     const [first, second] = w.claudeCalls();
     // Nothing started during the wait: the next session (the gate) came no sooner than the reset the first one reported.
-    const resetsAt = Math.ceil(first.at / 1000) + 8;
+    const resetsAt = Math.ceil(first.at / 1000) + RESETS_IN;
     assert.equal(second.session, 'gate');
     assert.ok(second.at >= resetsAt * 1000, `the gate after the limit started ${resetsAt * 1000 - second.at} ms before the reset`);
     assert.ok(Date.now() >= resetsAt * 1000);
